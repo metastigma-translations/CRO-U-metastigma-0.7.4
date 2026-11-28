@@ -5838,6 +5838,7 @@ void titleBoardTap(App& app) {
 void titleTap(App& app) {
     if (app.titleStage != 0) return;
     app.sound.play(0x91);
+    app.titleHdTextDismissed = true;
     app.titleAnim = 0;
     // (the Vita's TitlePrc 3 marks what is new - its flags as 3.1.0's - and turns window 8 on, but goes on to
     // the plates (state 7) at once, and its TitlePut never draws window 8: no version-up board)
@@ -6190,6 +6191,7 @@ void bootTitle(App& app) {
     app.fieldHidden = false; // (the boot script toggles it on at its start and off before the warp out)
     app.msgWin = App::MsgWin();
     app.titleArtHdIndex = -1;
+    app.titleHdTextDismissed = false;
     if (app.renderer.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint) {
         // Load both Vita title pairs before the boot script's full-screen Tex2d card is drawn.
         // loadVitaHdLayers leaves already-uploaded pairs intact on a return to the title.

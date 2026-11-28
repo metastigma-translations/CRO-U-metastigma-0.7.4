@@ -3255,8 +3255,13 @@ void drawFrame(App& app, bool present) {
         // j001_t99.evt selects exactly one full-screen Tex2D card: image 3 (title1)
         // or image 4 (title2). Use the selected split pair throughout the title menu lifetime.
         const bool vitaHdTitleCards = r.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint;
-        const float titleTextFade = app.titleOpen && app.titleStage != 0
-            ? std::max(0.0f, 1.0f - float(app.titleAnim) / 10.0f) : 1.0f;
+        // Once the first title tap happens, keep the text suppressed even if selecting Start
+        // launches the boot script's Tex2D fade again or changes titleOpen/titleStage.
+        const float titleTextFade = !app.titleHdTextDismissed
+            ? 1.0f
+            : app.titleOpen && app.titleStage != 0
+                  ? std::max(0.0f, 1.0f - float(app.titleAnim) / 10.0f)
+                  : 0.0f;
         const int titlePair = app.titleArtHdIndex >= 0 ? app.titleArtHdIndex : 0;
         const auto& titleLayers = app.titleArtHd[size_t(titlePair)];
         // The script's Tex2D card is only the startup transition. Once Title opens, the art
@@ -3306,7 +3311,10 @@ void drawFrame(App& app, bool present) {
                             // at their common origin. Once Title opens, the persistent pair above
                             // takes over and the script slot is suppressed.
                             r.drawQuadFullBleed(layers[0], 0, p.alpha, p.shade, p.shade, p.shade);
-                            r.drawQuadFullBleed(layers[1], 0, p.alpha, p.shade, p.shade, p.shade);
+                            // The startup Tex2D may be invoked again by Start; never restore
+                            // the text after the first TitlePrc tap.
+                            if (!app.titleHdTextDismissed)
+                                r.drawQuadFullBleed(layers[1], 0, p.alpha, p.shade, p.shade, p.shade);
                             app.order2d.portrait = ++app.order2d.seq;
                             continue;
                         }
