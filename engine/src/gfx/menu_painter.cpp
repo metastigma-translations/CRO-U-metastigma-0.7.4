@@ -28,8 +28,9 @@ void MenuPainter::release(Renderer& r) {
     for (Texture& tex : promptButtonTex_) r.destroy(tex);
     r.destroy(resultDiscTex_);
     resultDiscCorePixels_ = 0;
-    r.destroy(saveButtonTex_);
-    saveButtonTried_ = false;
+    for (auto& [key, pair] : imageButtons_)
+        for (Texture& tex : pair.states) r.destroy(tex);
+    imageButtons_.clear();
     r.destroy(scrollMarkerTex_);
     scrollMarkerCoreW_ = scrollMarkerCoreH_ = 0;
     promptButtonTexCorePixels_.fill(0);
@@ -503,45 +504,40 @@ void MenuPainter::plate(float x, float y, int icon, int word, bool selected, flo
     }
 }
 
-bool MenuPainter::loadSaveButton(const std::string& directory) {
-    if (saveButtonTried_) return saveButtonTex_.id != 0;
-    saveButtonTried_ = true;
-    if (!r_ || directory.empty()) return false;
+bool MenuPainter::imageButton(const std::string& directory, const std::string& stem,
+                                  float x, float y, float w, float h, bool active, float alpha) {
+    if (!r_ || directory.empty() || stem.empty() || alpha <= 0.001f || w <= 0.0f || h <= 0.0f)
+        return false;
 
     std::string dir = directory;
     if (dir.back() != '/' && dir.back() != '\\') dir.push_back('/');
-    Image image;
-    std::string why;
-    // A standalone authored UI image, not a crop or composition from window_hd.
-    // PNG/DDS is loaded directly and is not constrained to the Vita's 16:9 artwork ratio.
-    if (!loadNamedHdImage(dir, "save_button", image, &why, false)) return false;
-    saveButtonTex_ = r_->upload(image);
-    return saveButtonTex_.id != 0;
-}
+    const std::string key = dir + stem;
+    ImageButtonPair& pair = imageButtons_[key];
+    if (!pair.tried) {
+        pair.tried = true;
+        Image normal, highlighted;
+        std::string why;
+        const bool gotNormal = loadNamedHdImage(dir, stem + "_normal", normal, &why, false);
+        const bool gotActive = gotNormal && loadNamedHdImage(dir, stem + "_active", highlighted, &why, false);
+        if (!gotNormal || !gotActive) {
+            SDL_Log("button pair %s: expected both %s_normal and %s_active PNG/DDS images in %s",
+                    stem.c_str(), stem.c_str(), stem.c_str(), dir.c_str());
+            return false;
+        }
+        pair.states[0] = r_->upload(normal);
+        pair.states[1] = r_->upload(highlighted);
+        if (!pair.states[0].id || !pair.states[1].id) {
+            r_->destroy(pair.states[0]);
+            r_->destroy(pair.states[1]);
+            return false;
+        }
+    }
 
-void MenuPainter::plateWithSaveButton(float x, float y, int icon, int word, bool selected, float alpha,
-                                      bool dimmed, const std::string& label, bool gradientText) {
-    if (!r_ || !saveButtonTex_.id) {
-        plate(x, y, icon, word, selected, alpha, dimmed, label, gradientText);
-        return;
-    }
-    const float a = dimmed ? alpha * 0.45f : alpha;
-    const float red = selected ? 0x4B / 255.0f : 1.0f;
-    const float blue = selected ? 0xEB / 255.0f : 1.0f;
-    r_->drawQuad(saveButtonTex_, X(x) * kScale, Y(y) * kScale,
-                 136.0f * K() * kScale, 40.0f * K() * kScale, red, 1.0f, blue, a);
-    if (icon >= 0)
-        piece(x + 8, y + 4, float(icon % 16) * 32, 376 + float(icon / 16) * 32, 32, 32, a);
-    if (word >= 0) {
-        piece(x + 40, y + 8, float(word % 5) * 88, 512 + float(word / 5) * 24, 88, 24, a);
-    } else if (!label.empty()) {
-        float size = 15.0f;
-        float wide = textWidth(label, size);
-        if (gradientText && wide > 88.0f) size = std::max(8.0f, std::floor(size * 88.0f / wide));
-        wide = textWidth(label, size);
-        textCentred(label, x + 40.0f + (88.0f - wide) * 0.5f, y + 17.0f,
-                    false, a, size, gradientText);
-    }
+    const Texture& tex = pair.states[active ? 1 : 0];
+    if (!tex.id) return false;
+    r_->drawQuad(tex, X(x) * kScale, Y(y) * kScale,
+                 w * K() * kScale, h * K() * kScale, 1, 1, 1, alpha);
+    return true;
 }
 
 void MenuPainter::gauge(float x, float y, int value, float alpha, bool active, float fillTo) {

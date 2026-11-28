@@ -517,7 +517,6 @@ void drawSaveScreen(App& app) {
     r.setOrigin(0);
     const float fade = std::clamp(float(ss.fade) / 10.0f, 0.0f, 1.0f);
     const bool art = ss.load && app.charSelectArt.id;
-    if (ss.phase == 1) m.loadSaveButton(app.hdDir);
     if (art) r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1);
     else if (fade < 1.0f)
         r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1.0f - fade);
@@ -605,8 +604,23 @@ void drawSaveScreen(App& app) {
             if (l > 0) m.text(sysText(app, l), 24, 234 + 16.0f * float(++extra), false, a, 13);
         if (ss.phase == 1) {
             const bool hy = pressIn(app, kPressSave, wideRight(app), 336, 104, 136, 40), hn = pressIn(app, kPressSave, wideRight(app), 336, 160, 136, 40);
-            m.plateWithSaveButton(336, 104, 0, -1, hy || (!hn && ss.confirm == 0), a, false, tr("Yes"), true); // (a held plate takes the cursor)
-            m.plateWithSaveButton(336, 160, 1, -1, hn || (!hy && ss.confirm == 1), a, false, tr("No"), true);
+            auto drawConfirmButton = [&](float y, int icon, bool active, const std::string& label) {
+                if (m.imageButton(app.hdDir, "button", 336, y, 136, 40, active, a)) {
+                    // The controller / confirmation glyph and translated word are independent overlays.
+                    m.piece(344, y + 4, float(icon % 16) * 32,
+                            376 + float(icon / 16) * 32, 32, 32, a);
+                    float size = 15.0f;
+                    float width = m.textWidth(label, size);
+                    if (width > 88.0f) size = std::max(8.0f, std::floor(size * 88.0f / width));
+                    width = m.textWidth(label, size);
+                    m.textCentred(label, 376.0f + (88.0f - width) * 0.5f, y + 17.0f,
+                                  false, a, size, true);
+                } else {
+                    m.plate(336, y, icon, -1, active, a, false, label, true);
+                }
+            };
+            drawConfirmButton(104, 0, hy || (!hn && ss.confirm == 0), tr("Yes"));
+            drawConfirmButton(160, 1, hn || (!hy && ss.confirm == 1), tr("No"));
         }
     }
     r.setOrigin(wideLeft(app));

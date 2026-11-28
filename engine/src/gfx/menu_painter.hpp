@@ -116,11 +116,12 @@ public:
     // (no word picture for it: `text` instead)
     void plate(float x, float y, int icon, int word, bool selected, float alpha, bool dimmed,
                const std::string& text = std::string(), bool gradientText = false);
-    // Load a ready-made save/load button shell directly from textures/hd/save_button.(dds|png).
-    // The label and existing icon remain independently rendered / localized.
-    bool loadSaveButton(const std::string& directory);
-    void plateWithSaveButton(float x, float y, int icon, int word, bool selected, float alpha, bool dimmed,
-                             const std::string& text = std::string(), bool gradientText = false);
+    // Draw one state of a ready-made button pair from textures/hd/<stem>_normal.(dds|png)
+    // and <stem>_active.(dds|png). The background is the only thing drawn: callers render
+    // localized labels / icons over it. Any target size is accepted, so matching pairs can be
+    // reused by different menus (e.g. "button", "button_small", "button_wide").
+    bool imageButton(const std::string& directory, const std::string& stem,
+                     float x, float y, float w, float h, bool active, float alpha = 1);
     // ComUty_SideGuageDraw: the track at (x, y), the fill and knob for `value` 0..100
     // (active: the Vita's light cyan fill on the cursor's gauge; fill: where the fill ends, easing to the knob - < 0 at it)
     void gauge(float x, float y, int value, float alpha, bool active, float fill = -1);
@@ -159,8 +160,11 @@ private:
     std::map<std::array<uint8_t, 8>, Texture> gradients_;
     Texture resultDiscTex_;
     int resultDiscCorePixels_ = 0;
-    Texture saveButtonTex_;
-    bool saveButtonTried_ = false;
+    struct ImageButtonPair {
+        std::array<Texture, 2> states{}; // 0 normal, 1 active (turquoise highlight)
+        bool tried = false;
+    };
+    std::map<std::string, ImageButtonPair> imageButtons_;
     Texture scrollMarkerTex_;
     int scrollMarkerCoreW_ = 0;
     int scrollMarkerCoreH_ = 0;
