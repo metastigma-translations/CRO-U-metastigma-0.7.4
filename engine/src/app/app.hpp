@@ -345,6 +345,7 @@ struct App {
     std::array<std::array<cr::Texture, 2>, 2> titleArtHd; // [title1/title2][art/text]
     int titleArtHdIndex = -1;                 // j001_t99 Tex2D selection: 3 = title1, 4 = title2
     bool titleHdTextDismissed = false;       // latched on the first TitlePrc tap until bootTitle
+    bool titleHdTextFadeDone = false;        // prevents a later titleAnim reset from reviving HD2
     bool titleArtHdTried = false;
     bool titleArtIpad = false;             // title1 came from its _ipad sheet (pictures 9 / 10; else 7 / 8)
     float footPrev = 0;                    // player's animation time last frame (footsteps)
