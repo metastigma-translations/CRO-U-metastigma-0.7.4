@@ -3253,10 +3253,28 @@ void drawFrame(App& app, bool present) {
             !app.scc.open && !app.collection.open && !app.manualOpen && !app.ach.listOpen &&
             r.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint &&
             app.titleArtHd[0][0].id && app.titleArtHd[0][1].id;
-        for (const App::Portrait& p : app.portraits) // Tex2d: portraits and title cards (over a battle in its talks)
-            if (p.tex.id && p.alpha > 0.001f && (!app.battle.active || battletalk::on(app)) &&
-                !(vitaHdTitleCardReplaced && (p.flags & 0x8000))) {
-                if (p.flags & 0x8000) { // a full-screen card (tex2d_img_prc): the iPad's sheets hold a
+        const bool vitaHdTitleCards = r.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint;
+        for (const App::Portrait& p : app.portraits) // Tex2D: portraits and title cards (over a battle in its talks)
+            if (p.tex.id && p.alpha > 0.001f && (!app.battle.active || battletalk::on(app))) {
+                if (p.flags & 0x8000) {
+                    // j001_t99.evt selects exactly one full-screen title card: image 3 (title1)
+                    // or image 4 (title2). Match that card to its own art/text pair and use the
+                    // Tex2D slot's alpha, rather than a menu-stage/global alpha.
+                    const int hdPair = p.image == 3 ? 0 : p.image == 4 ? 1 : -1;
+                    if (vitaHdTitleCards && hdPair >= 0) {
+                        const auto& layers = app.titleArtHd[size_t(hdPair)];
+                        if (layers[0].id && layers[1].id) {
+                            r.drawQuadFullBleed(layers[0], 0, p.alpha, p.shade, p.shade, p.shade);
+                            // The text/prompt is part of the unpressed splash. TitlePrc changes
+                            // titleStage on the first input; keep the artwork, remove only text.
+                            if (!app.titleOpen || app.titleStage == 0)
+                                r.drawQuadFullBleed(layers[1], 0, p.alpha, p.shade, p.shade, p.shade);
+                            app.order2d.portrait = ++app.order2d.seq;
+                            continue;
+                        }
+                    }
+                }
+                if (p.flags & 0x8000) {
                     // 1024 x 768 picture for the screen (tex2d (-32, -64)), 2.2.0's and the Vita's a 960 x
                     // 640 one for tex2d (0, 0) 480 x 320. Scaled to cover the screen - the whole width in
                     // widescreen -, centred and cut at the sides or top and bottom (the iPhone layout's

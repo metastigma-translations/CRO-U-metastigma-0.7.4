@@ -5666,9 +5666,9 @@ void drawTitleMenu(App& app) {
     static const char* const kTitleSheet[2] = {"title1.mct", "chaos.mct"};
     const bool vitaHdTitle = app.renderer.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint;
     for (int k = 0; k < 2; ++k)
-        if (!app.titleArt[k].id && !(k == 0 && vitaHdTitle)) {
-            // In Vita HD outpaint mode, do not load the low-resolution title1 source as a fallback.
-            // The split HD pair is the only title1 artwork drawn in this mode.
+        if (!app.titleArt[k].id) {
+            // These are TitlePut's group-1 sheets, not the script's full-screen Tex2D cards.
+            // loadImage follows chk_hd_name and therefore picks chaos_hd.mct when it is present.
             cr::Image img;
             const int ipadBefore = app.ipadImages;
             if (loadImage(app, kTitleSheet[k], img)) app.titleArt[k] = app.renderer.upload(img);
@@ -5691,27 +5691,10 @@ void drawTitleMenu(App& app) {
     // none, the Vita's, the iPad layout gets title1_hd, cut as the iPhone's 7 / 8 - the places by layout)
     const int name = app.titleArtIpad ? 9 : 7, strip = app.titleArtIpad ? 10 : 8;
     const bool vita = app.renderer.vitaScreen();
-    const bool title1Hd = app.titleArtHd[0][0].id && app.titleArtHd[0][1].id;
-    const bool title2Hd = app.titleArtHd[1][0].id && app.titleArtHd[1][1].id;
-    if (vitaHdTitle) {
-        const int keep = app.renderer.layer();
-        app.renderer.setLayer(3);
-        // title1_hd1 is the outpainted base artwork. Keep it opaque while the menu
-        // changes to its plates; otherwise the original full-screen Tex2d card below it
-        // becomes visible again as the title's logo alpha reaches zero.
-        if (title1Hd) {
-            drawVitaHdLayer(app, app.titleArtHd[0][0], 1.0f);
-            drawVitaHdLayer(app, app.titleArtHd[0][1], 1.0f);
-        }
-        // The separate Chaos logo follows the original title fade, but never falls back
-        // to the low-resolution chaos.mct sheet in Vita HD outpaint mode.
-        if (title2Hd) {
-            drawVitaHdLayer(app, app.titleArtHd[1][0], logo);
-            drawVitaHdLayer(app, app.titleArtHd[1][1], logo);
-        }
-        app.renderer.setLayer(keep);
-    } else if (vita) {
-        // Original Vita texture behaviour: its own crop, scale and edge-filling title strip.
+    if (vita) {
+        // TitlePut's group-1 sheets are separate from the startup Tex2D card:
+        // title1 supplies its name/strip pieces, and chaos (normally chaos_hd on Vita) supplies
+        // picture 6. The title1/title2 full-screen HD pairs are composited with their Tex2D slots.
         const int keep = app.renderer.layer();
         app.renderer.setLayer(3);
         outPicture(m, app.titleArt[0], name, 184, 220, logo);
