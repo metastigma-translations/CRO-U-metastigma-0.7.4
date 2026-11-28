@@ -5766,6 +5766,7 @@ void titleBoardMsg(App& app, int mode, int i) {
     default: b.lines[0] = 57143, b.lines[1] = 57144; break;            // Check out the Info Board next to Piu-Piu...
     }
     app.titleAnim = 0; // (the board slides up anew)
+    app.titleClock = 0;
 }
 
 // TitlePrc state 3: what is new since the last visit, in the one save's flags (TitleClr keeps
@@ -5825,7 +5826,7 @@ void titleBoardTap(App& app) {
     if (app.titleStage != 2) return;
     menuSound(app, se::kChoose);
     App::TitleBoard& b = app.titleBoard;
-    auto done = [&] { app.titleStage = 1, app.titleAnim = 0; };
+    auto done = [&] { app.titleStage = 1, app.titleAnim = 0, app.titleClock = 0; };
     if (b.state == 4) {
         if (--b.count < 1) {
             if (!b.cleared) done();
@@ -5841,6 +5842,7 @@ void titleTap(App& app) {
     app.titleHdTextDismissed = true;
     app.titleHdTextFadeDone = false;
     app.titleAnim = 0;
+    app.titleClock = 0;
     // (the Vita's TitlePrc 3 marks what is new - its flags as 3.1.0's - and turns window 8 on, but goes on to
     // the plates (state 7) at once, and its TitlePut never draws window 8: no version-up board)
     const bool board = titleAnnounce(app);
