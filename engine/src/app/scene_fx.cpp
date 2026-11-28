@@ -3020,6 +3020,17 @@ void drawFrame(App& app, bool present) {
                                                                                                                    : 1);
     app.drawFrames = dt * kFramesPerSecond;
 
+    // TitlePrc runs while the boot script is active, but the menu may also be entered
+    // from a field script after the player has been torn down. Advance its animation here,
+    // independently of stepEvents()/updatePlayer(), at the same original 20 Hz cadence.
+    if (app.titleOpen) {
+        for (app.titleClock += dt; app.titleClock >= 1.0f / kFramesPerSecond;
+             app.titleClock -= 1.0f / kFramesPerSecond)
+            ++app.titleAnim;
+    } else {
+        app.titleClock = 0;
+    }
+
     if (app.mode == Mode::Textures) {
         drawCheckerboard(r);
         if (app.currentTex.id) {
