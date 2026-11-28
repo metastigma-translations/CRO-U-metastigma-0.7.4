@@ -6185,6 +6185,7 @@ void bootTitle(App& app) {
     app.musicArea = -1;
     app.fieldHidden = false; // (the boot script toggles it on at its start and off before the warp out)
     app.msgWin = App::MsgWin();
+    app.titleArtHdIndex = -1;
     if (app.renderer.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint) {
         // Load both Vita title pairs before the boot script's full-screen Tex2d card is drawn.
         // loadVitaHdLayers leaves already-uploaded pairs intact on a return to the title.

@@ -343,6 +343,7 @@ struct App {
     cr::Texture speedLinesTex;             // syuutyuusen(_ipad).mct (slot 0x2e): scene effect 1
     cr::Texture titleArt[2];               // __menuu_TitleSet: title1.mct (MuCom slot 0x11), chaos.mct (0x12)
     std::array<std::array<cr::Texture, 2>, 2> titleArtHd; // [title1/title2][art/text]
+    int titleArtHdIndex = -1;                 // j001_t99 Tex2D selection: 3 = title1, 4 = title2
     bool titleArtHdTried = false;
     bool titleArtIpad = false;             // title1 came from its _ipad sheet (pictures 9 / 10; else 7 / 8)
     float footPrev = 0;                    // player's animation time last frame (footsteps)

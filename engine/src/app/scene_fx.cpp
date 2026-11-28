@@ -3246,18 +3246,26 @@ void drawFrame(App& app, bool present) {
         }
         r.setLayer(3); // (the Vita's screen: a script's Tex2d images at full size)
         // j001_t99.evt selects exactly one full-screen Tex2D card: image 3 (title1)
-        // or image 4 (title2). Use its own slot alpha/lifetime; the title menu may overlay
-        // Settings or Scenarios without changing the card underneath.
+        // or image 4 (title2). Use the selected split pair throughout the title menu lifetime.
         const bool vitaHdTitleCards = r.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint;
-        // TitlePut draws chaos_hd as group-1 picture 6 at y=24 with h=256. The text
-        // in title1_hd2/title2_hd2 starts at source row 641 of a 3840x2160 layer.
-        // Shift only that transparent text layer so its first visible row meets the
-        // bottom of the chaos logo (280 logical px) instead of overlapping its alpha.
-        constexpr float kTitleTextShift = 52.0f;
         const float titleTextFade = app.titleOpen && app.titleStage != 0
             ? std::max(0.0f, 1.0f - float(app.titleAnim) / 10.0f) : 1.0f;
+        const int titlePair = app.titleArtHdIndex >= 0 ? app.titleArtHdIndex : 0;
+        const auto& titleLayers = app.titleArtHd[size_t(titlePair)];
+        // The script's Tex2D card is only the startup transition. Once Title opens, the art
+        // remains as the background through the Title, Options and Scenarios overlays; the
+        // text layer follows TitlePrc and fades away after the first input.
+        const bool persistentVitaTitle = vitaHdTitleCards && app.titleOpen && titleLayers[0].id;
+        if (persistentVitaTitle) {
+            r.drawQuadFullBleed(titleLayers[0], 0, 1.0f);
+            if (titleLayers[1].id && titleTextFade > 0.001f)
+                r.drawQuadFullBleed(titleLayers[1], 0, titleTextFade);
+        }
         for (const App::Portrait& p : app.portraits) // Tex2D: portraits and title cards (over a battle in its talks)
             if (p.tex.id && p.alpha > 0.001f && (!app.battle.active || battletalk::on(app))) {
+                // The persistent HD title above owns images 3/4 once Title is open. Do not
+                // reveal the original full-screen Tex2D sheet underneath it.
+                if (persistentVitaTitle && (p.flags & 0x8000) && (p.image == 3 || p.image == 4)) continue;
                 if (p.flags & 0x8000) {
                     // j001_t99.evt selects exactly one full-screen title card: image 3 (title1)
                     // or image 4 (title2). Match that card to its own art/text pair and use the
@@ -3266,11 +3274,11 @@ void drawFrame(App& app, bool present) {
                     if (vitaHdTitleCards && hdPair >= 0) {
                         const auto& layers = app.titleArtHd[size_t(hdPair)];
                         if (layers[0].id && layers[1].id) {
-                            // Layer 1 is the full-screen art. Layer 2 is a same-size,
-                            // alpha-bearing text overlay; move it down without resizing/cropping.
+                            // The startup Tex2D card uses both alpha-bearing full-screen layers
+                            // at their common origin. Once Title opens, the persistent pair above
+                            // takes over and the script slot is suppressed.
                             r.drawQuadFullBleed(layers[0], 0, p.alpha, p.shade, p.shade, p.shade);
-                            r.drawQuadFullBleed(layers[1], kTitleTextShift, p.alpha * titleTextFade,
-                                                p.shade, p.shade, p.shade);
+                            r.drawQuadFullBleed(layers[1], 0, p.alpha, p.shade, p.shade, p.shade);
                             app.order2d.portrait = ++app.order2d.seq;
                             continue;
                         }

@@ -1377,6 +1377,9 @@ void ViewerHost::tex2d(int slot, uint16_t f, int image, const int16_t (*extra)[3
         }
         if (loaded || loadImage(app, cr::kTex2dImage[image], img)) p.tex = app.renderer.upload(img);
         p.image = image;
+        // Remember the actual title card selected by j001_t99.evt so its HD base can remain
+        // behind Title / Options / Scenarios after the script releases its Tex2D slot.
+        if (image == 3 || image == 4) app.titleArtHdIndex = image == 3 ? 0 : 1;
         // (0x8000 only sizes it - a full-screen card; a load alone shows nothing: tex2d_img_prc
         // draws a slot once 0x200 / 0x400 has turned it on - Uty_TexDisp draws loaded ones itself)
     }
