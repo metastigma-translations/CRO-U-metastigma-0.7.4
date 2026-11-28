@@ -456,6 +456,9 @@ struct App {
     struct SaveScreen {
         bool open = false, load = false, haveSave = false;
         int cursor = 0, phase = 0, confirm = 0, message = 0, timer = 0, anim = 0;
+        int fade = 0;                       // 8-step 20 Hz screen fade, separate from the message marker's anim
+        bool closing = false;
+        int closeAction = 0;                // deferred action performed only after the fade reaches black
         int pending = 0;                   // what Yes does: 1 save, 2 load, 3 new game
         bool toTitle = false;              // Util 6's (save menu mode 3): the title follows, saved or not
         bool askLeave = false;             // ... its "return to the title without saving?" (0x3c) after a No
@@ -559,8 +562,9 @@ struct App {
     bool manualOpen = false;               // Options > Instruction Manual
     int manualCursor = 0, manualTop = 0, manualAnim = 0;
     int manualIntro = 0;                   // the page shown before a topic is chosen (56040), 0 none
-    bool charSelectOpen = false;
+    bool charSelectOpen = false, charSelectClosing = false;
     int charSelectCursor = 0, charSelectAnim = 0, chosenPair = 1, charSelectPage = 0;
+    int charSelectCloseScenario = 0;        // applied when the Character Select exit fade finishes
     struct StartPage { // StartPrc / StartPut: the second scenario's page, pulled down by its cord
         int phase = 0;             // 0 still, 1 falling, 2 / 3 its bounce, 4 going back up, 5 / 6 the card in / out
         float card = -160;         // serect 28's x (DAT_e59a8): in on the second page once flag 0x643 is set
