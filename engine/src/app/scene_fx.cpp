@@ -3250,10 +3250,9 @@ void drawFrame(App& app, bool present) {
         const bool vitaHdTitleCards = r.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint;
         const float titleTextFade = app.titleOpen && app.titleStage != 0
             ? std::max(0.0f, 1.0f - float(app.titleAnim) / 10.0f) : 1.0f;
-        // The text layer starts at source row 641. The two provided title screenshots put
-        // its visible top 13.8% above the bottom of chaos_hd; 106/768 logical screen units
-        // moves only that transparent text overlay below the logo.
-        // Screenshot-derived placement: source row 641 maps just above the bottom of chaos_hd.
+        // The text layer's first content begins at source row 641. Use the supplied menu
+        // screenshot to place that transparent region just below the visible bottom of chaos_hd.
+        // This is a screenshot-calibrated offset, not a change to the layer's scale or crop.
         constexpr float kTitleTextShift = 52.0f;
         const int titlePair = app.titleArtHdIndex >= 0 ? app.titleArtHdIndex : 0;
         const auto& titleLayers = app.titleArtHd[size_t(titlePair)];
