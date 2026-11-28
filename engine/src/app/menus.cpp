@@ -357,7 +357,14 @@ void openSaveScreen(App& app, bool load) {
     }
 }
 
-void closeSaveScreen(App& app) { app.saveScreen.open = false; }
+void beginSaveScreenClose(App& app, int action) {
+    App::SaveScreen& ss = app.saveScreen;
+    if (!ss.open || ss.closing) return;
+    ss.closing = true;
+    ss.closeAction = action;
+}
+
+void closeSaveScreen(App& app) { beginSaveScreenClose(app, 0); }
 
 // Util 6's save menu (mode 3): SaveLoadClr with its "to the title" mark - the music stopped
 // (MuCom_PreReturnTitle: __bgmgo(0x8000000)), the scene's effects ended, and MuCom_ReturnTitle:
@@ -380,7 +387,8 @@ void saveScreenNoToTitle(App& app) {
 // Yes in the confirmation: do it
 void saveScreenYes(App& app) {
     App::SaveScreen& ss = app.saveScreen;
-    if (ss.toTitle && ss.askLeave) { saveScreenToTitle(app); return; } // leaving unsaved
+    if (ss.closing) return;
+    if (ss.toTitle && ss.askLeave) { beginSaveScreenClose(app, 1); return; } // leaving unsaved
     if (ss.pending == 1) {
         if (saveGame(app)) {
             ss.data = captureSave(app);
@@ -401,6 +409,10 @@ void saveScreenYes(App& app) {
         ss.haveSave = true;
         ss.data = s;
         ss.kind = 4;
+        ss.fade = 8; // the load already changed scenes: show its result, then fade it away
+        ss.anim = 8;
+        ss.closing = false;
+        ss.closeAction = 0;
         if (loaded) {
             ss.open = true;
             ss.message = 57083; // Load complete.
@@ -412,15 +424,7 @@ void saveScreenYes(App& app) {
         }
     } else if (ss.pending == 3) { // New: the boot script carries on with var 1 = the pair
         menuSound(app, se::kLoaded); // SaveLoadPrc plays it for any Yes in load mode
-        ss.open = false;
-        if (ss.kind == 1) app.chosenPair = 1; // Set_Prtyno(0): the last battle is the first pair's
-        if (app.booting && app.runner.running()) {
-            app.game.vars[1] = ss.kind; // SaveLoadClr: SetVar(1, the choice) - the boot script branches on it
-        } else {
-            app.titleOpen = false;
-            app.runner.stop();
-            startNewGame(app);
-        }
+        beginSaveScreenClose(app, 2); // apply the choice only after the screen has faded to black
         return;
     }
     ss.phase = 2;
@@ -513,15 +517,18 @@ void drawSaveScreen(App& app) {
     r.setOrigin(0);
     const bool art = ss.load && app.charSelectArt.id;
     if (art) r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1);
+    else if (fade < 1.0f)
+        r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1.0f - fade);
     r.setOrigin(r.uiX());
     // On the title (__menuu_SaveLoadPut, mode 1) the scenario's Select Scenario art behind it all:
     // picture 24 (iPhone 22) of slot 0x10 (0x12, chara3, for the second scenario) at (-32, -64), z -10,
     // in white - under the menu mask (SaveLoadSet's ChgBackMaskDrawOrder / MuCom_MenuOneFrSetMask:
     // black at 0xa0), so 0x5f of it shows (Part 1 21.3 s against 18 s: the art at 0.33..0.43 of its
     // Character Select brightness; the port had 0.65)
-    if (art) drawCharArt(app, 1, false, 1 - 0xA0 / 255.0f); // (else the menu mask, drawFrame's)
+    if (art) drawCharArt(app, fade, false, 1 - 0xA0 / 255.0f); // (else the menu mask, drawFrame's)
     r.setOrigin(r.uiX());
-    const float a = std::min(1.0f, ss.anim / 8.0f);
+    const float fade = std::clamp(float(ss.fade) / 8.0f, 0.0f, 1.0f);
+    const float a = std::min(1.0f, ss.anim / 8.0f) * fade;
     // Widescreen: the heading, face boards, emblems to the screen's left; the date, the plates to
     // its right; Back and the message centred (as the shop)
     r.setOrigin(wideLeft(app));
@@ -596,16 +603,42 @@ void drawSaveScreen(App& app) {
 void stepSaveScreen(App& app) {
     App::SaveScreen& ss = app.saveScreen;
     if (!ss.open) return;
+    if (ss.closing) {
+        if (ss.fade > 0) --ss.fade;
+        if (ss.fade <= 0) {
+            const int action = ss.closeAction;
+            ss.open = false;
+            ss.closing = false;
+            ss.closeAction = 0;
+            if (action == 1) {
+                saveScreenToTitle(app);
+            } else if (action == 2) {
+                if (ss.kind == 1) app.chosenPair = 1; // Set_Prtyno(0): the last battle is the first pair's
+                if (app.booting && app.runner.running()) {
+                    app.game.vars[1] = ss.kind; // SaveLoadClr: SetVar(1, the choice) - the boot script branches on it
+                } else {
+                    app.titleOpen = false;
+                    app.runner.stop();
+                    startNewGame(app);
+                }
+            } else if (action == 3 && ss.load && ss.message > 0) {
+                app.titleOpen = false; // the loaded field now owns the screen
+            }
+        }
+        return;
+    }
+    if (ss.fade < 8) ++ss.fade;
     ++ss.anim;
     if (ss.phase == 2 && ++ss.timer >= (ss.toTitle || ss.load ? 20 : 40)) { // (SaveLoadPrc 5 / 10: "Load / Save complete." 20 frames at the title)
-        ss.open = false;
-        if (ss.load && ss.message > 0) app.titleOpen = false; // loaded: on with the game
-        if (ss.toTitle) saveScreenToTitle(app);
+        if (ss.toTitle) beginSaveScreenClose(app, 1);
+        else if (ss.load && ss.message > 0) beginSaveScreenClose(app, 3);
+        else beginSaveScreenClose(app, 0);
     }
 }
 
 void saveScreenKey(App& app, SDL_Keycode key) {
     App::SaveScreen& ss = app.saveScreen;
+    if (ss.closing) return;
     const bool back = key == SDLK_ESCAPE || key == SDLK_BACKSPACE || key == SDLK_AC_BACK;
     const bool enter = key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE || key == SDLK_E;
     if (ss.phase == 2) {
@@ -644,6 +677,7 @@ void saveScreenKey(App& app, SDL_Keycode key) {
 
 void saveScreenClick(App& app, float px, float py) {
     App::SaveScreen& ss = app.saveScreen;
+    if (ss.closing) return;
     float lx, ly;
     app.renderer.toLogical(px, py, lx, ly);
     float mx, my, rx;
@@ -5316,6 +5350,8 @@ void drawVitaHdLayer(App& app, const cr::Texture& layer, float alpha, float top 
 
 void openCharSelect(App& app) {
     app.charSelectOpen = true;
+    app.charSelectClosing = false;
+    app.charSelectCloseScenario = 0;
     app.charSelectAnim = 0;
     app.charSelectPage = 0;
     app.charSelectCursor = 0;
@@ -5372,6 +5408,11 @@ void charSelectTurn(App& app) { // the second page, once it's open
 }
 
 void stepCharSelect(App& app) {
+    if (app.charSelectClosing) {
+        if (app.charSelectAnim > 0) --app.charSelectAnim;
+        if (app.charSelectAnim <= 0) finishCharSelectClose(app);
+        return;
+    }
     App::StartPage& sp = app.startPage;
     // The Vita's pad (__menuu_StartPrc): Down pressed and held pulls the cord 2 a frame - at 24 (12
     // frames) the page turns (0x12d), as the finger's pull; let go, it springs back
@@ -5436,14 +5477,14 @@ void stepCharSelect(App& app) {
 // The cord (ComUty_PadChkMove over (360, 0, 120, 160)): held and pulled 24 down, the page turns
 void charSelectPress(App& app, float mx, float my) {
     App::StartPage& sp = app.startPage;
-    if (sp.phase || !laterPairsOpen(app) || mx < 360 || mx >= 480 || my < 0 || my >= 160) return;
+    if (app.charSelectClosing || sp.phase || !laterPairsOpen(app) || mx < 360 || mx >= 480 || my < 0 || my >= 160) return;
     sp.holding = true;
     sp.holdY = my;
     sp.pull = 0;
 }
 void charSelectDrag(App& app, float my) {
     App::StartPage& sp = app.startPage;
-    if (!sp.holding) return;
+    if (app.charSelectClosing || !sp.holding) return;
     sp.pull = std::clamp(my - sp.holdY, 0.0f, 24.0f);
     if (sp.pull >= 24) {
         menuSound(app, se::kSlide);
@@ -5453,7 +5494,10 @@ void charSelectDrag(App& app, float my) {
 }
 void charSelectRelease(App& app) { app.startPage.holding = false, app.startPage.pull = 0; }
 
-void closeCharSelect(App& app, int scenario) { // __menuu_StartClr: var 0 = 0 (Back), 1 / 2 the scenario
+void finishCharSelectClose(App& app) {
+    const int scenario = app.charSelectCloseScenario;
+    app.charSelectCloseScenario = 0;
+    app.charSelectClosing = false;
     app.charSelectOpen = false;
     app.game.vars[0] = scenario;
     if (scenario) app.chosenPair = scenario;
@@ -5474,6 +5518,12 @@ void closeCharSelect(App& app, int scenario) { // __menuu_StartClr: var 0 = 0 (B
     app.renderer.destroy(app.startPage.serect);
     app.startPage = App::StartPage();
     app.charSelectPage = 0;
+}
+
+void closeCharSelect(App& app, int scenario) { // __menuu_StartClr: var 0 = 0 (Back), 1 / 2 the scenario
+    if (!app.charSelectOpen || app.charSelectClosing) return;
+    app.charSelectClosing = true;
+    app.charSelectCloseScenario = scenario;
 }
 
 // The page's art, picture 24 (iPhone 22) - or with `banner` the banner over it, 27 (26) (Omega's
@@ -5601,7 +5651,7 @@ void drawCharSelect(App& app) {
 }
 
 void charSelectKey(App& app, SDL_Keycode key) {
-    if (app.startPage.phase) return; // (the page on its way)
+    if (app.charSelectClosing || app.startPage.phase) return; // (the page on its way, or the exit fade)
     switch (key) {
     case SDLK_LEFT: case SDLK_A: case SDLK_RIGHT: case SDLK_D: case SDLK_Q: case SDLK_TAB: case SDLK_PAGEUP: case SDLK_PAGEDOWN:
         charSelectTurn(app);
@@ -5616,6 +5666,7 @@ void charSelectKey(App& app, SDL_Keycode key) {
 }
 
 void charSelectClick(App& app, float px, float py) {
+    if (app.charSelectClosing) return;
     float lx, ly;
     app.renderer.toLogical(px, py, lx, ly);
     float mx, my;
