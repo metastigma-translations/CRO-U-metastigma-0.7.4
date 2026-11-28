@@ -409,8 +409,8 @@ void saveScreenYes(App& app) {
         ss.haveSave = true;
         ss.data = s;
         ss.kind = 4;
-        ss.fade = 8; // the load already changed scenes: show its result, then fade it away
-        ss.anim = 8;
+        ss.fade = 10; // the load already changed scenes: show its result, then fade it away
+        ss.anim = 8; // retain the message marker's own 4-frame animation
         ss.closing = false;
         ss.closeAction = 0;
         if (loaded) {
@@ -515,7 +515,7 @@ void drawSaveScreen(App& app) {
     m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
     const PhoneMenu phoneMenu(app, m); // the iPhone layout: its screen's menu coordinates
     r.setOrigin(0);
-    const float fade = std::clamp(float(ss.fade) / 8.0f, 0.0f, 1.0f);
+    const float fade = std::clamp(float(ss.fade) / 10.0f, 0.0f, 1.0f);
     const bool art = ss.load && app.charSelectArt.id;
     if (art) r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1);
     else if (fade < 1.0f)
@@ -528,7 +528,7 @@ void drawSaveScreen(App& app) {
     // Character Select brightness; the port had 0.65)
     if (art) drawCharArt(app, fade, false, 1 - 0xA0 / 255.0f); // (else the menu mask, drawFrame's)
     r.setOrigin(r.uiX());
-    const float a = std::min(1.0f, ss.anim / 8.0f) * fade;
+    const float a = fade;
     // Widescreen: the heading, face boards, emblems to the screen's left; the date, the plates to
     // its right; Back and the message centred (as the shop)
     r.setOrigin(wideLeft(app));
@@ -630,7 +630,7 @@ void stepSaveScreen(App& app) {
         }
         return;
     }
-    if (ss.fade < 8) ++ss.fade;
+    if (ss.fade < 10) ++ss.fade;
     ++ss.anim;
     if (ss.phase == 2 && ++ss.timer >= (ss.toTitle || ss.load ? 20 : 40)) { // (SaveLoadPrc 5 / 10: "Load / Save complete." 20 frames at the title)
         if (ss.toTitle) beginSaveScreenClose(app, 1);
