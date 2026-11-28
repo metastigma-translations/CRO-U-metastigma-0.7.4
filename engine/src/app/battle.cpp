@@ -3757,13 +3757,15 @@ std::string battleButtonText(int word) {
 
 void drawBattleButton(cr::MenuPainter& m, float x, float y, int icon, int word, bool selected, bool dimmed, float a) {
     const float c = dimmed ? 0.25f : 1.0f;
-    m.piece(x, y, 0, 184, 24, 40, a, c, c, c);
-    m.pieceTo(x + 24, y, 84, 40, 28, 184, 4, 40, a, c, c, c);
-    m.piece(x + 108, y, 28, 184, 24, 40, a, c, c, c);
-    const float face = selected && !dimmed ? 96 : 52;
-    m.piece(x + 28, y, face, 184, 24, 40, a, c, c, c);
-    m.pieceTo(x + 52, y, 68, 40, face + 24, 184, 4, 40, a, c, c, c);
-    m.piece(x + 120, y, face + 28, 184, 16, 40, a, c, c, c);
+    if (!m.imageButton("button", x, y, 136, 40, selected && !dimmed, a, c)) {
+        m.piece(x, y, 0, 184, 24, 40, a, c, c, c);
+        m.pieceTo(x + 24, y, 84, 40, 28, 184, 4, 40, a, c, c, c);
+        m.piece(x + 108, y, 28, 184, 24, 40, a, c, c, c);
+        const float face = selected && !dimmed ? 96 : 52;
+        m.piece(x + 28, y, face, 184, 24, 40, a, c, c, c);
+        m.pieceTo(x + 52, y, 68, 40, face + 24, 184, 4, 40, a, c, c, c);
+        m.piece(x + 120, y, face + 28, 184, 16, 40, a, c, c, c);
+    }
     m.piece(x + 8, y + 4, float(icon % 16 * 32), float(icon / 16 * 32 + 376), 32, 32, a, c, c, c);
     const std::string label = battleButtonText(word);
     if (label.empty()) {
@@ -3811,13 +3813,15 @@ void drawBattleStatus(cr::MenuPainter& m, const cr::Fighter& f, float x, float y
 void drawBattlePlate(App& app, cr::MenuPainter& m, float x, float y, int fighter, bool selected, float a) {
     const App::Battle& b = app.battle;
     const cr::Fighter& f = b.rules.f[size_t(fighter)];
-    m.piece(x, y, 0, 184, 24, 40, a);
-    m.pieceTo(x + 24, y, 200, 40, 28, 184, 4, 40, a);
-    m.piece(x + 224, y, 28, 184, 24, 40, a);
-    const float face = selected ? 96 : 52;
-    m.piece(x + 36, y, face, 184, 24, 40, a);
-    m.pieceTo(x + 60, y, 180, 40, face + 24, 184, 4, 40, a);
-    m.piece(x + 240, y, face + 28, 184, 16, 40, a);
+    if (!m.imageButtonPair("button_wide", "button_active_wide", x, y, 256, 40, selected, a)) {
+        m.piece(x, y, 0, 184, 24, 40, a);
+        m.pieceTo(x + 24, y, 200, 40, 28, 184, 4, 40, a);
+        m.piece(x + 224, y, 28, 184, 24, 40, a);
+        const float face = selected ? 96 : 52;
+        m.piece(x + 36, y, face, 184, 24, 40, a);
+        m.pieceTo(x + 60, y, 180, 40, face + 24, 184, 4, 40, a);
+        m.piece(x + 240, y, face + 28, 184, 16, 40, a);
+    }
     drawBattleLevelBadge(m, f.level, x + 6, y, a);
     drawBattleHpBar(m, x + 96, y + 25, 96, b.shownHp[fighter], f.hpMax, false, a); // (_cmd_bottom_teki: 0x60 wide)
     std::string name;
@@ -4048,7 +4052,7 @@ void drawBattleHud(App& app, float W, float H) {
     // a talk: the portraits and the message box instead - the left HUD going out (+0x3c) first
     const bool talk = battletalk::on(app);
     if (talk && b.hudSlide >= 480) return;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir);
     if (b.phase == App::Battle::Results && !talk) {
         drawBattleResults(app, m, std::min(1.0f, float(b.phaseFrames + 1) / 8.0f));
         r.setOrigin(r.uiX());
