@@ -5697,9 +5697,13 @@ void drawTitleMenu(App& app) {
         // picture 6. The title1/title2 full-screen HD pairs are composited with their Tex2D slots.
         const int keep = app.renderer.layer();
         app.renderer.setLayer(3);
-        outPicture(m, app.titleArt[0], name, 184, 220, logo);
+        const bool vitaHdBackdrop = vitaHdTitle && app.titleArtHd[0][0].id && app.titleArtHd[0][1].id;
+        if (!vitaHdBackdrop) {
+            outPicture(m, app.titleArt[0], name, 184, 220, logo);
+            outPicture(m, app.titleArt[0], strip, 0, 264, plates || board ? 1.0f : t);
+        }
+        // chaos_hd is an independent TitlePut logo and remains visible with the HD backdrop.
         outPicture(m, app.titleArt[1], 6, 0, 24, logo);
-        outPicture(m, app.titleArt[0], strip, 0, 264, plates || board ? 1.0f : t);
         app.renderer.setLayer(keep);
     } else if (app.renderer.phoneLayout()) {
         outPicture(m, app.titleArt[0], name, 184, 220, logo);

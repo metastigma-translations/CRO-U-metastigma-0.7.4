@@ -1966,6 +1966,13 @@ void drawVitaLogo(App& app) {
 void drawTexDisp(App& app) {
     const App::TexDisp& t = app.texDisp;
     if (!t.on || t.alpha <= 0 || t.g[0] < 0 || t.g[0] >= 16) return;
+    if (app.renderer.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint) {
+        const App::Portrait& source = app.portraits[t.g[0]];
+        const int pair = source.image == 3 ? 0 : source.image == 4 ? 1 : -1;
+        if ((source.flags & 0x8000) && pair >= 0 &&
+            app.titleArtHd[size_t(pair)][0].id && app.titleArtHd[size_t(pair)][1].id)
+            return; // the original TexDisp text/start/copyright crop is replaced by the HD layers
+    }
     const cr::Texture& tex = app.portraits[t.g[0]].tex;
     if (!tex.id || t.g[5] <= 0 || t.g[6] <= 0) return;
     cr::Renderer& r = app.renderer;
@@ -3250,10 +3257,6 @@ void drawFrame(App& app, bool present) {
         const bool vitaHdTitleCards = r.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint;
         const float titleTextFade = app.titleOpen && app.titleStage != 0
             ? std::max(0.0f, 1.0f - float(app.titleAnim) / 10.0f) : 1.0f;
-        // The text layer's first content begins at source row 641. Use the supplied menu
-        // screenshot to place that transparent region just below the visible bottom of chaos_hd.
-        // This is a screenshot-calibrated offset, not a change to the layer's scale or crop.
-        constexpr float kTitleTextShift = 52.0f;
         const int titlePair = app.titleArtHdIndex >= 0 ? app.titleArtHdIndex : 0;
         const auto& titleLayers = app.titleArtHd[size_t(titlePair)];
         // The script's Tex2D card is only the startup transition. Once Title opens, the art
@@ -3281,7 +3284,7 @@ void drawFrame(App& app, bool present) {
                 r.drawQuadFullBleed(titleLayers[0], 0, titleCardAlpha,
                                     titleCardShade, titleCardShade, titleCardShade);
                 if (titleLayers[1].id && titleTextFade > 0.001f)
-                    r.drawQuadFullBleed(titleLayers[1], kTitleTextShift,
+                    r.drawQuadFullBleed(titleLayers[1], 0,
                                         titleCardAlpha * titleTextFade,
                                         titleCardShade, titleCardShade, titleCardShade);
             }
@@ -3303,7 +3306,7 @@ void drawFrame(App& app, bool present) {
                             // at their common origin. Once Title opens, the persistent pair above
                             // takes over and the script slot is suppressed.
                             r.drawQuadFullBleed(layers[0], 0, p.alpha, p.shade, p.shade, p.shade);
-                            r.drawQuadFullBleed(layers[1], kTitleTextShift, p.alpha, p.shade, p.shade, p.shade);
+                            r.drawQuadFullBleed(layers[1], 0, p.alpha, p.shade, p.shade, p.shade);
                             app.order2d.portrait = ++app.order2d.seq;
                             continue;
                         }
