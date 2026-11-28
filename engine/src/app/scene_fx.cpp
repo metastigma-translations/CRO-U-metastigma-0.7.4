@@ -3245,15 +3245,17 @@ void drawFrame(App& app, bool present) {
                     if (p.side) p.shade = (p.side < 0) == (app.dialogueInfo[pi].side == 1) ? 1.0f : 128.0f / 255.0f;
         }
         r.setLayer(3); // (the Vita's screen: a script's Tex2d images at full size)
-        // The title's full-screen Tex2d card is the low-resolution source underneath the
-        // outpainted title1 layers. Suppress that card only while the matching HD title menu
-        // is on screen; otherwise it reappears when the logo fades for the button stage.
-        const bool vitaHdTitleCardReplaced =
-            app.titleOpen && !app.optionsOpen && !app.saveScreen.open && !app.charSelectOpen &&
-            !app.scc.open && !app.collection.open && !app.manualOpen && !app.ach.listOpen &&
-            r.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint &&
-            app.titleArtHd[0][0].id && app.titleArtHd[0][1].id;
+        // j001_t99.evt selects exactly one full-screen Tex2D card: image 3 (title1)
+        // or image 4 (title2). Use its own slot alpha/lifetime; the title menu may overlay
+        // Settings or Scenarios without changing the card underneath.
         const bool vitaHdTitleCards = r.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint;
+        // TitlePut draws chaos_hd as group-1 picture 6 at y=24 with h=256. The text
+        // in title1_hd2/title2_hd2 starts at source row 641 of a 3840x2160 layer.
+        // Shift only that transparent text layer so its first visible row meets the
+        // bottom of the chaos logo (280 logical px) instead of overlapping its alpha.
+        constexpr float kTitleTextShift = 52.0f;
+        const float titleTextFade = app.titleOpen && app.titleStage != 0
+            ? std::max(0.0f, 1.0f - float(app.titleAnim) / 10.0f) : 1.0f;
         for (const App::Portrait& p : app.portraits) // Tex2D: portraits and title cards (over a battle in its talks)
             if (p.tex.id && p.alpha > 0.001f && (!app.battle.active || battletalk::on(app))) {
                 if (p.flags & 0x8000) {
@@ -3264,11 +3266,11 @@ void drawFrame(App& app, bool present) {
                     if (vitaHdTitleCards && hdPair >= 0) {
                         const auto& layers = app.titleArtHd[size_t(hdPair)];
                         if (layers[0].id && layers[1].id) {
+                            // Layer 1 is the full-screen art. Layer 2 is a same-size,
+                            // alpha-bearing text overlay; move it down without resizing/cropping.
                             r.drawQuadFullBleed(layers[0], 0, p.alpha, p.shade, p.shade, p.shade);
-                            // The text/prompt is part of the unpressed splash. TitlePrc changes
-                            // titleStage on the first input; keep the artwork, remove only text.
-                            if (!app.titleOpen || app.titleStage == 0)
-                                r.drawQuadFullBleed(layers[1], 0, p.alpha, p.shade, p.shade, p.shade);
+                            r.drawQuadFullBleed(layers[1], kTitleTextShift, p.alpha * titleTextFade,
+                                                p.shade, p.shade, p.shade);
                             app.order2d.portrait = ++app.order2d.seq;
                             continue;
                         }
