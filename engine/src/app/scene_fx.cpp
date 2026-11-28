@@ -3509,7 +3509,7 @@ void drawFrame(App& app, bool present) {
     if (app.charSelectOpen) {
         for (app.startPage.clock += dt; app.startPage.clock >= 1.0f / kFramesPerSecond;
              app.startPage.clock -= 1.0f / kFramesPerSecond) {
-            if (app.charSelectAnim < 10) ++app.charSelectAnim;
+            if (!app.charSelectClosing && app.charSelectAnim < 10) ++app.charSelectAnim;
             stepCharSelect(app);
         }
         if (app.charSelectOpen) drawCharSelect(app);
