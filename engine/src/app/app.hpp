@@ -247,6 +247,7 @@ struct App {
     bool titleOpen = false;                // Util 0
     int titleCursor = 0;
     int titleAnim = 0;
+    float titleClock = 0;              // independent 20 Hz clock; title fades must not depend on field EVT ticks
     int titleStage = 0;                    // __menuu_TitlePrc: 0 the title alone, a tap away (state 1); 1 the plates (7 / 8)
     int resumeIn = 0;                      // the Progress Tracker's answer: frames left before the load / Start (TitlePrc 0x1d / 0x1e)
     int titleReturnIn = 0;                 // Options' Return to Title: frames of black left before the title (OptionPrc 0x18)
