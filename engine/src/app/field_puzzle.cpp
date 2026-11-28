@@ -1709,6 +1709,10 @@ bool ViewerHost::menu(int n) {
         app.titleCursor = 0;
         app.titleAnim = 0;
         app.titleStage = 0;
+        // Every EVT entry into Title begins a fresh splash, even when it did not come through
+        // bootTitle() (e.g. returning from the title's New / Load flow).
+        app.titleHdTextDismissed = false;
+        app.titleHdTextFadeDone = false;
         return true;
     }
     if (n == 1) { openWorldSelect(app); return true; }
