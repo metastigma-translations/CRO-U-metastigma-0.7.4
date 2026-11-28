@@ -1708,6 +1708,7 @@ bool ViewerHost::menu(int n) {
         app.titleOpen = true;
         app.titleCursor = 0;
         app.titleAnim = 0;
+        app.titleClock = 0;
         app.titleStage = 0;
         // Every EVT entry into Title begins a fresh splash, even when it did not come through
         // bootTitle() (e.g. returning from the title's New / Load flow).
@@ -3698,7 +3699,6 @@ void stepEvents(App& app) {
     stepTyping(app);
     if (skipping && !app.dialogue.empty() && pageTyped(app) && !(pageInfo(app) && pageInfo(app)->closeAfter >= 0))
         advanceDialogue(app);
-    if (app.titleOpen) ++app.titleAnim; // the title menu fades in
     app.titleOut = app.titleOpen && (app.resumeNotice || app.resumePrompt) ? app.titleOut + 1 : 0; // (its plates going for the offer)
     stepResume(app); // the Progress Tracker's offer: its message, windows, and the load / Start after the answer
     if (app.titleReturnIn > 0 && --app.titleReturnIn == 0) { app.optionsOpen = false; bootTitle(app); } // Options' Return to Title, after its black
