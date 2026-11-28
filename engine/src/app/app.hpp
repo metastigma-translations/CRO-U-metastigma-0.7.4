@@ -456,7 +456,7 @@ struct App {
     struct SaveScreen {
         bool open = false, load = false, haveSave = false;
         int cursor = 0, phase = 0, confirm = 0, message = 0, timer = 0, anim = 0;
-        int fade = 0;                       // 8-step 20 Hz screen fade, separate from the message marker's anim
+        int fade = 0;                       // 10-step 20 Hz screen fade, separate from the message marker's anim
         bool closing = false;
         int closeAction = 0;                // deferred action performed only after the fade reaches black
         int pending = 0;                   // what Yes does: 1 save, 2 load, 3 new game
