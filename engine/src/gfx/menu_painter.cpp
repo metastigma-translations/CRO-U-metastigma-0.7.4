@@ -466,15 +466,19 @@ void MenuPainter::rowBar(float x, float y, const std::string& label, float alpha
 
 void MenuPainter::button(float x, float y, int word, const std::string& label, bool selected, float alpha, bool highlight,
                           bool verticalGradient) {
-    // Base: left cap, 14 slices, right cap
-    piece(x + 4, y, 0, 184, 24, 40, alpha);
-    for (int k = 0; k < 14; ++k) piece(x + 28 + 4 * k, y, 28, 184, 4, 40, alpha);
-    piece(x + 84, y, 28, 184, 24, 40, alpha);
-    // Face: normal or selected strip
-    const float r = highlight ? 0x4B / 255.0f : 1, b = highlight ? 0xEB / 255.0f : 1;
-    piece(x, y + 4, 996, selected ? 932.0f : 900.0f, 16, 32, alpha, r, 1, b);
-    for (int k = 0; k < 20; ++k) piece(x + 16 + 4 * k, y + 4, selected ? 120.0f : 76.0f, 188, 4, 32, alpha, r, 1, b);
-    piece(x + 96, y + 4, selected ? 124.0f : 80.0f, 188, 16, 32, alpha, r, 1, b);
+    // Options controls use the same pair as the main plates, scaled to their 112 x 40 footprint.
+    // Keep the original segmented drawing as the fallback when the optional HD pair is absent.
+    if (!imageButton("button", x, y, 112, 40, selected || highlight, alpha)) {
+        // Base: left cap, 14 slices, right cap
+        piece(x + 4, y, 0, 184, 24, 40, alpha);
+        for (int k = 0; k < 14; ++k) piece(x + 28 + 4 * k, y, 28, 184, 4, 40, alpha);
+        piece(x + 84, y, 28, 184, 24, 40, alpha);
+        // Face: normal or selected strip
+        const float r = highlight ? 0x4B / 255.0f : 1, b = highlight ? 0xEB / 255.0f : 1;
+        piece(x, y + 4, 996, selected ? 932.0f : 900.0f, 16, 32, alpha, r, 1, b);
+        for (int k = 0; k < 20; ++k) piece(x + 16 + 4 * k, y + 4, selected ? 120.0f : 76.0f, 188, 4, 32, alpha, r, 1, b);
+        piece(x + 96, y + 4, selected ? 124.0f : 80.0f, 188, 16, 32, alpha, r, 1, b);
+    }
     if (word >= 0) {
         piece(x + 10, y + 8, float(word % 5) * 88, 512 + float(word / 5) * 24, 88, 24, alpha);
     } else if (!label.empty()) { // our labels: the game's font, centred on the face
@@ -488,12 +492,16 @@ void MenuPainter::button(float x, float y, int word, const std::string& label, b
 void MenuPainter::plate(float x, float y, int icon, int word, bool selected, float alpha, bool dimmed,
                         const std::string& text, bool gradientText) {
     const float a = dimmed ? alpha * 0.45f : alpha;
-    piece(x, y, 0, 184, 24, 40, a);
-    for (int k = 0; k < 21; ++k) piece(x + 24 + 4 * k, y, 28, 184, 4, 40, a);
-    piece(x + 108, y, 28, 184, 24, 40, a);
-    piece(x + 28, y, selected ? 96.0f : 52.0f, 184, 24, 40, a);
-    for (int k = 0; k < 17; ++k) piece(x + 52 + 4 * k, y, selected ? 120.0f : 76.0f, 184, 4, 40, a);
-    piece(x + 120, y, selected ? 124.0f : 80.0f, 184, 16, 40, a);
+    // Main menu / camp / shop / confirmation plates: 136 x 40.
+    // Icons and labels remain independent overlays, just as on the original segmented plate.
+    if (!imageButton("button", x, y, 136, 40, selected, a)) {
+        piece(x, y, 0, 184, 24, 40, a);
+        for (int k = 0; k < 21; ++k) piece(x + 24 + 4 * k, y, 28, 184, 4, 40, a);
+        piece(x + 108, y, 28, 184, 24, 40, a);
+        piece(x + 28, y, selected ? 96.0f : 52.0f, 184, 24, 40, a);
+        for (int k = 0; k < 17; ++k) piece(x + 52 + 4 * k, y, selected ? 120.0f : 76.0f, 184, 4, 40, a);
+        piece(x + 120, y, selected ? 124.0f : 80.0f, 184, 16, 40, a);
+    }
     if (icon >= 0) piece(x + 8, y + 4, float(icon % 16) * 32, 376 + float(icon / 16) * 32, 32, 32, a);
     if (word >= 0) piece(x + 40, y + 8, float(word % 5) * 88, 512 + float(word / 5) * 24, 88, 24, a);
     else if (!text.empty()) {
@@ -507,23 +515,40 @@ void MenuPainter::plate(float x, float y, int icon, int word, bool selected, flo
 }
 
 bool MenuPainter::imageButton(const std::string& directory, const std::string& stem,
-                                  float x, float y, float w, float h, bool active, float alpha) {
-    if (!r_ || directory.empty() || stem.empty() || alpha <= 0.001f || w <= 0.0f || h <= 0.0f)
+                              float x, float y, float w, float h, bool active, float alpha, float tint) {
+    return imageButtonPair(directory, stem + "_normal", stem + "_active", x, y, w, h, active, alpha, tint);
+}
+
+bool MenuPainter::imageButton(const std::string& stem, float x, float y, float w, float h,
+                              bool active, float alpha, float tint) {
+    return imageButton(hdDirectory_, stem, x, y, w, h, active, alpha, tint);
+}
+
+bool MenuPainter::imageButtonPair(const std::string& normalName, const std::string& activeName,
+                                  float x, float y, float w, float h, bool active, float alpha, float tint) {
+    return imageButtonPair(hdDirectory_, normalName, activeName, x, y, w, h, active, alpha, tint);
+}
+
+bool MenuPainter::imageButtonPair(const std::string& directory, const std::string& normalName,
+                                  const std::string& activeName, float x, float y, float w, float h,
+                                  bool active, float alpha, float tint) {
+    if (!r_ || directory.empty() || normalName.empty() || activeName.empty() ||
+        alpha <= 0.001f || w <= 0.0f || h <= 0.0f)
         return false;
 
     std::string dir = directory;
     if (dir.back() != '/' && dir.back() != '\\') dir.push_back('/');
-    const std::string key = dir + stem;
+    const std::string key = dir + normalName + "|" + activeName;
     ImageButtonPair& pair = imageButtons_[key];
     if (!pair.tried) {
         pair.tried = true;
         Image normal, highlighted;
         std::string why;
-        const bool gotNormal = loadNamedHdImage(dir, stem + "_normal", normal, &why, false);
-        const bool gotActive = gotNormal && loadNamedHdImage(dir, stem + "_active", highlighted, &why, false);
+        const bool gotNormal = loadNamedHdImage(dir, normalName, normal, &why, false);
+        const bool gotActive = gotNormal && loadNamedHdImage(dir, activeName, highlighted, &why, false);
         if (!gotNormal || !gotActive) {
-            SDL_Log("button pair %s: expected both %s_normal and %s_active PNG/DDS images in %s",
-                    stem.c_str(), stem.c_str(), stem.c_str(), dir.c_str());
+            SDL_Log("button pair: expected %s and %s PNG/DDS images in %s",
+                    normalName.c_str(), activeName.c_str(), dir.c_str());
             return false;
         }
         pair.states[0] = r_->upload(normal);
@@ -537,8 +562,8 @@ bool MenuPainter::imageButton(const std::string& directory, const std::string& s
 
     const Texture& tex = pair.states[active ? 1 : 0];
     if (!tex.id) return false;
-    r_->drawQuad(tex, X(x) * kScale, Y(y) * kScale,
-                 w * K() * kScale, h * K() * kScale, 1, 1, 1, alpha);
+    r_->drawQuad(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                 tint, tint, tint, alpha);
     return true;
 }
 
