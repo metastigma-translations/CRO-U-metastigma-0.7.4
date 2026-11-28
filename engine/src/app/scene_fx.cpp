@@ -3259,11 +3259,32 @@ void drawFrame(App& app, bool present) {
         // The script's Tex2D card is only the startup transition. Once Title opens, the art
         // remains as the background through the Title, Options and Scenarios overlays; the
         // text layer follows TitlePrc and fades away after the first input.
-        const bool persistentVitaTitle = vitaHdTitleCards && app.titleOpen && titleLayers[0].id;
+        const bool persistentVitaTitle =
+            vitaHdTitleCards && app.titleOpen && app.titleArtHdIndex >= 0 && titleLayers[0].id;
+        float titleCardAlpha = 1.0f, titleCardShade = 1.0f;
+        bool titleCardSlotFound = false;
         if (persistentVitaTitle) {
-            r.drawQuadFullBleed(titleLayers[0], 0, 1.0f);
-            if (titleLayers[1].id && titleTextFade > 0.001f)
-                r.drawQuadFullBleed(titleLayers[1], kTitleTextShift, titleTextFade);
+            const int titleImage = titlePair == 0 ? 3 : 4;
+            for (const App::Portrait& p : app.portraits)
+                if (p.tex.id && p.image == titleImage && (p.flags & 0x8000)) {
+                    // Tex2D starts hidden, then its EVT-controlled 20-frame alpha fade sets the
+                    // card's actual opacity. Keep both HD layers on that same source alpha.
+                    titleCardAlpha = std::clamp(p.alpha, 0.0f, 1.0f);
+                    titleCardShade = p.shade;
+                    titleCardSlotFound = true;
+                    break;
+                }
+            // After the original script frees its slot, the title artwork remains as the
+            // background behind Options and Scenarios; it no longer has a transient Tex2D alpha.
+            if (!titleCardSlotFound) titleCardAlpha = 1.0f;
+            if (titleCardAlpha > 0.001f) {
+                r.drawQuadFullBleed(titleLayers[0], 0, titleCardAlpha,
+                                    titleCardShade, titleCardShade, titleCardShade);
+                if (titleLayers[1].id && titleTextFade > 0.001f)
+                    r.drawQuadFullBleed(titleLayers[1], kTitleTextShift,
+                                        titleCardAlpha * titleTextFade,
+                                        titleCardShade, titleCardShade, titleCardShade);
+            }
         }
         for (const App::Portrait& p : app.portraits) // Tex2D: portraits and title cards (over a battle in its talks)
             if (p.tex.id && p.alpha > 0.001f && (!app.battle.active || battletalk::on(app))) {
