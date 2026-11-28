@@ -585,7 +585,8 @@ void drawSaveScreen(App& app) {
         const bool phoneOffset = phoneMenus(app);
         if (widescreenBoard) {
             m.setOffset(0, 0);
-            m.stretch(12, -r.uiX() * 0.5f, 220, r.screenW() * 0.5f, 96, a);
+            m.stretch(12, -r.uiX() * 0.5f, 220 + (phoneOffset ? 32.0f : 0.0f),
+                      r.screenW() * 0.5f, 96, a);
             m.setOffset(phoneOffset ? 16.0f : 0.0f, phoneOffset ? 32.0f : 0.0f);
         } else {
             m.picture(12, 0, 220, a);
