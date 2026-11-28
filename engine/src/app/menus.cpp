@@ -483,7 +483,7 @@ void drawSaveDate(App& app, cr::MenuPainter& m, const cr::SaveData& d, float a, 
     // geometry and rules, but put the rules behind the outlined headings.
     m.quad(324 + dx, 12, 148, 64, dark, dark);
     m.quad(325 + dx, 28, 146, 1, white, white);
-    centredLabel(tr("DATE"), 372 + dx, 12, 52, 16, 20.0f);
+    centredLabel(tr("DATE"), 372 + dx, 11, 52, 16, 20.0f);
 
     static const char* const kMonth[12] = {
         "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
@@ -517,6 +517,7 @@ void drawSaveScreen(App& app) {
     r.setOrigin(0);
     const float fade = std::clamp(float(ss.fade) / 10.0f, 0.0f, 1.0f);
     const bool art = ss.load && app.charSelectArt.id;
+    if (ss.phase == 1) m.loadSaveButton(app.hdDir);
     if (art) r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1);
     else if (fade < 1.0f)
         r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1.0f - fade);
@@ -578,9 +579,24 @@ void drawSaveScreen(App& app) {
         // plates at window 6 + (336, 104) / (336, 160) (ComUty_YesNoChoiceDraw)
         // (ComUty_MsgBoardDraw: its mark going out and back, the lines in the menu font - Part 1 21.3 s
         // "Begin new game?", Part 6 1130.3 s "Save data?")
-        m.picture(12, 0, 220, a);
-        const short* mark = cr::kMenuPicture[13];
-        m.piece(458, 298, float(mark[0] + 20 * pictAnimFrame(ss.anim, 1, 4)), mark[1], mark[2], mark[3], a);
+        // The confirmation board follows the screen width in widescreen; keep its 4:3
+        // dimensions and coordinates on the original presentation.
+        const bool widescreenBoard = r.screenW() > cr::Renderer::kLogicalW + 0.5f;
+        const bool phoneOffset = phoneMenus(app);
+        if (widescreenBoard) {
+            m.setOffset(0, 0);
+            m.stretch(12, -r.uiX() * 0.5f, 220, r.screenW() * 0.5f, 96, a);
+            m.setOffset(phoneOffset ? 16.0f : 0.0f, phoneOffset ? 32.0f : 0.0f);
+        } else {
+            m.picture(12, 0, 220, a);
+        }
+        // Reuse the supersampled marker from the battle-results work, including its
+        // independently rendered underline. Interpolate between poses using the 20 Hz remainder.
+        const float markerX = widescreenBoard
+            ? (r.screenW() - r.uiX()) * 0.5f - 22.0f - (phoneOffset ? 16.0f : 0.0f)
+            : 458.0f;
+        const float markerFrame = pictAnimPosition(float(ss.anim) + app.saveClock * float(kFramesPerSecond), 1.0f, 4.0f);
+        m.scrollDownMarker(markerX, 298, markerFrame, a);
         const std::string msg = ss.message > 0 ? sysText(app, ss.message) : std::string(tr("The save couldn't be written."));
         m.text(msg.empty() ? "?" : msg, 24, 234, false, a, 13);
         int extra = 0;
@@ -588,8 +604,8 @@ void drawSaveScreen(App& app) {
             if (l > 0) m.text(sysText(app, l), 24, 234 + 16.0f * float(++extra), false, a, 13);
         if (ss.phase == 1) {
             const bool hy = pressIn(app, kPressSave, wideRight(app), 336, 104, 136, 40), hn = pressIn(app, kPressSave, wideRight(app), 336, 160, 136, 40);
-            m.plate(336, 104, 0, -1, hy || (!hn && ss.confirm == 0), a, false, tr("Yes"), true); // (a held plate takes the cursor)
-            m.plate(336, 160, 1, -1, hn || (!hy && ss.confirm == 1), a, false, tr("No"), true);
+            m.plateWithSaveButton(336, 104, 0, -1, hy || (!hn && ss.confirm == 0), a, false, tr("Yes"), true); // (a held plate takes the cursor)
+            m.plateWithSaveButton(336, 160, 1, -1, hn || (!hy && ss.confirm == 1), a, false, tr("No"), true);
         }
     }
     r.setOrigin(wideLeft(app));

@@ -116,6 +116,11 @@ public:
     // (no word picture for it: `text` instead)
     void plate(float x, float y, int icon, int word, bool selected, float alpha, bool dimmed,
                const std::string& text = std::string(), bool gradientText = false);
+    // Load a ready-made save/load button shell directly from textures/hd/save_button.(dds|png).
+    // The label and existing icon remain independently rendered / localized.
+    bool loadSaveButton(const std::string& directory);
+    void plateWithSaveButton(float x, float y, int icon, int word, bool selected, float alpha, bool dimmed,
+                             const std::string& text = std::string(), bool gradientText = false);
     // ComUty_SideGuageDraw: the track at (x, y), the fill and knob for `value` 0..100
     // (active: the Vita's light cyan fill on the cursor's gauge; fill: where the fill ends, easing to the knob - < 0 at it)
     void gauge(float x, float y, int value, float alpha, bool active, float fill = -1);
@@ -154,6 +159,8 @@ private:
     std::map<std::array<uint8_t, 8>, Texture> gradients_;
     Texture resultDiscTex_;
     int resultDiscCorePixels_ = 0;
+    Texture saveButtonTex_;
+    bool saveButtonTried_ = false;
     Texture scrollMarkerTex_;
     int scrollMarkerCoreW_ = 0;
     int scrollMarkerCoreH_ = 0;
