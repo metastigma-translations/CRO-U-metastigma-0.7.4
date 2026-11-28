@@ -515,6 +515,7 @@ void drawSaveScreen(App& app) {
     m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
     const PhoneMenu phoneMenu(app, m); // the iPhone layout: its screen's menu coordinates
     r.setOrigin(0);
+    const float fade = std::clamp(float(ss.fade) / 8.0f, 0.0f, 1.0f);
     const bool art = ss.load && app.charSelectArt.id;
     if (art) r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1);
     else if (fade < 1.0f)
@@ -527,7 +528,6 @@ void drawSaveScreen(App& app) {
     // Character Select brightness; the port had 0.65)
     if (art) drawCharArt(app, fade, false, 1 - 0xA0 / 255.0f); // (else the menu mask, drawFrame's)
     r.setOrigin(r.uiX());
-    const float fade = std::clamp(float(ss.fade) / 8.0f, 0.0f, 1.0f);
     const float a = std::min(1.0f, ss.anim / 8.0f) * fade;
     // Widescreen: the heading, face boards, emblems to the screen's left; the date, the plates to
     // its right; Back and the message centred (as the shop)
@@ -623,6 +623,9 @@ void stepSaveScreen(App& app) {
                 }
             } else if (action == 3 && ss.load && ss.message > 0) {
                 app.titleOpen = false; // the loaded field now owns the screen
+            } else if (action == 4 && ss.load && app.booting) {
+                app.game.vars[1] = 0; // back to Character Select, only after the fade
+                if (app.game.vars[0] == 2) playBgm(app, 0x1d);
             }
         }
         return;
@@ -666,11 +669,7 @@ void saveScreenKey(App& app, SDL_Keycode key) {
     else if (key == SDLK_DOWN || key == SDLK_S) { ss.cursor = (ss.cursor + 1) % n; menuSound(app, se::kCursor); }
     else if (enter) saveScreenChoose(app, ss.cursor);
     else if (back) {
-        if (ss.load && app.booting) {
-            app.game.vars[1] = 0; // back to Character Select
-            if (app.game.vars[0] == 2) playBgm(app, 0x1d); // (SaveLoadClr: the second scenario's screen gives its page back its tune)
-        }
-        closeSaveScreen(app);
+        beginSaveScreenClose(app, ss.load && app.booting ? 4 : 0);
         menuSound(app, se::kBack);
     }
 }
