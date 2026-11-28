@@ -3257,7 +3257,11 @@ void drawFrame(App& app, bool present) {
         const bool vitaHdTitleCards = r.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint;
         // Once the first title tap happens, keep the text suppressed even if selecting Start
         // launches the boot script's Tex2D fade again or changes titleOpen/titleStage.
-        float titleTextFade = 1.0f;
+        // Match the title text's entrance to chaos_hd's TitlePut logo (TitlePrc: 10 x 20 Hz).
+        // After the first tap, the independent dismissal latch owns the reverse fade instead.
+        float titleTextFade = app.titleHdTextDismissed
+            ? 1.0f
+            : std::clamp(float(app.titleAnim) / 10.0f, 0.0f, 1.0f);
         if (app.titleHdTextDismissed) {
             if (app.titleHdTextFadeDone || !app.titleOpen || app.titleStage == 0) {
                 app.titleHdTextFadeDone = true;
@@ -3321,7 +3325,9 @@ void drawFrame(App& app, bool present) {
                             r.drawQuadFullBleed(layers[0], 0, p.alpha, p.shade, p.shade, p.shade);
                             // The startup Tex2D may be invoked again by Start; never restore
                             // the text after the first TitlePrc tap.
-                            if (!app.titleHdTextDismissed)
+                            // title1's text waits for TitlePrc and fades in with chaos_hd.
+                            // The separate title2 pair retains its own startup-card behavior.
+                            if (!app.titleHdTextDismissed && hdPair != 0)
                                 r.drawQuadFullBleed(layers[1], 0, p.alpha, p.shade, p.shade, p.shade);
                             app.order2d.portrait = ++app.order2d.seq;
                             continue;
@@ -3490,9 +3496,11 @@ void drawFrame(App& app, bool present) {
     }
     // The menus over everything else (Options draws above them)
     if (app.charSelectOpen) {
-        ++app.charSelectAnim;
-        for (app.startPage.clock += dt; app.startPage.clock >= 1.0f / kFramesPerSecond; app.startPage.clock -= 1.0f / kFramesPerSecond)
+        for (app.startPage.clock += dt; app.startPage.clock >= 1.0f / kFramesPerSecond;
+             app.startPage.clock -= 1.0f / kFramesPerSecond) {
+            if (app.charSelectAnim < 10) ++app.charSelectAnim;
             stepCharSelect(app);
+        }
         if (app.charSelectOpen) drawCharSelect(app);
     }
     if (app.scc.open) {
@@ -3554,9 +3562,10 @@ void drawFrame(App& app, bool present) {
     if (app.optionsOpen && (app.campOpen || app.saveScreen.open)) drawOptions(app, W, H);
     if (app.manualOpen) {
         for (app.manualMsg.clock += dt; app.manualMsg.clock >= 1.0f / kFramesPerSecond && app.manualOpen;
-             app.manualMsg.clock -= 1.0f / kFramesPerSecond)
+             app.manualMsg.clock -= 1.0f / kFramesPerSecond) {
             stepManual(app);
-        ++app.manualAnim;
+            if (app.manualOpen && app.manualAnim < 8) ++app.manualAnim;
+        }
         if (app.manualOpen) drawManual(app);
     }
     stepAchievements(app, realDt); // achievement_prc: last in gameapp_prc, over everything
