@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstdint>
 
+#include <SDL3/SDL_log.h>
+
 #include "core/text.hpp"
 #include "game/stage_tables.hpp"
 #include "gfx/font.hpp"
