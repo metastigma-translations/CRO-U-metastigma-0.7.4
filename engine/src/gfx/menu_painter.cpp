@@ -94,7 +94,6 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
     const float px = u * kScale, py = v * kScale;
     const float pw = sourceW * kScale, ph = sourceH * kScale;
     const float epsilon = 0.01f;
-    const std::string* atlasName = nullptr;
     float atlasX = 0.0f, atlasY = 0.0f, atlasW = 0.0f, atlasH = 0.0f;
 
     auto inside = [&](float left, float top, float right, float bottom) {
@@ -104,7 +103,6 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
 
     // Four upper rows of item icons (16 columns x 4 rows).
     if (inside(kItemsX, kItemsY, kItemsX + kItemsW, kItemsY + kItemsH)) {
-        atlasName = nullptr;
         atlasX = px - kItemsX;
         atlasY = py - kItemsY;
         atlasW = kItemsW;
@@ -131,7 +129,7 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
             return;
         }
     }
-    // Four gold/orange equipment icons; the fifth ring remains on window_hd for now.
+    // Five gold/orange equipment icons, including the ring on the right.
     else if (inside(kItems2X, kItems2Y, kItems2X + kItems2W, kItems2Y + kItems2H)) {
         atlasX = px - kItems2X;
         atlasY = py - kItems2Y;
