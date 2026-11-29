@@ -18,12 +18,13 @@ class Font;
 class MenuPainter {
 public:
     void begin(Renderer& r, const Texture& sheet, const Font* font, bool cleanOutline,
-               const std::string& hdDirectory = std::string()) {
+               const std::string& hdDirectory = std::string(), bool hdTexturesEnabled = false) {
         r_ = &r;
         sheet_ = &sheet;
         font_ = font;
         cleanOutline_ = cleanOutline;
         hdDirectory_ = hdDirectory;
+        hdTexturesEnabled_ = hdTexturesEnabled;
     }
     void setXboxPrompts(bool enabled) { xboxPrompts_ = enabled; }
     // Draw the layout's primary / secondary face button: PS X / O or Xbox A / B.
@@ -166,6 +167,7 @@ private:
     Texture iconAtlasTex_;
     std::string iconAtlasDir_;
     bool iconAtlasTried_ = false;
+    bool hdTexturesEnabled_ = false;
     const Font* font_ = nullptr;
     struct Cached {
         Texture tex;
