@@ -673,7 +673,9 @@ bool MenuPainter::imageButtonPair(const std::string& normalName, const std::stri
 bool MenuPainter::imageButtonPair(const std::string& directory, const std::string& normalName,
                                   const std::string& activeName, float x, float y, float w, float h,
                                   bool active, float alpha, float tint, bool mirrorRightHalf) {
-    if (!r_ || directory.empty() || normalName.empty() || activeName.empty() ||
+    // HD button images are optional replacements only. When HD Textures is off,
+    // return false so the caller draws its original window-atlas button instead.
+    if (!r_ || !hdTexturesEnabled_ || directory.empty() || normalName.empty() || activeName.empty() ||
         alpha <= 0.001f || w <= 0.0f || h <= 0.0f)
         return false;
 
