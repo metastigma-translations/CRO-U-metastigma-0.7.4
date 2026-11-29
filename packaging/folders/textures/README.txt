@@ -7,7 +7,7 @@ Chaos Rings Omega (CRO-U): HD textures.
   icons_items.png / .dds   four upper rows of item icons: crop window_hd pixels (0, 496)-(1024, 752)
   icons_round.png / .dds   two rows of round icons: crop (0, 752)-(1024, 880)
   icons_items2.png / .dds  five gold equipment icons: crop (512, 880)-(832, 944)
-  icon_exclamation.png / .dds  separate red exclamation balloon: crop (947, 888)-(1008, 953)
+  icon_exclamation.png / .dds  red exclamation balloon: crop window_hd pixels (936, 880)-(1024, 976), 88x96
   status_icons.png / .dds      element markers + battle status icons: crop (0, 1848)-(720, 1888)
   Character portraits remain in window_hd for now; their original 512x512 source texture names
   will be added when supplied. Each optional replacement is loaded independently and only while
