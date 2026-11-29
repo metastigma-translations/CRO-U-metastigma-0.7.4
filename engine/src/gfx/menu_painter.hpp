@@ -59,6 +59,9 @@ public:
     // Draw the same named HD icon in raw renderer coordinates (the field's projected NPC prompts).
     bool namedIconScreen(const std::string& name, float x, float y, float w, float h,
                          float sourceWidth, float sourceHeight, float alpha = 1);
+    bool atlasIconScreenPiece(const std::string& name, float x, float y, float w, float h,
+                              float atlasWidth, float atlasHeight, float u, float v,
+                              float sourceWidth, float sourceHeight, float alpha = 1);
     void image(const Texture& tex, float x, float y, float w, float h, float alpha = 1);
     // A w x h piece of another texture, in its own (logical) pixels, at (x, y)
     void imagePiece(const Texture& tex, float x, float y, float u, float v, float w, float h, float alpha = 1);
