@@ -24,6 +24,11 @@ constexpr float kItemsX = 0.0f, kItemsY = 496.0f, kItemsW = 1024.0f, kItemsH = 2
 constexpr float kRoundX = 0.0f, kRoundY = 752.0f, kRoundW = 1024.0f, kRoundH = 128.0f;
 constexpr float kItems2X = 512.0f, kItems2Y = 880.0f, kItems2W = 320.0f, kItems2H = 64.0f;
 constexpr float kStatusX = 0.0f, kStatusY = 1848.0f, kStatusW = 720.0f, kStatusH = 40.0f;
+constexpr float kControlsX = 736.0f, kControlsY = 1984.0f, kControlsCell = 64.0f;
+constexpr float kControlsAtlasW = 320.0f, kControlsAtlasH = 64.0f;
+constexpr float kFastForwardX = 672.0f, kFastForwardY = 1696.0f;
+constexpr float kCircleExclamationX = 928.0f, kCircleExclamationY = 392.0f;
+constexpr float kCircleExclamationW = 96.0f, kCircleExclamationH = 96.0f;
 } // namespace
 
 void MenuPainter::release(Renderer& r) {
@@ -100,6 +105,55 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
         return px >= left - epsilon && py >= top - epsilon &&
                px + pw <= right + epsilon && py + ph <= bottom + epsilon;
     };
+
+    // Circular "!" sign: distinct from the NPC speech balloon and the small "i" status marker.
+    if (inside(kCircleExclamationX, kCircleExclamationY,
+               kCircleExclamationX + kCircleExclamationW, kCircleExclamationY + kCircleExclamationH)) {
+        atlasX = px - kCircleExclamationX;
+        atlasY = py - kCircleExclamationY;
+        atlasW = kCircleExclamationW;
+        atlasH = kCircleExclamationH;
+        if (loadIconAtlas("icon_exclamation_circle", atlasW, atlasH)) {
+            const Texture& tex = iconAtlases_.at("icon_exclamation_circle").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+    // Four lower control icons: red/cyan return, square and minus, each a 64x64 source cell.
+    else if (inside(kControlsX, kControlsY, kControlsX + 4.0f * kControlsCell, kControlsY + kControlsCell)) {
+        const int slot = std::clamp(int((px - kControlsX) / kControlsCell), 0, 3);
+        const float cellX = kControlsX + float(slot) * kControlsCell;
+        if (px + pw <= cellX + kControlsCell + epsilon) {
+            atlasX = float(slot) * kControlsCell + (px - cellX);
+            atlasY = py - kControlsY;
+            atlasW = kControlsAtlasW;
+            atlasH = kControlsAtlasH;
+            if (loadIconAtlas("icons_controls", atlasW, atlasH)) {
+                const Texture& tex = iconAtlases_.at("icons_controls").texture;
+                const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+                r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                               atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+                return;
+            }
+        }
+    }
+    // Double-chevron fast-forward icon (the fifth cell of icons_controls).
+    else if (inside(kFastForwardX, kFastForwardY,
+                    kFastForwardX + kControlsCell, kFastForwardY + kControlsCell)) {
+        atlasX = 4.0f * kControlsCell + (px - kFastForwardX);
+        atlasY = py - kFastForwardY;
+        atlasW = kControlsAtlasW;
+        atlasH = kControlsAtlasH;
+        if (loadIconAtlas("icons_controls", atlasW, atlasH)) {
+            const Texture& tex = iconAtlases_.at("icons_controls").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
 
     // Element markers and battle status icons (18 cells, each 40x40 source pixels).
     // drawBattleStatus() selects these with the original 20x20 menu-unit coordinates.
@@ -198,6 +252,24 @@ bool MenuPainter::namedIconScreen(const std::string& name, float x, float y, flo
             name.c_str(), tex.width, tex.height, iconAtlasDir_.c_str());
     // drawWinPiece() uses raw renderer coordinates, not MenuPainter's half-scale menu units.
     r_->drawQuad(tex, x, y, w, h, 1, 1, 1, alpha);
+    return true;
+}
+
+bool MenuPainter::atlasIconScreenPiece(const std::string& name, float x, float y, float w, float h,
+                                          float atlasWidth, float atlasHeight, float u, float v,
+                                          float sourceWidth, float sourceHeight, float alpha) {
+    if (!r_ || alpha <= 0.001f || w <= 0.0f || h <= 0.0f ||
+        atlasWidth <= 0.0f || atlasHeight <= 0.0f || sourceWidth <= 0.0f || sourceHeight <= 0.0f ||
+        u < 0.0f || v < 0.0f || u + sourceWidth > atlasWidth || v + sourceHeight > atlasHeight ||
+        !loadIconAtlas(name, atlasWidth, atlasHeight))
+        return false;
+
+    const Texture& tex = iconAtlases_.at(name).texture;
+    const float sx = float(tex.width) / atlasWidth, sy = float(tex.height) / atlasHeight;
+    SDL_Log("HD icon atlas %s: drawing cell %.0f,%.0f %.0fx%.0f in screen coordinates from %s",
+            name.c_str(), u, v, sourceWidth, sourceHeight, iconAtlasDir_.c_str());
+    r_->drawQuadUV(tex, x, y, w, h, u * sx, v * sy, sourceWidth * sx, sourceHeight * sy,
+                   1, 1, 1, alpha);
     return true;
 }
 
