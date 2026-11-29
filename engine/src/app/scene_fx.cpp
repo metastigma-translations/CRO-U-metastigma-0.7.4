@@ -2055,7 +2055,10 @@ void drawExclamation(App& app) {
     r.setOrigin(r.uiX());
     if (!app.windowTex.id) return;
     app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
-    app.menu.piece(220 + 16, 180 + 32, 468, 440, 44, 48, 1);
+    // Prefer the standalone icon_exclamation atlas over the corresponding window_hd rectangle.
+    // Keep the original rectangle only as a fallback when the named HD file is unavailable.
+    if (!app.menu.namedIcon("icon_exclamation", 220 + 16, 180 + 32, 44, 48, 88, 96, 1))
+        app.menu.piece(220 + 16, 180 + 32, 468, 440, 44, 48, 1);
 }
 
 float screenFadeAlpha(const App& app) {
