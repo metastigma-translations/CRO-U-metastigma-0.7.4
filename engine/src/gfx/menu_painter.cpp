@@ -17,6 +17,21 @@ namespace cr {
 
 namespace {
 constexpr float kScale = 2.0f; // menu units -> 1024x768 screen
+
+// window_hd.png's standalone icon area, in the menu-picture table's half-scale units.
+// Main block: source (0, 248) through (512, 488). The alert balloon is the separate
+// menu picture (967, 568, 57, 57), packed at (512, 0) in window_icons.
+constexpr float kIconSourceTop = 248.0f;
+constexpr float kIconSourceBottom = 488.0f;
+constexpr float kIconSourceRight = 512.0f;
+constexpr float kIconAtlasLogicalWidth = 576.0f;
+constexpr float kIconAtlasLogicalHeight = 240.0f;
+constexpr float kAlertSourceX = 967.0f;
+constexpr float kAlertSourceY = 568.0f;
+constexpr float kAlertSourceWidth = 57.0f;
+constexpr float kAlertSourceHeight = 57.0f;
+constexpr float kAlertAtlasX = 512.0f;
+constexpr float kAlertAtlasY = 0.0f;
 } // namespace
 
 void MenuPainter::release(Renderer& r) {
@@ -28,6 +43,9 @@ void MenuPainter::release(Renderer& r) {
     for (auto& [key, tex] : gradients_) r.destroy(tex);
     gradients_.clear();
     for (Texture& tex : promptButtonTex_) r.destroy(tex);
+    r.destroy(iconAtlasTex_);
+    iconAtlasDir_.clear();
+    iconAtlasTried_ = false;
     r.destroy(resultDiscTex_);
     resultDiscCorePixels_ = 0;
     for (auto& [key, pair] : imageButtons_)
@@ -39,17 +57,82 @@ void MenuPainter::release(Renderer& r) {
     promptButtonTexXbox_.fill(false);
 }
 
-void MenuPainter::piece(float x, float y, float u, float v, float w, float h, float alpha, float r, float g, float b) {
+bool MenuPainter::loadIconAtlas() {
+    if (!r_ || hdDirectory_.empty()) return false;
+
+    std::string dir = hdDirectory_;
+    if (dir.back() != '/' && dir.back() != '\\') dir.push_back('/');
+    if (dir != iconAtlasDir_) {
+        r_->destroy(iconAtlasTex_);
+        iconAtlasDir_ = dir;
+        iconAtlasTried_ = false;
+    }
+    if (!iconAtlasTried_) {
+        iconAtlasTried_ = true;
+        Image image;
+        std::string why;
+        if (!loadNamedHdImage(dir, "window_icons", image, &why, false)) {
+            if (why.empty()) why = "window_icons.dds or window_icons.png not found";
+            SDL_Log("HD icon atlas: %s in %s", why.c_str(), dir.c_str());
+            return false;
+        }
+        const double aspect = image.height > 0 ? double(image.width) / double(image.height) : 0.0;
+        if (image.width <= 0 || image.height <= 0 ||
+            std::abs(aspect - (kIconAtlasLogicalWidth / kIconAtlasLogicalHeight)) > 0.01) {
+            SDL_Log("HD icon atlas: window_icons must preserve the 12:5 atlas aspect ratio");
+            return false;
+        }
+        image.mipmaps = true;
+        iconAtlasTex_ = r_->upload(image);
+        if (!iconAtlasTex_.id) SDL_Log("HD icon atlas: could not upload window_icons");
+    }
+    return iconAtlasTex_.id != 0;
+}
+
+void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float v,
+                             float sourceW, float sourceH, float alpha, float r, float g, float b) {
     if (!r_ || !sheet_ || !sheet_->id || alpha <= 0.001f) return;
-    r_->drawQuadUV(*sheet_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale, u * kScale, v * kScale,
-                   w * kScale, h * kScale, r, g, b, alpha);
+
+    constexpr float epsilon = 0.001f;
+    float atlasU = 0.0f, atlasV = 0.0f;
+    bool iconRegion = false;
+
+    // The main 16-column icon block (items, round controls, portraits and gold badges).
+    if (u >= -epsilon && v >= kIconSourceTop - epsilon &&
+        u + sourceW <= kIconSourceRight + epsilon &&
+        v + sourceH <= kIconSourceBottom + epsilon) {
+        atlasU = u;
+        atlasV = v - kIconSourceTop;
+        iconRegion = true;
+    } else if (u >= kAlertSourceX - epsilon && v >= kAlertSourceY - epsilon &&
+               u + sourceW <= kAlertSourceX + kAlertSourceWidth + epsilon &&
+               v + sourceH <= kAlertSourceY + kAlertSourceHeight + epsilon) {
+        // The small exclamation balloon sits elsewhere on window_hd; pack it beside the grid.
+        atlasU = kAlertAtlasX + (u - kAlertSourceX);
+        atlasV = kAlertAtlasY + (v - kAlertSourceY);
+        iconRegion = true;
+    }
+
+    if (iconRegion && loadIconAtlas()) {
+        const float scaleX = float(iconAtlasTex_.width) / kIconAtlasLogicalWidth;
+        const float scaleY = float(iconAtlasTex_.height) / kIconAtlasLogicalHeight;
+        r_->drawQuadUV(iconAtlasTex_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                       atlasU * scaleX, atlasV * scaleY, sourceW * scaleX, sourceH * scaleY, r, g, b, alpha);
+        return;
+    }
+
+    // Missing named atlas or a non-icon rectangle: retain the original window sheet path.
+    r_->drawQuadUV(*sheet_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                   u * kScale, v * kScale, sourceW * kScale, sourceH * kScale, r, g, b, alpha);
+}
+
+void MenuPainter::piece(float x, float y, float u, float v, float w, float h, float alpha, float r, float g, float b) {
+    sheetPiece(x, y, w, h, u, v, w, h, alpha, r, g, b);
 }
 
 void MenuPainter::pieceTo(float x, float y, float w, float h, float u, float v, float uw, float vh, float alpha, float r,
                           float g, float b) {
-    if (!r_ || !sheet_ || !sheet_->id || alpha <= 0.001f) return;
-    r_->drawQuadUV(*sheet_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale, u * kScale, v * kScale,
-                   uw * kScale, vh * kScale, r, g, b, alpha);
+    sheetPiece(x, y, w, h, u, v, uw, vh, alpha, r, g, b);
 }
 
 void MenuPainter::image(const Texture& tex, float x, float y, float w, float h, float alpha) {
@@ -77,8 +160,7 @@ void MenuPainter::picture(int pict, float x, float y, float alpha) {
 void MenuPainter::stretch(int pict, float x, float y, float w, float h, float alpha) {
     if (pict < 0 || pict >= kNumMenuPictures || !r_ || !sheet_ || !sheet_->id || alpha <= 0.001f) return;
     const short* p = kMenuPicture[pict];
-    r_->drawQuadUV(*sheet_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale, p[0] * kScale, p[1] * kScale,
-                   p[2] * kScale, p[3] * kScale, 1, 1, 1, alpha);
+    sheetPiece(x, y, w, h, p[0], p[1], p[2], p[3], alpha, 1, 1, 1);
 }
 
 void MenuPainter::quad(float x, float y, float w, float h, const float* left, const float* right) {
