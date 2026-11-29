@@ -2770,8 +2770,16 @@ void drawPrompt(App& app, const cr::Mat4& vp, float rx, float ry, float rw, floa
     const cr::FieldNpc* n = interactTarget(app);
     if (!n || !project(*n, sx, sy)) return;
     app.promptX = sx, app.promptY = sy; // (a tap there examines it: touchPadDown)
-    if (app.windowTex.id) drawWinPiece(app, kWinBadge, sx - 44, sy - 48, 88, 96); // the "!" bubble: piece (468, 440) 44 x 48, centred
-    else app.promptHud.drawAt(app.renderer, {"[E]"}, sx - 24, sy - 16, 2.0f, 0, 0, 0.8f);
+    if (app.windowTex.id) {
+        app.menu.begin(app.renderer, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir,
+                       app.video.hdTextures);
+        // This is the actual FollowWindow type-0 bubble over the NPC. Prefer the standalone
+        // icon_exclamation image; drawWinPiece/window_hd is only the compatibility fallback.
+        if (!app.menu.namedIconScreen("icon_exclamation", sx - 44, sy - 48, 88, 96, 88, 96, 1))
+            drawWinPiece(app, kWinBadge, sx - 44, sy - 48, 88, 96);
+    } else {
+        app.promptHud.drawAt(app.renderer, {"[E]"}, sx - 24, sy - 16, 2.0f, 0, 0, 0.8f);
+    }
 }
 
 void selectAction(App& app, int delta) {
