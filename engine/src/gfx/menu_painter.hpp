@@ -124,16 +124,19 @@ public:
     // localized labels / icons over it. Any target size is accepted, so matching pairs can be
     // reused by different menus (e.g. "button", "button_small", "button_wide").
     bool imageButton(const std::string& directory, const std::string& stem,
-                     float x, float y, float w, float h, bool active, float alpha = 1, float tint = 1);
+                     float x, float y, float w, float h, bool active, float alpha = 1, float tint = 1,
+                     bool mirrorRightHalf = false);
     // A named pair whose normal/active files do not share the usual "_normal"/"_active" suffix pattern.
     // Used by wide target plates: button_wide + button_active_wide.
     bool imageButtonPair(const std::string& directory, const std::string& normalName, const std::string& activeName,
-                         float x, float y, float w, float h, bool active, float alpha = 1, float tint = 1);
+                         float x, float y, float w, float h, bool active, float alpha = 1, float tint = 1,
+                         bool mirrorRightHalf = false);
     // The painter's current HD folder, set by begin().
     bool imageButton(const std::string& stem, float x, float y, float w, float h, bool active,
-                     float alpha = 1, float tint = 1);
+                     float alpha = 1, float tint = 1, bool mirrorRightHalf = false);
     bool imageButtonPair(const std::string& normalName, const std::string& activeName,
-                         float x, float y, float w, float h, bool active, float alpha = 1, float tint = 1);
+                         float x, float y, float w, float h, bool active, float alpha = 1, float tint = 1,
+                         bool mirrorRightHalf = false);
     // ComUty_SideGuageDraw: the track at (x, y), the fill and knob for `value` 0..100
     // (active: the Vita's light cyan fill on the cursor's gauge; fill: where the fill ends, easing to the knob - < 0 at it)
     void gauge(float x, float y, int value, float alpha, bool active, float fill = -1);
