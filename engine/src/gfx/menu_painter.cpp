@@ -22,7 +22,7 @@ constexpr float kScale = 2.0f; // menu units -> 1024x768 screen
 // source pixels; sheetPiece() receives the menu table's half-scale coordinates.
 constexpr float kItemsX = 0.0f, kItemsY = 496.0f, kItemsW = 1024.0f, kItemsH = 256.0f;
 constexpr float kRoundX = 0.0f, kRoundY = 752.0f, kRoundW = 1024.0f, kRoundH = 128.0f;
-constexpr float kItems2X = 512.0f, kItems2Y = 880.0f, kItems2W = 256.0f, kItems2H = 64.0f;
+constexpr float kItems2X = 512.0f, kItems2Y = 880.0f, kItems2W = 320.0f, kItems2H = 64.0f;
 constexpr float kExclamationX = 947.0f, kExclamationY = 888.0f, kExclamationW = 61.0f, kExclamationH = 65.0f;
 } // namespace
 
