@@ -23,7 +23,6 @@ constexpr float kScale = 2.0f; // menu units -> 1024x768 screen
 constexpr float kItemsX = 0.0f, kItemsY = 496.0f, kItemsW = 1024.0f, kItemsH = 256.0f;
 constexpr float kRoundX = 0.0f, kRoundY = 752.0f, kRoundW = 1024.0f, kRoundH = 128.0f;
 constexpr float kItems2X = 512.0f, kItems2Y = 880.0f, kItems2W = 320.0f, kItems2H = 64.0f;
-constexpr float kExclamationX = 936.0f, kExclamationY = 880.0f, kExclamationW = 88.0f, kExclamationH = 96.0f;
 constexpr float kStatusX = 0.0f, kStatusY = 1848.0f, kStatusW = 720.0f, kStatusH = 40.0f;
 } // namespace
 
@@ -159,22 +158,6 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
             return;
         }
     }
-    // The small red exclamation balloon beside the character badges.
-    else if (inside(kExclamationX, kExclamationY,
-                    kExclamationX + kExclamationW, kExclamationY + kExclamationH)) {
-        atlasX = px - kExclamationX;
-        atlasY = py - kExclamationY;
-        atlasW = kExclamationW;
-        atlasH = kExclamationH;
-        if (loadIconAtlas("icon_exclamation", atlasW, atlasH)) {
-            const Texture& tex = iconAtlases_.at("icon_exclamation").texture;
-            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
-            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
-                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
-            return;
-        }
-    }
-
     // Missing HD replacement or a rectangle outside the four named areas:
     // keep the original atlas, including character portraits, unchanged.
     r_->drawQuadUV(*sheet_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
@@ -188,6 +171,20 @@ void MenuPainter::piece(float x, float y, float u, float v, float w, float h, fl
 void MenuPainter::pieceTo(float x, float y, float w, float h, float u, float v, float uw, float vh, float alpha, float r,
                           float g, float b) {
     sheetPiece(x, y, w, h, u, v, uw, vh, alpha, r, g, b);
+}
+
+bool MenuPainter::namedIcon(const std::string& name, float x, float y, float w, float h,
+                            float sourceWidth, float sourceHeight, float alpha) {
+    if (!r_ || alpha <= 0.001f || w <= 0.0f || h <= 0.0f ||
+        !loadIconAtlas(name, sourceWidth, sourceHeight))
+        return false;
+
+    const Texture& tex = iconAtlases_.at(name).texture;
+    SDL_Log("HD named icon %s: drawing full texture %dx%d from %s",
+            name.c_str(), tex.width, tex.height, iconAtlasDir_.c_str());
+    r_->drawQuad(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                 1, 1, 1, alpha);
+    return true;
 }
 
 void MenuPainter::image(const Texture& tex, float x, float y, float w, float h, float alpha) {
