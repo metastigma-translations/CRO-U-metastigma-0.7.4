@@ -551,6 +551,35 @@ bool MenuPainter::imageButtonPair(const std::string& directory, const std::strin
                     normalName.c_str(), activeName.c_str(), dir.c_str());
             return false;
         }
+        // The HD button art defines its right half. Mirror that half around the
+        // vertical centre so both ends have exactly the same contour. The caller
+        // draws the localized label and icon afterwards, independently of this face.
+        if (normal.width != highlighted.width || normal.height != highlighted.height) {
+            SDL_Log("button pair: %s (%dx%d) and %s (%dx%d) must have matching dimensions",
+                    normalName.c_str(), normal.width, normal.height,
+                    activeName.c_str(), highlighted.width, highlighted.height);
+            return false;
+        }
+        auto mirrorRightHalf = [](Image& image) {
+            if (image.width < 2 || image.height < 1) return false;
+            const size_t rowBytes = size_t(image.width) * 4u;
+            if (image.rgba.size() != rowBytes * size_t(image.height)) return false;
+            const int half = image.width / 2;
+            for (int y = 0; y < image.height; ++y) {
+                uint8_t* row = image.rgba.data() + size_t(y) * rowBytes;
+                for (int x = 0; x < half; ++x) {
+                    const size_t dst = size_t(x) * 4u;
+                    const size_t src = size_t(image.width - 1 - x) * 4u;
+                    std::copy_n(row + src, 4, row + dst);
+                }
+            }
+            return true;
+        };
+        if (!mirrorRightHalf(normal) || !mirrorRightHalf(highlighted)) {
+            SDL_Log("button pair: invalid RGBA image data for %s / %s",
+                    normalName.c_str(), activeName.c_str());
+            return false;
+        }
         pair.states[0] = r_->upload(normal);
         pair.states[1] = r_->upload(highlighted);
         if (!pair.states[0].id || !pair.states[1].id) {
