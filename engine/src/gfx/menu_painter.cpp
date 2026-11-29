@@ -24,6 +24,7 @@ constexpr float kItemsX = 0.0f, kItemsY = 496.0f, kItemsW = 1024.0f, kItemsH = 2
 constexpr float kRoundX = 0.0f, kRoundY = 752.0f, kRoundW = 1024.0f, kRoundH = 128.0f;
 constexpr float kItems2X = 512.0f, kItems2Y = 880.0f, kItems2W = 320.0f, kItems2H = 64.0f;
 constexpr float kExclamationX = 947.0f, kExclamationY = 888.0f, kExclamationW = 61.0f, kExclamationH = 65.0f;
+constexpr float kStatusX = 0.0f, kStatusY = 1848.0f, kStatusW = 720.0f, kStatusH = 40.0f;
 } // namespace
 
 void MenuPainter::release(Renderer& r) {
@@ -101,8 +102,23 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
                px + pw <= right + epsilon && py + ph <= bottom + epsilon;
     };
 
+    // Element markers and battle status icons (18 cells, each 40x40 source pixels).
+    // drawBattleStatus() selects these with the original 20x20 menu-unit coordinates.
+    if (inside(kStatusX, kStatusY, kStatusX + kStatusW, kStatusY + kStatusH)) {
+        atlasX = px - kStatusX;
+        atlasY = py - kStatusY;
+        atlasW = kStatusW;
+        atlasH = kStatusH;
+        if (loadIconAtlas("status_icons", atlasW, atlasH)) {
+            const Texture& tex = iconAtlases_.at("status_icons").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
     // Four upper rows of item icons (16 columns x 4 rows).
-    if (inside(kItemsX, kItemsY, kItemsX + kItemsW, kItemsY + kItemsH)) {
+    else if (inside(kItemsX, kItemsY, kItemsX + kItemsW, kItemsY + kItemsH)) {
         atlasX = px - kItemsX;
         atlasY = py - kItemsY;
         atlasW = kItemsW;
