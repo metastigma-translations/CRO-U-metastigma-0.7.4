@@ -1969,7 +1969,7 @@ void drawFieldMenu(App& app) {
     if (!app.windowTex.id) return;
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     const bool phone = app.renderer.phoneLayout();
     const float ex = androidEdgeX(app), ey = androidEdgeY(app); // (Android: the phone's corners)
     // (the Vita's __menuf_mainPut draws no low battery)
