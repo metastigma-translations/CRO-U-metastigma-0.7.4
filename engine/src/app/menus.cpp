@@ -607,7 +607,9 @@ void drawSaveScreen(App& app) {
             // above the confirmation buttons. Saving and no-save confirmations keep their layout.
             const bool showSaveTime = ss.load && ss.haveSave;
             const float yesY = showSaveTime ? 132.0f : 104.0f;
-            const float noY = showSaveTime ? 180.0f : 160.0f;
+            // The lower button ends at y=216, exactly matching the second face board's bottom:
+            // board y=112 + its picture offset 24 + picture height 80.
+            const float noY = showSaveTime ? 176.0f : 160.0f;
             const bool hy = pressIn(app, kPressSave, wideRight(app), 336, yesY, 136, 40);
             const bool hn = pressIn(app, kPressSave, wideRight(app), 336, noY, 136, 40);
             auto drawConfirmButton = [&](float y, int icon, bool active, const std::string& label) {
@@ -725,7 +727,7 @@ void saveScreenClick(App& app, float px, float py) {
         // Match drawSaveScreen: the existing-save load confirmation sits below its date / play-time panel.
         const bool showSaveTime = ss.load && ss.haveSave;
         const float yesY = showSaveTime ? 132.0f : 104.0f;
-        const float noY = showSaveTime ? 180.0f : 160.0f;
+        const float noY = showSaveTime ? 176.0f : 160.0f;
         if (rx >= 336 && rx < 472 && my >= yesY && my < yesY + 40) { ss.confirm = 0; saveScreenYes(app); }
         else if (rx >= 336 && rx < 472 && my >= noY && my < noY + 40) saveScreenKey(app, SDLK_ESCAPE);
         return;
