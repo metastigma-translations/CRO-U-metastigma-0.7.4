@@ -3709,10 +3709,10 @@ void drawBattleLevelBadge(cr::MenuPainter& m, int value, float x, float y, float
 
     // Shorten the yellow rule from its right edge without moving its left end.
     // Move only the level number and label farther left inside the dark button cap.
-    constexpr float kTextShiftX = 8.0f;
+    constexpr float kTextShiftX = 12.0f;
     const float textX = x - kTextShiftX;
     const float line[4] = {yellow[0], yellow[1], yellow[2], a};
-    m.quad(x, y + 26.0f, 30.0f, 1.2f, line, line);
+    m.quad(x, y + 24.0f, 30.0f, 1.2f, line, line);
 
     const std::string digits = std::to_string(std::max(0, value));
     float digitSize = 14.0f;
@@ -3722,7 +3722,7 @@ void drawBattleLevelBadge(cr::MenuPainter& m, int value, float x, float y, float
         digitWidth = m.textWidth(digits, digitSize);
     }
     const float digitX = textX + 34.0f - digitWidth;
-    const float digitCentreY = y + 20.0f - m.glyphInkCentreFromCentre(digits, digitSize);
+    const float digitCentreY = y + 18.0f - m.glyphInkCentreFromCentre(digits, digitSize);
     m.textTintCentred(digits, digitX, digitCentreY, yellow[0], yellow[1], yellow[2], a, digitSize, true);
 
     const std::string levelLabel = tr("Lv");
@@ -3733,7 +3733,7 @@ void drawBattleLevelBadge(cr::MenuPainter& m, int value, float x, float y, float
         labelWidth = m.textWidth(levelLabel, labelSize);
     }
     const float labelX = textX + 38.0f - labelWidth;
-    const float labelCentreY = y + 32.0f - m.glyphInkCentreFromCentre(levelLabel, labelSize);
+    const float labelCentreY = y + 30.0f - m.glyphInkCentreFromCentre(levelLabel, labelSize);
     m.textTintCentred(levelLabel, labelX, labelCentreY, orange[0], orange[1], orange[2], a, labelSize, true);
 }
 
