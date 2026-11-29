@@ -155,7 +155,7 @@ private:
     bool outline_ = true;
     bool cleanOutline_ = true;
     void edge(const Texture& tex, float x, float y, float w, float h, float k, float alpha);
-    bool loadIconAtlas();
+    bool loadIconAtlas(const std::string& name, float sourceWidth, float sourceHeight);
     void sheetPiece(float x, float y, float w, float h, float u, float v, float sourceW, float sourceH,
                     float alpha, float r, float g, float b);
     float X(float x) const { return fx_ + (sx_ + (x - sx_) * k_ + dx_) * fk_; }
@@ -164,9 +164,12 @@ private:
     Renderer* r_ = nullptr;
     const Texture* sheet_ = nullptr;
     std::string hdDirectory_;
-    Texture iconAtlasTex_;
+    struct IconAtlas {
+        Texture texture;
+        bool tried = false;
+    };
+    std::map<std::string, IconAtlas> iconAtlases_;
     std::string iconAtlasDir_;
-    bool iconAtlasTried_ = false;
     bool hdTexturesEnabled_ = false;
     const Font* font_ = nullptr;
     struct Cached {
