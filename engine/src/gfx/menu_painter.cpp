@@ -18,20 +18,12 @@ namespace cr {
 namespace {
 constexpr float kScale = 2.0f; // menu units -> 1024x768 screen
 
-// window_hd.png's standalone icon area, in the menu-picture table's half-scale units.
-// Main block: source (0, 248) through (512, 488). The alert balloon is the separate
-// menu picture (967, 568, 57, 57), packed at (512, 0) in window_icons.
-constexpr float kIconSourceTop = 248.0f;
-constexpr float kIconSourceBottom = 488.0f;
-constexpr float kIconSourceRight = 512.0f;
-constexpr float kIconAtlasLogicalWidth = 576.0f;
-constexpr float kIconAtlasLogicalHeight = 240.0f;
-constexpr float kAlertSourceX = 967.0f;
-constexpr float kAlertSourceY = 568.0f;
-constexpr float kAlertSourceWidth = 57.0f;
-constexpr float kAlertSourceHeight = 57.0f;
-constexpr float kAlertAtlasX = 512.0f;
-constexpr float kAlertAtlasY = 0.0f;
+// Separate icon atlases cut from window_hd.png. Coordinates here are full-resolution
+// source pixels; sheetPiece() receives the menu table's half-scale coordinates.
+constexpr float kItemsX = 0.0f, kItemsY = 496.0f, kItemsW = 1024.0f, kItemsH = 256.0f;
+constexpr float kRoundX = 0.0f, kRoundY = 752.0f, kRoundW = 1024.0f, kRoundH = 128.0f;
+constexpr float kItems2X = 512.0f, kItems2Y = 880.0f, kItems2W = 256.0f, kItems2H = 64.0f;
+constexpr float kExclamationX = 947.0f, kExclamationY = 888.0f, kExclamationW = 61.0f, kExclamationH = 65.0f;
 } // namespace
 
 void MenuPainter::release(Renderer& r) {
@@ -43,9 +35,9 @@ void MenuPainter::release(Renderer& r) {
     for (auto& [key, tex] : gradients_) r.destroy(tex);
     gradients_.clear();
     for (Texture& tex : promptButtonTex_) r.destroy(tex);
-    r.destroy(iconAtlasTex_);
+    for (auto& [name, atlas] : iconAtlases_) r.destroy(atlas.texture);
+    iconAtlases_.clear();
     iconAtlasDir_.clear();
-    iconAtlasTried_ = false;
     r.destroy(resultDiscTex_);
     resultDiscCorePixels_ = 0;
     for (auto& [key, pair] : imageButtons_)
@@ -57,73 +49,122 @@ void MenuPainter::release(Renderer& r) {
     promptButtonTexXbox_.fill(false);
 }
 
-bool MenuPainter::loadIconAtlas() {
-    if (!r_ || !hdTexturesEnabled_ || hdDirectory_.empty()) return false;
+bool MenuPainter::loadIconAtlas(const std::string& name, float sourceWidth, float sourceHeight) {
+    if (!r_ || !hdTexturesEnabled_ || hdDirectory_.empty() ||
+        name.empty() || sourceWidth <= 0.0f || sourceHeight <= 0.0f)
+        return false;
 
     std::string dir = hdDirectory_;
     if (dir.back() != '/' && dir.back() != '\\') dir.push_back('/');
     if (dir != iconAtlasDir_) {
-        r_->destroy(iconAtlasTex_);
+        for (auto& [cachedName, atlas] : iconAtlases_) r_->destroy(atlas.texture);
+        iconAtlases_.clear();
         iconAtlasDir_ = dir;
-        iconAtlasTried_ = false;
     }
-    if (!iconAtlasTried_) {
-        iconAtlasTried_ = true;
+
+    IconAtlas& atlas = iconAtlases_[name];
+    if (!atlas.tried) {
+        atlas.tried = true;
         Image image;
         std::string why;
-        if (!loadNamedHdImage(dir, "window_icons", image, &why, false)) {
-            if (why.empty()) why = "window_icons.dds or window_icons.png not found";
-            SDL_Log("HD icon atlas: %s in %s", why.c_str(), dir.c_str());
+        if (!loadNamedHdImage(dir, name, image, &why, false)) {
+            if (why.empty()) why = name + ".dds or " + name + ".png not found";
+            SDL_Log("HD icon atlas %s: %s in %s", name.c_str(), why.c_str(), dir.c_str());
             return false;
         }
         const double aspect = image.height > 0 ? double(image.width) / double(image.height) : 0.0;
-        if (image.width <= 0 || image.height <= 0 ||
-            std::abs(aspect - (kIconAtlasLogicalWidth / kIconAtlasLogicalHeight)) > 0.01) {
-            SDL_Log("HD icon atlas: window_icons must preserve the 12:5 atlas aspect ratio");
+        const double expected = double(sourceWidth) / double(sourceHeight);
+        if (image.width <= 0 || image.height <= 0 || std::abs(aspect - expected) > 0.005) {
+            SDL_Log("HD icon atlas %s: expected aspect %.5f, got %dx%d",
+                    name.c_str(), expected, image.width, image.height);
             return false;
         }
         image.mipmaps = true;
-        iconAtlasTex_ = r_->upload(image);
-        if (!iconAtlasTex_.id) SDL_Log("HD icon atlas: could not upload window_icons");
+        atlas.texture = r_->upload(image);
+        if (!atlas.texture.id) SDL_Log("HD icon atlas %s: upload failed", name.c_str());
     }
-    return iconAtlasTex_.id != 0;
+    return atlas.texture.id != 0;
 }
 
 void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float v,
                              float sourceW, float sourceH, float alpha, float r, float g, float b) {
     if (!r_ || !sheet_ || !sheet_->id || alpha <= 0.001f) return;
 
-    constexpr float epsilon = 0.001f;
-    float atlasU = 0.0f, atlasV = 0.0f;
-    bool iconRegion = false;
+    // Menu-table coordinates are half the pixels in window_hd.png.
+    const float px = u * kScale, py = v * kScale;
+    const float pw = sourceW * kScale, ph = sourceH * kScale;
+    const float epsilon = 0.01f;
+    const std::string* atlasName = nullptr;
+    float atlasX = 0.0f, atlasY = 0.0f, atlasW = 0.0f, atlasH = 0.0f;
 
-    // The main 16-column icon block (items, round controls, portraits and gold badges).
-    if (u >= -epsilon && v >= kIconSourceTop - epsilon &&
-        u + sourceW <= kIconSourceRight + epsilon &&
-        v + sourceH <= kIconSourceBottom + epsilon) {
-        atlasU = u;
-        atlasV = v - kIconSourceTop;
-        iconRegion = true;
-    } else if (u >= kAlertSourceX - epsilon && v >= kAlertSourceY - epsilon &&
-               u + sourceW <= kAlertSourceX + kAlertSourceWidth + epsilon &&
-               v + sourceH <= kAlertSourceY + kAlertSourceHeight + epsilon) {
-        // The small exclamation balloon sits elsewhere on window_hd; pack it beside the grid.
-        atlasU = kAlertAtlasX + (u - kAlertSourceX);
-        atlasV = kAlertAtlasY + (v - kAlertSourceY);
-        iconRegion = true;
+    auto inside = [&](float left, float top, float right, float bottom) {
+        return px >= left - epsilon && py >= top - epsilon &&
+               px + pw <= right + epsilon && py + ph <= bottom + epsilon;
+    };
+
+    // Four upper rows of item icons (16 columns x 4 rows).
+    if (inside(kItemsX, kItemsY, kItemsX + kItemsW, kItemsY + kItemsH)) {
+        atlasName = nullptr;
+        atlasX = px - kItemsX;
+        atlasY = py - kItemsY;
+        atlasW = kItemsW;
+        atlasH = kItemsH;
+        if (loadIconAtlas("icons_items", atlasW, atlasH)) {
+            const Texture& tex = iconAtlases_.at("icons_items").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+    // Two rows of round menu icons.
+    else if (inside(kRoundX, kRoundY, kRoundX + kRoundW, kRoundY + kRoundH)) {
+        atlasX = px - kRoundX;
+        atlasY = py - kRoundY;
+        atlasW = kRoundW;
+        atlasH = kRoundH;
+        if (loadIconAtlas("icons_round", atlasW, atlasH)) {
+            const Texture& tex = iconAtlases_.at("icons_round").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+    // Four gold/orange equipment icons; the fifth ring remains on window_hd for now.
+    else if (inside(kItems2X, kItems2Y, kItems2X + kItems2W, kItems2Y + kItems2H)) {
+        atlasX = px - kItems2X;
+        atlasY = py - kItems2Y;
+        atlasW = kItems2W;
+        atlasH = kItems2H;
+        if (loadIconAtlas("icons_items2", atlasW, atlasH)) {
+            const Texture& tex = iconAtlases_.at("icons_items2").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+    // The small red exclamation balloon beside the character badges.
+    else if (inside(kExclamationX, kExclamationY,
+                    kExclamationX + kExclamationW, kExclamationY + kExclamationH)) {
+        atlasX = px - kExclamationX;
+        atlasY = py - kExclamationY;
+        atlasW = kExclamationW;
+        atlasH = kExclamationH;
+        if (loadIconAtlas("icon_exclamation", atlasW, atlasH)) {
+            const Texture& tex = iconAtlases_.at("icon_exclamation").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
     }
 
-    if (iconRegion && loadIconAtlas()) {
-        const float scaleX = float(iconAtlasTex_.width) / kIconAtlasLogicalWidth;
-        const float scaleY = float(iconAtlasTex_.height) / kIconAtlasLogicalHeight;
-        r_->drawQuadUV(iconAtlasTex_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
-                       atlasU * scaleX, atlasV * scaleY, sourceW * scaleX, sourceH * scaleY, r, g, b, alpha);
-        return;
-    }
-
-    // Missing named atlas or a non-icon rectangle: retain the original window sheet path.
+    // Missing HD replacement or a rectangle outside the four named areas:
+    // keep the original atlas, including character portraits, unchanged.
     r_->drawQuadUV(*sheet_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
-                   u * kScale, v * kScale, sourceW * kScale, sourceH * kScale, r, g, b, alpha);
+                   px, py, pw, ph, r, g, b, alpha);
 }
 
 void MenuPainter::piece(float x, float y, float u, float v, float w, float h, float alpha, float r, float g, float b) {
