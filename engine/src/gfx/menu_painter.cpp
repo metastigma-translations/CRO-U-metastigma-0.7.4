@@ -58,7 +58,7 @@ void MenuPainter::release(Renderer& r) {
 }
 
 bool MenuPainter::loadIconAtlas() {
-    if (!r_ || hdDirectory_.empty()) return false;
+    if (!r_ || !hdTexturesEnabled_ || hdDirectory_.empty()) return false;
 
     std::string dir = hdDirectory_;
     if (dir.back() != '/' && dir.back() != '\\') dir.push_back('/');
