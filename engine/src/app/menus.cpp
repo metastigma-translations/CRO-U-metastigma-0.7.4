@@ -603,7 +603,13 @@ void drawSaveScreen(App& app) {
         for (int l : ss.lines)
             if (l > 0) m.text(sysText(app, l), 24, 234 + 16.0f * float(++extra), false, a, 13);
         if (ss.phase == 1) {
-            const bool hy = pressIn(app, kPressSave, wideRight(app), 336, 104, 136, 40), hn = pressIn(app, kPressSave, wideRight(app), 336, 160, 136, 40);
+            // When loading an existing save, leave the complete date / play-time panel visible
+            // above the confirmation buttons. Saving and no-save confirmations keep their layout.
+            const bool showSaveTime = ss.load && ss.haveSave;
+            const float yesY = showSaveTime ? 132.0f : 104.0f;
+            const float noY = showSaveTime ? 180.0f : 160.0f;
+            const bool hy = pressIn(app, kPressSave, wideRight(app), 336, yesY, 136, 40);
+            const bool hn = pressIn(app, kPressSave, wideRight(app), 336, noY, 136, 40);
             auto drawConfirmButton = [&](float y, int icon, bool active, const std::string& label) {
                 if (m.imageButton(app.hdDir, "button", 336, y, 136, 40, active, a)) {
                     // The controller / confirmation glyph and translated word are independent overlays.
@@ -619,8 +625,8 @@ void drawSaveScreen(App& app) {
                     m.plate(336, y, icon, -1, active, a, false, label, true);
                 }
             };
-            drawConfirmButton(104, 0, hy || (!hn && ss.confirm == 0), tr("Yes"));
-            drawConfirmButton(160, 1, hn || (!hy && ss.confirm == 1), tr("No"));
+            drawConfirmButton(yesY, 0, hy || (!hn && ss.confirm == 0), tr("Yes"));
+            drawConfirmButton(noY, 1, hn || (!hy && ss.confirm == 1), tr("No"));
         }
     }
     r.setOrigin(wideLeft(app));
@@ -716,10 +722,12 @@ void saveScreenClick(App& app, float px, float py) {
     const float v43 = vitaEdge43(app); // (the Vita's plates and Back 43 to the right, its Yes / No not)
     if (ss.phase == 2) { ss.timer = 1000; return; }
     if (ss.phase == 1) {
-        // the plates (0x88 x 0x28) where drawSaveScreen puts them in every layout: (336, 104) / (336, 160)
-        // from the right-hand origin (ComUty_YesNoChoice*)
-        if (rx >= 336 && rx < 472 && my >= 104 && my < 144) { ss.confirm = 0; saveScreenYes(app); }
-        else if (rx >= 336 && rx < 472 && my >= 160 && my < 200) saveScreenKey(app, SDLK_ESCAPE);
+        // Match drawSaveScreen: the existing-save load confirmation sits below its date / play-time panel.
+        const bool showSaveTime = ss.load && ss.haveSave;
+        const float yesY = showSaveTime ? 132.0f : 104.0f;
+        const float noY = showSaveTime ? 180.0f : 160.0f;
+        if (rx >= 336 && rx < 472 && my >= yesY && my < yesY + 40) { ss.confirm = 0; saveScreenYes(app); }
+        else if (rx >= 336 && rx < 472 && my >= noY && my < noY + 40) saveScreenKey(app, SDLK_ESCAPE);
         return;
     }
     const std::vector<int> plates = savePlates(app);
