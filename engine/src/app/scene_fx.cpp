@@ -2612,7 +2612,13 @@ void drawMessageBox(App& app, const std::vector<std::string>& page, const std::s
         if (textOn) drawMessageLines(app, page, tx, ty, kMsgScale, centreAll);
         (void)pageNo; // (PutMsg draws no page count)
         if (next && textOn) drawMessageMark(app, style, rect[0], right, H);
-        if (app.runner.running() && !app.messageSkip) drawWinPiece(app, kWinSkip, right - 72 + ex + vx2, top - ey, 64, 64);
+        if (app.runner.running() && !app.messageSkip) {
+            const float skipX = right - 72 + ex + vx2, skipY = top - ey;
+            app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
+            if (!app.menu.atlasIconScreenPiece("icons_controls", skipX, skipY, 64, 64,
+                                               kControlsAtlasW, kControlsAtlasH, 256, 0, 64, 64, 1))
+                drawWinPiece(app, kWinSkip, skipX, skipY, 64, 64);
+        }
         return;
     }
     (void)portraits;
@@ -2701,7 +2707,13 @@ void drawMessageBox(App& app, const std::vector<std::string>& page, const std::s
     if (next && textOn) drawMessageMark(app, style, 0, right, H); // (steady: PutMsg doesn't blink it)
     // a scene is playing: PutMsg's skip button at tex2d (444, 0) on the iPhone, (460, -32) on the
     // iPad - 36 in from the safe area's right, at its top (Android: + ox, - oy)
-    if (app.runner.running() && !app.messageSkip) drawWinPiece(app, kWinSkip, right - 72 + ex + vx2, top - ey, 64, 64);
+    if (app.runner.running() && !app.messageSkip) {
+            const float skipX = right - 72 + ex + vx2, skipY = top - ey;
+            app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
+            if (!app.menu.atlasIconScreenPiece("icons_controls", skipX, skipY, 64, 64,
+                                               kControlsAtlasW, kControlsAtlasH, 256, 0, 64, 64, 1))
+                drawWinPiece(app, kWinSkip, skipX, skipY, 64, 64);
+        }
 }
 
 void drawWinPiece(App& app, const float* piece, float x, float y, float w, float h, float alpha) {
