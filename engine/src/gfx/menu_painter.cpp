@@ -589,7 +589,7 @@ void MenuPainter::button(float x, float y, int word, const std::string& label, b
                           bool verticalGradient) {
     // Options controls use the same pair as the main plates, scaled to their 112 x 40 footprint.
     // Keep the original segmented drawing as the fallback when the optional HD pair is absent.
-    if (!imageButton("button", x, y, 112, 40, selected || highlight, alpha)) {
+    if (!imageButton("button", x, y, 112, 40, selected || highlight, alpha, 1.0f, true)) {
         // Base: left cap, 14 slices, right cap
         piece(x + 4, y, 0, 184, 24, 40, alpha);
         for (int k = 0; k < 14; ++k) piece(x + 28 + 4 * k, y, 28, 184, 4, 40, alpha);
@@ -636,30 +636,35 @@ void MenuPainter::plate(float x, float y, int icon, int word, bool selected, flo
 }
 
 bool MenuPainter::imageButton(const std::string& directory, const std::string& stem,
-                              float x, float y, float w, float h, bool active, float alpha, float tint) {
-    return imageButtonPair(directory, stem + "_normal", stem + "_active", x, y, w, h, active, alpha, tint);
+                              float x, float y, float w, float h, bool active, float alpha, float tint,
+                              bool mirrorRightHalf) {
+    return imageButtonPair(directory, stem + "_normal", stem + "_active", x, y, w, h,
+                           active, alpha, tint, mirrorRightHalf);
 }
 
 bool MenuPainter::imageButton(const std::string& stem, float x, float y, float w, float h,
-                              bool active, float alpha, float tint) {
-    return imageButton(hdDirectory_, stem, x, y, w, h, active, alpha, tint);
+                              bool active, float alpha, float tint, bool mirrorRightHalf) {
+    return imageButton(hdDirectory_, stem, x, y, w, h, active, alpha, tint, mirrorRightHalf);
 }
 
 bool MenuPainter::imageButtonPair(const std::string& normalName, const std::string& activeName,
-                                  float x, float y, float w, float h, bool active, float alpha, float tint) {
-    return imageButtonPair(hdDirectory_, normalName, activeName, x, y, w, h, active, alpha, tint);
+                                  float x, float y, float w, float h, bool active, float alpha, float tint,
+                                  bool mirrorRightHalf) {
+    return imageButtonPair(hdDirectory_, normalName, activeName, x, y, w, h,
+                           active, alpha, tint, mirrorRightHalf);
 }
 
 bool MenuPainter::imageButtonPair(const std::string& directory, const std::string& normalName,
                                   const std::string& activeName, float x, float y, float w, float h,
-                                  bool active, float alpha, float tint) {
+                                  bool active, float alpha, float tint, bool mirrorRightHalf) {
     if (!r_ || directory.empty() || normalName.empty() || activeName.empty() ||
         alpha <= 0.001f || w <= 0.0f || h <= 0.0f)
         return false;
 
     std::string dir = directory;
     if (dir.back() != '/' && dir.back() != '\\') dir.push_back('/');
-    const std::string key = dir + normalName + "|" + activeName;
+    const std::string key = dir + normalName + "|" + activeName +
+                            (mirrorRightHalf ? "|mirror-right-half" : "|original");
     ImageButtonPair& pair = imageButtons_[key];
     if (!pair.tried) {
         pair.tried = true;
@@ -672,16 +677,15 @@ bool MenuPainter::imageButtonPair(const std::string& directory, const std::strin
                     normalName.c_str(), activeName.c_str(), dir.c_str());
             return false;
         }
-        // The HD button art defines its right half. Mirror that half around the
-        // vertical centre so both ends have exactly the same contour. The caller
-        // draws the localized label and icon afterwards, independently of this face.
-        if (normal.width != highlighted.width || normal.height != highlighted.height) {
+        // The EXE Options controls can opt in to building a symmetric button from
+        // the source's right half. Game/menu buttons keep the original HD artwork.
+        if (mirrorRightHalf && (normal.width != highlighted.width || normal.height != highlighted.height)) {
             SDL_Log("button pair: %s (%dx%d) and %s (%dx%d) must have matching dimensions",
                     normalName.c_str(), normal.width, normal.height,
                     activeName.c_str(), highlighted.width, highlighted.height);
             return false;
         }
-        auto mirrorRightHalf = [](Image& image) {
+        auto mirrorRightSide = [](Image& image) {
             if (image.width < 2 || image.height < 1) return false;
             const size_t rowBytes = size_t(image.width) * 4u;
             if (image.rgba.size() != rowBytes * size_t(image.height)) return false;
@@ -696,7 +700,7 @@ bool MenuPainter::imageButtonPair(const std::string& directory, const std::strin
             }
             return true;
         };
-        if (!mirrorRightHalf(normal) || !mirrorRightHalf(highlighted)) {
+        if (mirrorRightHalf && (!mirrorRightSide(normal) || !mirrorRightSide(highlighted))) {
             SDL_Log("button pair: invalid RGBA image data for %s / %s",
                     normalName.c_str(), activeName.c_str());
             return false;
