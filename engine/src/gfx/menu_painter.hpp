@@ -53,6 +53,9 @@ public:
     void pieceTo(float x, float y, float w, float h, float u, float v, float uw, float vh, float alpha = 1, float r = 1,
                  float g = 1, float b = 1);
     // A whole texture (another MuTex sheet) drawn w x h at (x, y)
+    // Draw a standalone named HD icon as a whole image; source dimensions are used only for aspect validation.
+    bool namedIcon(const std::string& name, float x, float y, float w, float h,
+                   float sourceWidth, float sourceHeight, float alpha = 1);
     void image(const Texture& tex, float x, float y, float w, float h, float alpha = 1);
     // A w x h piece of another texture, in its own (logical) pixels, at (x, y)
     void imagePiece(const Texture& tex, float x, float y, float u, float v, float w, float h, float alpha = 1);
