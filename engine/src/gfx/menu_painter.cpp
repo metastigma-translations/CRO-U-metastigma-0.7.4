@@ -187,6 +187,20 @@ bool MenuPainter::namedIcon(const std::string& name, float x, float y, float w, 
     return true;
 }
 
+bool MenuPainter::namedIconScreen(const std::string& name, float x, float y, float w, float h,
+                                  float sourceWidth, float sourceHeight, float alpha) {
+    if (!r_ || alpha <= 0.001f || w <= 0.0f || h <= 0.0f ||
+        !loadIconAtlas(name, sourceWidth, sourceHeight))
+        return false;
+
+    const Texture& tex = iconAtlases_.at(name).texture;
+    SDL_Log("HD named icon %s: drawing full texture %dx%d in screen coordinates from %s",
+            name.c_str(), tex.width, tex.height, iconAtlasDir_.c_str());
+    // drawWinPiece() uses raw renderer coordinates, not MenuPainter's half-scale menu units.
+    r_->drawQuad(tex, x, y, w, h, 1, 1, 1, alpha);
+    return true;
+}
+
 void MenuPainter::image(const Texture& tex, float x, float y, float w, float h, float alpha) {
     if (!r_ || !tex.id || alpha <= 0.001f) return;
     r_->drawQuad(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale, 1, 1, 1, alpha);
