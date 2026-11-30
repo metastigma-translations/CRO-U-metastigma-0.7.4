@@ -17,9 +17,12 @@ Chaos Rings Omega (CRO-U): HD textures.
                                      SAVE (936,1152) 80x80; encounters on (936,1240) 80x80;
                                      encounters off (936,1328) 80x80; transparent padding, 560x112
   status_icons.png / .dds             element markers + battle status icons: crop (0, 1848)-(720, 1888)
-  Character portraits remain in window_hd for now; their original 512x512 source texture names
-  will be added when supplied. Each optional replacement is loaded independently and only while
-  HD Textures is enabled. Keep the crops' original aspect ratios and alpha channel.
+  face_board_0.png / .dds   stat-card background for the Vieg / Olgar pair (3.15:1 shape)
+  face_board_2.png / .dds   stat-card background for the Vieg / Dante pair (3.15:1 shape)
+  face_logo_29..32.png / .dds  character portraits used at both card portrait positions (1:1 shape)
+  These named card images are optional, loaded from this hd/ folder only while HD Textures is on.
+  When a named image is absent, the game keeps its original window_hd atlas artwork. PNG is used
+  when DDS is absent; the source resolution is not fixed, but each image must keep its stated shape.
 
 With textures/hd/ here, HD Textures is on by itself. Personal use only: they are made from
 the game's art. The README's "HD textures".
