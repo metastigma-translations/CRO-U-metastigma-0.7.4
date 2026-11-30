@@ -3471,6 +3471,7 @@ void stepBattle(App& app) {
         if (b.phaseFrames < 10) b.wonTap = false;
         if (b.phaseFrames >= 150 || b.wonTap) {
             b.wonTap = false;
+            app.menu.retryMissingFaceBoardAssets();
             b.phase = App::Battle::Results;
             b.phaseFrames = 0;
             b.result.stage = 0, b.result.frames = 0, b.result.message = 57007;
