@@ -19,7 +19,7 @@ Chaos Rings Omega (CRO-U): HD textures.
   status_icons.png / .dds             element markers + battle status icons: crop (0, 1848)-(720, 1888)
   face_board_0.png / .dds   stat-card background for the Vieg / Olgar pair (3.15:1 shape)
   face_board_2.png / .dds   stat-card background for the Vieg / Dante pair (3.15:1 shape)
-  face_logo_29..32.png / .dds  character portraits used at both card portrait positions (1:1 shape)
+  face_logo_29..32.png / .dds  HD replacement for the large left portrait on stat cards (1:1 shape)
   These named card images are optional, loaded from this hd/ folder only while HD Textures is on.
   When a named image is absent, the game keeps its original window_hd atlas artwork. PNG is used
   when DDS is absent; the source resolution is not fixed, but each image must keep its stated shape.
