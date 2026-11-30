@@ -60,6 +60,20 @@ void MenuPainter::release(Renderer& r) {
     promptButtonTexXbox_.fill(false);
 }
 
+
+// Called on entering a face-board screen. Successful textures stay cached; only misses are retried.
+void MenuPainter::retryMissingFaceBoardAssets() {
+    static const char* const names[] = {
+        "face_board_0", "face_board_2",
+        "face_logo_29", "face_logo_30", "face_logo_31", "face_logo_32"
+    };
+    for (const char* name : names) {
+        const auto it = iconAtlases_.find(name);
+        if (it != iconAtlases_.end() && !it->second.texture.id)
+            it->second.tried = false;
+    }
+}
+
 bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect) {
     if (!r_ || !hdTexturesEnabled_ || hdDirectory_.empty() ||
         name.empty() || expectedAspect <= 0.0f)
@@ -75,7 +89,7 @@ bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect) {
 
     IconAtlas& atlas = iconAtlases_[name];
     if (!atlas.tried) {
-        atlas.tried = true; // one lookup per asset for this game session
+        atlas.tried = true; // once until the next face-board screen is opened
         Image image;
         std::string why;
         if (!loadNamedHdImage(dir, name, image, &why, false)) {
