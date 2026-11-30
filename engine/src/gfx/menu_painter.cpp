@@ -105,8 +105,13 @@ bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect) {
         }
         image.mipmaps = true;
         atlas.texture = r_->upload(image);
-        if (!atlas.texture.id)
-            SDL_Log("HD icon atlas %s: upload failed in %s", name.c_str(), dir.c_str());
+        if (!atlas.texture.id) {
+            SDL_Log("HD icon atlas %s: upload failed (%dx%d) in %s",
+                    name.c_str(), image.width, image.height, dir.c_str());
+        } else {
+            SDL_Log("HD icon atlas %s: loaded %dx%d from %s",
+                    name.c_str(), atlas.texture.width, atlas.texture.height, dir.c_str());
+        }
     }
     return atlas.texture.id != 0;
 }
@@ -287,8 +292,6 @@ bool MenuPainter::namedIcon(const std::string& name, float x, float y, float w, 
         return false;
 
     const Texture& tex = iconAtlases_.at(name).texture;
-    SDL_Log("HD named icon %s: drawing full texture %dx%d from %s",
-            name.c_str(), tex.width, tex.height, iconAtlasDir_.c_str());
     r_->drawQuad(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
                  1, 1, 1, alpha);
     return true;

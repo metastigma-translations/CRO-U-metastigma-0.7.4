@@ -1706,12 +1706,13 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
         m.picture(37 + c, x + 136, y + 24, a);
     }
 
-    // Character emblem: reuse the same scenario-aware face picture as the large portrait,
-    // but as a faint watermark on the right side of the card. Draw it before labels and gauges.
+    // Character emblem: the old decorative artwork is removed from the optional face-board
+    // backgrounds; draw the scenario-aware cut-out portrait in that upper-right area at full alpha.
+    // The fallback uses the original atlas portrait at the same size and position.
     const int face = facePicture(app, c);
     const std::string faceLogo = "face_logo_" + std::to_string(face);
-    if (!m.namedIcon(faceLogo, x + 196, y + 25, 64, 64, 1.0f, a * 0.22f))
-        m.stretch(face, x + 196, y + 25, 64, 64, a * 0.22f);
+    if (!m.namedIcon(faceLogo, x + 184, y + 25, 64, 64, 1.0f, a))
+        m.stretch(face, x + 184, y + 25, 64, 64, a);
     // The original's raster name row is localised per character; use the same system-text ID
     // as the status board, but keep its underlined white-name treatment (no menu gradient).
     const std::string name = sysText(app, 58000 + charNameId(app, c));
