@@ -1708,7 +1708,9 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
     // Character emblem: reuse the same scenario-aware face picture as the large portrait,
     // but as a faint watermark on the right side of the card. Draw it before labels and gauges.
     const int face = facePicture(app, c);
-    m.stretch(face, x + 196, y + 25, 64, 64, a * 0.22f);
+    const std::string faceLogo = "face_logo_" + std::to_string(face);
+    if (!m.namedIcon(faceLogo, x + 196, y + 25, 64, 64, 208, 208, a * 0.22f))
+        m.stretch(face, x + 196, y + 25, 64, 64, a * 0.22f);
     // The original's raster name row is localised per character; use the same system-text ID
     // as the status board, but keep its underlined white-name treatment (no menu gradient).
     const std::string name = sysText(app, 58000 + charNameId(app, c));
