@@ -1736,7 +1736,11 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
     // Raise the outlined name by three more menu units so the visible glyph bottom meets the underline bottom.
     m.textCentred(name, nameX, underlineY - 2.0f - m.baselineFromCentre(nameSize),
                    false, a, nameSize, false);
-    m.picture(face, x, y, a);
+    // The same face picture is used twice on the card: the large portrait at the left
+    // and the smaller emblem at the upper right. Replace both from the same optional HD
+    // cutout; without it, keep the original atlas picture exactly as before.
+    if (!m.namedIcon(faceLogo, x, y, 104, 104, 1.0f, a))
+        m.picture(face, x, y, a);
     const cr::GameState& g = gs ? *gs : app.game;
     if (g.scenario == 1 && c == g.leaders[1]) m.picture(164, x + 238, y + 26, a); // the leader's mark
     // Replace the atlas level badge and its digits with the selected font.
