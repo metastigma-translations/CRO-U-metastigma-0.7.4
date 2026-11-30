@@ -283,7 +283,7 @@ bool MenuPainter::namedIcon(const std::string& name, float x, float y, float w, 
 bool MenuPainter::namedIconScreen(const std::string& name, float x, float y, float w, float h,
                                   float sourceWidth, float sourceHeight, float alpha) {
     if (!r_ || alpha <= 0.001f || w <= 0.0f || h <= 0.0f ||
-        !loadIconAtlas(name, sourceWidth, sourceHeight))
+        !loadIconAtlas(name, sourceWidth / sourceHeight))
         return false;
 
     const Texture& tex = iconAtlases_.at(name).texture;
