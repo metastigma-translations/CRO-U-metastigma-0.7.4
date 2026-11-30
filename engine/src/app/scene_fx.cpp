@@ -2296,6 +2296,7 @@ constexpr float kWinParchment[4] = {1024, 248, 1024, 280};
 // (336, 848) 32 x 32; the "next" mark - a down arrow over a bar - (512, 36) 20 x 20, olive on the
 // parchment (style 2), (532, 36) white on the other windows
 constexpr float kWinSkip[4] = {672, 1696, 64, 64};
+constexpr float kControlsAtlasWidth = 320.0f, kControlsAtlasHeight = 64.0f;
 constexpr float kWinNext[2][4] = {{1024, 72, 40, 40}, {1064, 72, 40, 40}};
 constexpr float kWinBadge[4] = {936, 880, 88, 96};         // the "!" bubble over an NPC in reach (FollowWindow type 0: tex2d (468, 440) 44 x 48)
 constexpr float kWinFlag[4] = {960, 32, 64, 64};           // FlagWindow's plain "!" over a person with news (type 1: tex2d (480, 16) 32 x 32)
@@ -2616,7 +2617,7 @@ void drawMessageBox(App& app, const std::vector<std::string>& page, const std::s
             const float skipX = right - 72 + ex + vx2, skipY = top - ey;
             app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
             if (!app.menu.atlasIconScreenPiece("icons_controls", skipX, skipY, 64, 64,
-                                               kControlsAtlasW, kControlsAtlasH, 256, 0, 64, 64, 1))
+                                               kControlsAtlasWidth, kControlsAtlasHeight, 256, 0, 64, 64, 1))
                 drawWinPiece(app, kWinSkip, skipX, skipY, 64, 64);
         }
         return;
@@ -2711,7 +2712,7 @@ void drawMessageBox(App& app, const std::vector<std::string>& page, const std::s
             const float skipX = right - 72 + ex + vx2, skipY = top - ey;
             app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
             if (!app.menu.atlasIconScreenPiece("icons_controls", skipX, skipY, 64, 64,
-                                               kControlsAtlasW, kControlsAtlasH, 256, 0, 64, 64, 1))
+                                               kControlsAtlasWidth, kControlsAtlasHeight, 256, 0, 64, 64, 1))
                 drawWinPiece(app, kWinSkip, skipX, skipY, 64, 64);
         }
 }
