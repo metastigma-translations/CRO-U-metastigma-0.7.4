@@ -267,9 +267,9 @@ void MenuPainter::pieceTo(float x, float y, float w, float h, float u, float v, 
 }
 
 bool MenuPainter::namedIcon(const std::string& name, float x, float y, float w, float h,
-                            float sourceWidth, float sourceHeight, float alpha) {
+                            float expectedAspect, float alpha) {
     if (!r_ || alpha <= 0.001f || w <= 0.0f || h <= 0.0f ||
-        !loadIconAtlas(name, sourceWidth / sourceHeight))
+        !loadIconAtlas(name, expectedAspect))
         return false;
 
     const Texture& tex = iconAtlases_.at(name).texture;
