@@ -179,6 +179,8 @@ private:
     struct IconAtlas {
         Texture texture;
         bool tried = false;
+        bool failureLogged = false;
+        std::uint64_t retryAfterMs = 0;
     };
     std::map<std::string, IconAtlas> iconAtlases_;
     std::string iconAtlasDir_;
