@@ -2057,7 +2057,7 @@ void drawExclamation(App& app) {
     app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     // Prefer the standalone icon_exclamation atlas over the corresponding window_hd rectangle.
     // Keep the original rectangle only as a fallback when the named HD file is unavailable.
-    if (!app.menu.namedIcon("icon_exclamation", 220 + 16, 180 + 32, 44, 48, 88, 96, 1))
+    if (!app.menu.namedIcon("icon_exclamation", 220 + 16, 180 + 32, 44, 48, 88.0f / 96.0f, 1))
         app.menu.piece(220 + 16, 180 + 32, 468, 440, 44, 48, 1);
 }
 
