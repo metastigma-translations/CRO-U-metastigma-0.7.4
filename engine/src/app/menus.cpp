@@ -1704,6 +1704,11 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
         m.picture(28, x + 8, y + 24, a);
         m.picture(37 + c, x + 136, y + 24, a);
     }
+
+    // Character emblem: reuse the same scenario-aware face picture as the large portrait,
+    // but as a faint watermark on the right side of the card. Draw it before labels and gauges.
+    const int face = facePicture(app, c);
+    m.stretch(face, x + 196, y + 25, 64, 64, a * 0.22f);
     // The original's raster name row is localised per character; use the same system-text ID
     // as the status board, but keep its underlined white-name treatment (no menu gradient).
     const std::string name = sysText(app, 58000 + charNameId(app, c));
@@ -1727,7 +1732,7 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
     // Raise the outlined name by three more menu units so the visible glyph bottom meets the underline bottom.
     m.textCentred(name, nameX, underlineY - 2.0f - m.baselineFromCentre(nameSize),
                    false, a, nameSize, false);
-    m.picture(facePicture(app, c), x, y, a);
+    m.picture(face, x, y, a);
     const cr::GameState& g = gs ? *gs : app.game;
     if (g.scenario == 1 && c == g.leaders[1]) m.picture(164, x + 238, y + 26, a); // the leader's mark
     // Replace the atlas level badge and its digits with the selected font.
