@@ -1706,9 +1706,8 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
         m.picture(37 + c, x + 136, y + 24, a);
     }
 
-    // Character emblem: the old decorative artwork is removed from the optional face-board
-    // backgrounds; draw the scenario-aware cut-out portrait in that upper-right area at full alpha.
-    // The fallback uses the original atlas portrait at the same size and position.
+    // The optional face_logo replaces the original large portrait at its native position.
+    // The atlas portrait remains the fallback when HD Textures or this named image is unavailable.
     const int face = facePicture(app, c);
     const std::string faceLogo = "face_logo_" + std::to_string(face);
     // The original's raster name row is localised per character; use the same system-text ID
