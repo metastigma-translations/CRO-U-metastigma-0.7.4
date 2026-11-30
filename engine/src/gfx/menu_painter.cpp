@@ -5,7 +5,6 @@
 #include <cstdint>
 
 #include <SDL3/SDL_log.h>
-#include <SDL3/SDL_timer.h>
 
 #include "core/text.hpp"
 #include "game/stage_tables.hpp"
@@ -61,9 +60,9 @@ void MenuPainter::release(Renderer& r) {
     promptButtonTexXbox_.fill(false);
 }
 
-bool MenuPainter::loadIconAtlas(const std::string& name, float sourceWidth, float sourceHeight) {
+bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect) {
     if (!r_ || !hdTexturesEnabled_ || hdDirectory_.empty() ||
-        name.empty() || sourceWidth <= 0.0f || sourceHeight <= 0.0f)
+        name.empty() || expectedAspect <= 0.0f)
         return false;
 
     std::string dir = hdDirectory_;
@@ -75,43 +74,25 @@ bool MenuPainter::loadIconAtlas(const std::string& name, float sourceWidth, floa
     }
 
     IconAtlas& atlas = iconAtlases_[name];
-    const Uint64 now = SDL_GetTicks();
-    // A missing file may be copied into textures/hd while the game is running.
-    // Retry failed lookups once per second instead of caching the first miss forever.
-    if (!atlas.texture.id && (!atlas.tried || now >= atlas.retryAfterMs)) {
-        atlas.tried = true;
-        atlas.retryAfterMs = now + 1000;
-
+    if (!atlas.tried) {
+        atlas.tried = true; // one lookup per asset for this game session
         Image image;
         std::string why;
         if (!loadNamedHdImage(dir, name, image, &why, false)) {
             if (why.empty()) why = name + ".dds or " + name + ".png not found";
-            if (!atlas.failureLogged) {
-                SDL_Log("HD icon atlas %s: %s in %s", name.c_str(), why.c_str(), dir.c_str());
-                atlas.failureLogged = true;
-            }
+            SDL_Log("HD icon atlas %s: %s in %s", name.c_str(), why.c_str(), dir.c_str());
             return false;
         }
         const double aspect = image.height > 0 ? double(image.width) / double(image.height) : 0.0;
-        const double expected = double(sourceWidth) / double(sourceHeight);
-        if (image.width <= 0 || image.height <= 0 || std::abs(aspect - expected) > 0.005) {
-            if (!atlas.failureLogged) {
-                SDL_Log("HD icon atlas %s: expected aspect %.5f, got %dx%d",
-                        name.c_str(), expected, image.width, image.height);
-                atlas.failureLogged = true;
-            }
+        if (std::abs(aspect - double(expectedAspect)) > 0.005) {
+            SDL_Log("HD icon atlas %s: expected aspect %.5f, got %dx%d",
+                    name.c_str(), double(expectedAspect), image.width, image.height);
             return false;
         }
         image.mipmaps = true;
         atlas.texture = r_->upload(image);
-        if (atlas.texture.id) {
-            atlas.failureLogged = false;
-            SDL_Log("HD icon atlas %s: loaded %dx%d from %s",
-                    name.c_str(), atlas.texture.width, atlas.texture.height, dir.c_str());
-        } else if (!atlas.failureLogged) {
+        if (!atlas.texture.id)
             SDL_Log("HD icon atlas %s: upload failed in %s", name.c_str(), dir.c_str());
-            atlas.failureLogged = true;
-        }
     }
     return atlas.texture.id != 0;
 }
@@ -155,7 +136,7 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
         atlasY = pad + (py - fieldSrcY);
         atlasW = kFieldAtlasW;
         atlasH = kFieldAtlasH;
-        if (loadIconAtlas("icons_field", atlasW, atlasH)) {
+        if (loadIconAtlas("icons_field", atlasW / atlasH)) {
             const Texture& tex = iconAtlases_.at("icons_field").texture;
             const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
             r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
@@ -171,7 +152,7 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
         atlasY = py - kCircleExclamationY;
         atlasW = kCircleExclamationW;
         atlasH = kCircleExclamationH;
-        if (loadIconAtlas("icon_exclamation_circle", atlasW, atlasH)) {
+        if (loadIconAtlas("icon_exclamation_circle", atlasW / atlasH)) {
             const Texture& tex = iconAtlases_.at("icon_exclamation_circle").texture;
             const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
             r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
@@ -188,7 +169,7 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
             atlasY = py - kControlsY;
             atlasW = kControlsAtlasW;
             atlasH = kControlsAtlasH;
-            if (loadIconAtlas("icons_controls", atlasW, atlasH)) {
+            if (loadIconAtlas("icons_controls", atlasW / atlasH)) {
                 const Texture& tex = iconAtlases_.at("icons_controls").texture;
                 const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
                 r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
@@ -204,7 +185,7 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
         atlasY = py - kFastForwardY;
         atlasW = kControlsAtlasW;
         atlasH = kControlsAtlasH;
-        if (loadIconAtlas("icons_controls", atlasW, atlasH)) {
+        if (loadIconAtlas("icons_controls", atlasW / atlasH)) {
             const Texture& tex = iconAtlases_.at("icons_controls").texture;
             const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
             r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
@@ -220,7 +201,7 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
         atlasY = py - kStatusY;
         atlasW = kStatusW;
         atlasH = kStatusH;
-        if (loadIconAtlas("status_icons", atlasW, atlasH)) {
+        if (loadIconAtlas("status_icons", atlasW / atlasH)) {
             const Texture& tex = iconAtlases_.at("status_icons").texture;
             const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
             r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
@@ -234,7 +215,7 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
         atlasY = py - kItemsY;
         atlasW = kItemsW;
         atlasH = kItemsH;
-        if (loadIconAtlas("icons_items", atlasW, atlasH)) {
+        if (loadIconAtlas("icons_items", atlasW / atlasH)) {
             const Texture& tex = iconAtlases_.at("icons_items").texture;
             const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
             r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
@@ -248,7 +229,7 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
         atlasY = py - kRoundY;
         atlasW = kRoundW;
         atlasH = kRoundH;
-        if (loadIconAtlas("icons_round", atlasW, atlasH)) {
+        if (loadIconAtlas("icons_round", atlasW / atlasH)) {
             const Texture& tex = iconAtlases_.at("icons_round").texture;
             const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
             r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
@@ -262,7 +243,7 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
         atlasY = py - kItems2Y;
         atlasW = kItems2W;
         atlasH = kItems2H;
-        if (loadIconAtlas("icons_items2", atlasW, atlasH)) {
+        if (loadIconAtlas("icons_items2", atlasW / atlasH)) {
             const Texture& tex = iconAtlases_.at("icons_items2").texture;
             const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
             r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
@@ -288,7 +269,7 @@ void MenuPainter::pieceTo(float x, float y, float w, float h, float u, float v, 
 bool MenuPainter::namedIcon(const std::string& name, float x, float y, float w, float h,
                             float sourceWidth, float sourceHeight, float alpha) {
     if (!r_ || alpha <= 0.001f || w <= 0.0f || h <= 0.0f ||
-        !loadIconAtlas(name, sourceWidth, sourceHeight))
+        !loadIconAtlas(name, sourceWidth / sourceHeight))
         return false;
 
     const Texture& tex = iconAtlases_.at(name).texture;
@@ -319,7 +300,7 @@ bool MenuPainter::atlasIconScreenPiece(const std::string& name, float x, float y
     if (!r_ || alpha <= 0.001f || w <= 0.0f || h <= 0.0f ||
         atlasWidth <= 0.0f || atlasHeight <= 0.0f || sourceWidth <= 0.0f || sourceHeight <= 0.0f ||
         u < 0.0f || v < 0.0f || u + sourceWidth > atlasWidth || v + sourceHeight > atlasHeight ||
-        !loadIconAtlas(name, atlasWidth, atlasHeight))
+        !loadIconAtlas(name, atlasWidth / atlasHeight))
         return false;
 
     const Texture& tex = iconAtlases_.at(name).texture;
