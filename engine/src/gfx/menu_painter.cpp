@@ -27,6 +27,12 @@ constexpr float kStatusX = 0.0f, kStatusY = 1848.0f, kStatusW = 720.0f, kStatusH
 constexpr float kControlsX = 736.0f, kControlsY = 1984.0f, kControlsCell = 64.0f;
 constexpr float kControlsAtlasW = 320.0f, kControlsAtlasH = 64.0f;
 constexpr float kFastForwardX = 672.0f, kFastForwardY = 1696.0f;
+constexpr float kFieldAtlasW = 560.0f, kFieldAtlasH = 112.0f, kFieldCell = 112.0f;
+constexpr float kFieldMapX = 1024.0f, kFieldMapY = 776.0f, kFieldSmallSize = 80.0f;
+constexpr float kFieldCampX = 904.0f, kFieldCampY = 1032.0f, kFieldCampSize = 112.0f;
+constexpr float kFieldSaveX = 936.0f, kFieldSaveY = 1152.0f;
+constexpr float kFieldEncounterOnX = 936.0f, kFieldEncounterOnY = 1240.0f;
+constexpr float kFieldEncounterOffX = 936.0f, kFieldEncounterOffY = 1328.0f;
 constexpr float kCircleExclamationX = 928.0f, kCircleExclamationY = 392.0f;
 constexpr float kCircleExclamationW = 96.0f, kCircleExclamationH = 96.0f;
 } // namespace
@@ -105,6 +111,39 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
         return px >= left - epsilon && py >= top - epsilon &&
                px + pw <= right + epsilon && py + ph <= bottom + epsilon;
     };
+
+    // Field action icons: MAP, CAMP, SAVE, encounters on and encounters off.
+    // The source pieces have different native sizes; icons_field packs them into 112x112 cells,
+    // centring the four 80x80 icons without resampling and keeping CAMP at its native 112x112.
+    int fieldIconSlot = -1;
+    float fieldSrcX = 0.0f, fieldSrcY = 0.0f, fieldSrcSize = 0.0f;
+    if (inside(kFieldMapX, kFieldMapY, kFieldMapX + kFieldSmallSize, kFieldMapY + kFieldSmallSize)) {
+        fieldIconSlot = 0; fieldSrcX = kFieldMapX; fieldSrcY = kFieldMapY; fieldSrcSize = kFieldSmallSize;
+    } else if (inside(kFieldCampX, kFieldCampY, kFieldCampX + kFieldCampSize, kFieldCampY + kFieldCampSize)) {
+        fieldIconSlot = 1; fieldSrcX = kFieldCampX; fieldSrcY = kFieldCampY; fieldSrcSize = kFieldCampSize;
+    } else if (inside(kFieldSaveX, kFieldSaveY, kFieldSaveX + kFieldSmallSize, kFieldSaveY + kFieldSmallSize)) {
+        fieldIconSlot = 2; fieldSrcX = kFieldSaveX; fieldSrcY = kFieldSaveY; fieldSrcSize = kFieldSmallSize;
+    } else if (inside(kFieldEncounterOnX, kFieldEncounterOnY,
+                      kFieldEncounterOnX + kFieldSmallSize, kFieldEncounterOnY + kFieldSmallSize)) {
+        fieldIconSlot = 3; fieldSrcX = kFieldEncounterOnX; fieldSrcY = kFieldEncounterOnY; fieldSrcSize = kFieldSmallSize;
+    } else if (inside(kFieldEncounterOffX, kFieldEncounterOffY,
+                      kFieldEncounterOffX + kFieldSmallSize, kFieldEncounterOffY + kFieldSmallSize)) {
+        fieldIconSlot = 4; fieldSrcX = kFieldEncounterOffX; fieldSrcY = kFieldEncounterOffY; fieldSrcSize = kFieldSmallSize;
+    }
+    if (fieldIconSlot >= 0) {
+        const float pad = (kFieldCell - fieldSrcSize) * 0.5f;
+        atlasX = float(fieldIconSlot) * kFieldCell + pad + (px - fieldSrcX);
+        atlasY = pad + (py - fieldSrcY);
+        atlasW = kFieldAtlasW;
+        atlasH = kFieldAtlasH;
+        if (loadIconAtlas("icons_field", atlasW, atlasH)) {
+            const Texture& tex = iconAtlases_.at("icons_field").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
 
     // Circular "!" sign: distinct from the NPC speech balloon and the small "i" status marker.
     if (inside(kCircleExclamationX, kCircleExclamationY,
