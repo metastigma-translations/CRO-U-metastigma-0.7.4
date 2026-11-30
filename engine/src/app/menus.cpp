@@ -1694,9 +1694,9 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
     // 0x58k, 3.1.0's at 0x18 + 0x58k: vita decomp 89339, 68524, 79839, 63332)
     if (app.renderer.vitaScreen()) y += 1;
     const cr::PartyMember& pm = (gs ? *gs : app.game).party[size_t(c)];
-    // The four active face-board records use only two distinct background designs:
-    // records 0, 1 and 3 share picture 37's design; record 2 uses picture 39's design.
-    // Records 4..9 are the saved scenario blocks, not active face-board members.
+    // The two scenario pairs are {0, 1} and {0, 2}: records 0/1 share picture 37's
+    // background design, while record 2 uses picture 39's. Pictures 41..44 are not selected here.
+    // Records 4..9 hold the saved scenario blocks, not active pair members.
     // Keep just these two pre-composited assets; portrait, name and live stats stay dynamic.
     // If the optional image is absent, keep the exact original two-piece atlas composition.
     const std::string readyCard = c == 2 ? "face_board_2" : "face_board_0";
