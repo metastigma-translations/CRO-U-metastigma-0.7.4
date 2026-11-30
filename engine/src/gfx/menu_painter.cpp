@@ -98,7 +98,7 @@ bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect) {
             return false;
         }
         const double aspect = image.height > 0 ? double(image.width) / double(image.height) : 0.0;
-        if (std::abs(aspect - double(expectedAspect)) > 0.005) {
+        if (std::abs(aspect - double(expectedAspect)) > double(expectedAspect) * 0.02) {
             SDL_Log("HD icon atlas %s: expected aspect %.5f, got %dx%d",
                     name.c_str(), double(expectedAspect), image.width, image.height);
             return false;
