@@ -1711,8 +1711,8 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
     // The fallback uses the original atlas portrait at the same size and position.
     const int face = facePicture(app, c);
     const std::string faceLogo = "face_logo_" + std::to_string(face);
-    if (!m.namedIcon(faceLogo, x + 184, y + 25, 64, 64, 1.0f, a))
-        m.stretch(face, x + 184, y + 25, 64, 64, a);
+    if (!m.namedIcon(faceLogo, x + 148, y, 104, 104, 1.0f, a))
+        m.stretch(face, x + 148, y, 104, 104, a);
     // The original's raster name row is localised per character; use the same system-text ID
     // as the status board, but keep its underlined white-name treatment (no menu gradient).
     const std::string name = sysText(app, 58000 + charNameId(app, c));
