@@ -1694,8 +1694,14 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
     // 0x58k, 3.1.0's at 0x18 + 0x58k: vita decomp 89339, 68524, 79839, 63332)
     if (app.renderer.vitaScreen()) y += 1;
     const cr::PartyMember& pm = (gs ? *gs : app.game).party[size_t(c)];
-    m.picture(28, x + 8, y + 24, a);
-    m.picture(37 + c, x + 136, y + 24, a);
+    // Prefer the pre-composited character card from textures/hd. It contains only the
+    // board and the character-specific top decoration; portrait, name and live stats stay dynamic.
+    // If the optional image is absent, keep the exact original two-piece atlas composition.
+    const std::string readyCard = "face_board_" + std::to_string(c);
+    if (!m.namedIcon(readyCard, x + 8, y + 24, 252, 80, 504, 160, a)) {
+        m.picture(28, x + 8, y + 24, a);
+        m.picture(37 + c, x + 136, y + 24, a);
+    }
     // The original's raster name row is localised per character; use the same system-text ID
     // as the status board, but keep its underlined white-name treatment (no menu gradient).
     const std::string name = sysText(app, 58000 + charNameId(app, c));
