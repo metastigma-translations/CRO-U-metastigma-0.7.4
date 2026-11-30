@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include <SDL3/SDL_log.h>
+#include <SDL3/SDL_timer.h>
 
 #include "core/text.hpp"
 #include "game/stage_tables.hpp"
@@ -74,25 +75,43 @@ bool MenuPainter::loadIconAtlas(const std::string& name, float sourceWidth, floa
     }
 
     IconAtlas& atlas = iconAtlases_[name];
-    if (!atlas.tried) {
+    const Uint64 now = SDL_GetTicks();
+    // A missing file may be copied into textures/hd while the game is running.
+    // Retry failed lookups once per second instead of caching the first miss forever.
+    if (!atlas.texture.id && (!atlas.tried || now >= atlas.retryAfterMs)) {
         atlas.tried = true;
+        atlas.retryAfterMs = now + 1000;
+
         Image image;
         std::string why;
         if (!loadNamedHdImage(dir, name, image, &why, false)) {
             if (why.empty()) why = name + ".dds or " + name + ".png not found";
-            SDL_Log("HD icon atlas %s: %s in %s", name.c_str(), why.c_str(), dir.c_str());
+            if (!atlas.failureLogged) {
+                SDL_Log("HD icon atlas %s: %s in %s", name.c_str(), why.c_str(), dir.c_str());
+                atlas.failureLogged = true;
+            }
             return false;
         }
         const double aspect = image.height > 0 ? double(image.width) / double(image.height) : 0.0;
         const double expected = double(sourceWidth) / double(sourceHeight);
         if (image.width <= 0 || image.height <= 0 || std::abs(aspect - expected) > 0.005) {
-            SDL_Log("HD icon atlas %s: expected aspect %.5f, got %dx%d",
-                    name.c_str(), expected, image.width, image.height);
+            if (!atlas.failureLogged) {
+                SDL_Log("HD icon atlas %s: expected aspect %.5f, got %dx%d",
+                        name.c_str(), expected, image.width, image.height);
+                atlas.failureLogged = true;
+            }
             return false;
         }
         image.mipmaps = true;
         atlas.texture = r_->upload(image);
-        if (!atlas.texture.id) SDL_Log("HD icon atlas %s: upload failed", name.c_str());
+        if (atlas.texture.id) {
+            atlas.failureLogged = false;
+            SDL_Log("HD icon atlas %s: loaded %dx%d from %s",
+                    name.c_str(), atlas.texture.width, atlas.texture.height, dir.c_str());
+        } else if (!atlas.failureLogged) {
+            SDL_Log("HD icon atlas %s: upload failed in %s", name.c_str(), dir.c_str());
+            atlas.failureLogged = true;
+        }
     }
     return atlas.texture.id != 0;
 }
