@@ -320,6 +320,7 @@ std::vector<int> savePlates(const App& app) {
 }
 
 void openSaveScreen(App& app, bool load) {
+    app.menu.retryMissingFaceBoardAssets();
     App::SaveScreen& ss = app.saveScreen;
     ss = App::SaveScreen();
     ss.open = true;
@@ -2127,6 +2128,7 @@ float campBackY(const App&) { return campui::kPhoneBackY; } // (Omega's iPad: th
 
 
 void openCamp(App& app) {
+    app.menu.retryMissingFaceBoardAssets();
     App::Camp& c = app.camp;
     app.campOpen = true;
     app.campPointer = App::CampPointer();
@@ -4112,6 +4114,7 @@ void trackerSceneEnd(App& app) {
 // to black over 10 frames before the load (0x1d / 0x1e, SaveData_Load_set); No waits 4 and Start
 // goes on (TitleClr: Load_SaveData, flag 0 clear). The resume point is used up either way.
 void openResumePrompt(App& app) { // TitlePrc 0x1a
+    app.menu.retryMissingFaceBoardAssets();
     app.resumePrompt = 1;
     app.resumeCursor = 0;
     app.resumeWin = 0;
