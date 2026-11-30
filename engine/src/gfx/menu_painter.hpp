@@ -30,6 +30,8 @@ public:
     // Draw the layout's primary / secondary face button: PS X / O or Xbox A / B.
     void buttonPrompt(float x, float y, float size, bool secondary, float alpha = 1);
     void release(Renderer& r); // the cached text
+    // Retry only previously missing face-board HD files when their screen is opened again.
+    void retryMissingFaceBoardAssets();
     // Everything drawn after this is scaled by k about (x, y) (our denser Options pages draw
     // the game's controls at 85%); k = 1 turns it off
     void setScale(float x, float y, float k) { sx_ = x; sy_ = y; k_ = k; }
