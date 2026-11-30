@@ -53,9 +53,9 @@ public:
     void pieceTo(float x, float y, float w, float h, float u, float v, float uw, float vh, float alpha = 1, float r = 1,
                  float g = 1, float b = 1);
     // A whole texture (another MuTex sheet) drawn w x h at (x, y)
-    // Draw a standalone named HD icon as a whole image; source dimensions are used only for aspect validation.
+    // Draw a standalone named HD icon as a whole image; only its aspect ratio is validated.
     bool namedIcon(const std::string& name, float x, float y, float w, float h,
-                   float sourceWidth, float sourceHeight, float alpha = 1);
+                   float expectedAspect, float alpha = 1);
     // Draw the same named HD icon in raw renderer coordinates (the field's projected NPC prompts).
     bool namedIconScreen(const std::string& name, float x, float y, float w, float h,
                          float sourceWidth, float sourceHeight, float alpha = 1);
@@ -167,7 +167,7 @@ private:
     bool outline_ = true;
     bool cleanOutline_ = true;
     void edge(const Texture& tex, float x, float y, float w, float h, float k, float alpha);
-    bool loadIconAtlas(const std::string& name, float sourceWidth, float sourceHeight);
+    bool loadIconAtlas(const std::string& name, float expectedAspect);
     void sheetPiece(float x, float y, float w, float h, float u, float v, float sourceW, float sourceH,
                     float alpha, float r, float g, float b);
     float X(float x) const { return fx_ + (sx_ + (x - sx_) * k_ + dx_) * fk_; }
@@ -179,8 +179,6 @@ private:
     struct IconAtlas {
         Texture texture;
         bool tried = false;
-        bool failureLogged = false;
-        std::uint64_t retryAfterMs = 0;
     };
     std::map<std::string, IconAtlas> iconAtlases_;
     std::string iconAtlasDir_;
