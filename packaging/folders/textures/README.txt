@@ -12,6 +12,10 @@ Chaos Rings Omega (CRO-U): HD textures.
   icons_controls.png / .dds           five control icons (red return, cyan return, square, minus, fast-forward):
                                      four 64x64 cells from (736, 1984)-(992, 2048), then fast-forward
                                      from (672, 1696)-(736, 1760), packed into 320x64
+  icons_field.png / .dds              MAP, CAMP, SAVE, encounters on/off; 5 centered 112x112 cells
+                                     from window_hd: MAP (1024,776) 80x80; CAMP (904,1032) 112x112;
+                                     SAVE (936,1152) 80x80; encounters on (936,1240) 80x80;
+                                     encounters off (936,1328) 80x80; transparent padding, 560x112
   status_icons.png / .dds             element markers + battle status icons: crop (0, 1848)-(720, 1888)
   Character portraits remain in window_hd for now; their original 512x512 source texture names
   will be added when supplied. Each optional replacement is loaded independently and only while
