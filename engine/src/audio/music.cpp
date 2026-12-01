@@ -152,7 +152,7 @@ struct MusicPlayer::Impl {
     size_t sf = 0;
     int64_t pos = 0, end = 0;
     std::vector<int16_t> block;
-    // User-supplied music/bgmNN.flac or .m4a; same SDL stream and gain path as built-in tracks.
+    // User-supplied music/bgmNN.{flac,m4a,mp3,ogg,opus}; same SDL stream and gain path as built-in tracks.
     ExternalMusic external;
     std::vector<int16_t> externalBuf;
     // Android's track: Ogg Vorbis from its file's +0x400, looping at `oggLoop` (-1 plays once)
