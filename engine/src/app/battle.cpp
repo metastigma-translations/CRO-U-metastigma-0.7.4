@@ -4118,11 +4118,12 @@ void drawBattleHud(App& app, float W, float H) {
                             p.type == cr::kHitResist;
         if (!number) continue;
         const int style = p.amount < 0 ? 3 : p.type == cr::kHitResist ? 2 : p.type == cr::kHitWeak ? 1 : 0;
-        float dx = x - 10.0f * float(t.size());
         const float dy = y - (p.amount < 0 ? 24 : 40);
         if (app.battleDamageFont.loaded()) {
-            // Keep the original per-digit timing and 19-unit advance, but rasterise each
-            // numeral from the dedicated font instead of sampling the four-style digit atlas.
+            // The font's visible glyphs are narrower than the 24-unit atlas cells. Tighten
+            // only the font renderer's advance; centre the complete number on the old anchor.
+            constexpr float kDamageDigitAdvance = 13.0f;
+            float dx = x - (24.0f + kDamageDigitAdvance * float(t.size() - 1)) * 0.5f;
             // Styles retain the atlas's normal / weak / resist / healing colour families.
             static constexpr float kDamageTop[4][3] = {
                 {0.96f, 0.98f, 1.00f}, // normal / critical: cool silver
@@ -4139,7 +4140,7 @@ void drawBattleHud(App& app, float W, float H) {
             m.setFont(&app.battleDamageFont);
             const float* top = kDamageTop[style];
             const float* bottom = kDamageBottom[style];
-            for (size_t i = 0; i < t.size(); ++i, dx += 19.0f) {
+            for (size_t i = 0; i < t.size(); ++i, dx += kDamageDigitAdvance) {
                 const int s = step - int(i);
                 const float hop = s >= 0 && s < 8 ? float(kDigitHop[s]) : 0.0f;
                 const std::string digit(1, t[i]);
@@ -4156,7 +4157,8 @@ void drawBattleHud(App& app, float W, float H) {
             }
             m.setFont(&app.font);
         } else {
-            // No optional font installed: preserve the original atlas digits.
+            // No optional font installed: preserve the original atlas positions and spacing.
+            float dx = x - 10.0f * float(t.size());
             for (size_t i = 0; i < t.size(); ++i, dx += 19.0f) {
                 const int s = step - int(i);
                 const float hop = s >= 0 && s < 8 ? float(kDigitHop[s]) : 0.0f;
