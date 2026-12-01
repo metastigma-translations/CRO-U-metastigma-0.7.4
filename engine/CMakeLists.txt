@@ -83,12 +83,6 @@ add_library(crcore STATIC
     src/audio/dr_mp3_impl.c
     src/audio/minimp4_impl.c
     src/audio/at9.cpp
-    third_party/alac/ALACDecoder.cpp
-    third_party/alac/ALACBitUtilities.c
-    third_party/alac/EndianPortable.c
-    third_party/alac/ag_dec.c
-    third_party/alac/dp_dec.c
-    third_party/alac/matrix_dec.c
     src/audio/scream.cpp
     src/assets/psarc.cpp
     src/assets/obb.cpp
@@ -101,14 +95,12 @@ target_include_directories(crcore PUBLIC src)
 if(APPLE) # (gfx/font.cpp - the game's, linking crcore -: the system's fonts by name from CoreText; iOS has none at fixed paths)
     target_link_libraries(crcore PUBLIC "-framework CoreText" "-framework CoreFoundation")
 endif()
-target_include_directories(crcore PRIVATE third_party third_party/alac third_party/hevag)
+target_include_directories(crcore PRIVATE third_party third_party/hevag)
 target_link_libraries(crcore PUBLIC SDL3::SDL3)
 # The external music decoders are bundled source libraries; keep their legacy C warnings out of the game build.
 set(CR_EXTERNAL_AUDIO_SOURCES
     src/audio/dr_flac_impl.c src/audio/dr_mp3_impl.c src/audio/minimp4_impl.c
-    third_party/alac/ALACDecoder.cpp third_party/alac/ALACBitUtilities.c
-    third_party/alac/EndianPortable.c third_party/alac/ag_dec.c
-    third_party/alac/dp_dec.c third_party/alac/matrix_dec.c)
+    src/audio/dr_flac_impl.c src/audio/dr_mp3_impl.c src/audio/minimp4_impl.c)
 if(MSVC)
     set_source_files_properties(${CR_EXTERNAL_AUDIO_SOURCES} PROPERTIES COMPILE_OPTIONS /w)
 else()
@@ -603,9 +595,6 @@ if(NOT ANDROID AND NOT IOS)
     target_include_directories(lifecycle-clock-tests PRIVATE src)
     target_link_libraries(lifecycle-clock-tests PRIVATE SDL3::SDL3 Threads::Threads)
     add_test(NAME lifecycle-clock COMMAND lifecycle-clock-tests)
-    add_executable(external-music-alac-tests tools/external_music_alac_test.cpp)
-    target_link_libraries(external-music-alac-tests PRIVATE crcore)
-    add_test(NAME external-music-alac COMMAND external-music-alac-tests)
     add_executable(external-music-pcm-tests tools/external_music_pcm_test.cpp)
     target_link_libraries(external-music-pcm-tests PRIVATE crcore)
     add_test(NAME external-music-pcm COMMAND external-music-pcm-tests)
