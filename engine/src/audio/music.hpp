@@ -5,9 +5,11 @@
 // 144 kb/s: the same tracks but bgm31, looping sample-exactly between its 'smpl' points - the
 // files run on past the loop's end into an ending). With an Android source (setAndroidSource),
 // its j001mNN.mca instead - Ogg Vorbis after a 1 KB header, 44.1 kHz, ~96 kb/s, looping
-// sample-exactly at the Android build's own point (its SLBgmPlay's ov_pcm_seek). The order: the
-// Vita, Android, the data. Without a decoder everything is a silent no-op. See docs/FORMATS.md
-// ("Music"), docs/ANDROID.md.
+// sample-exactly at the Android build's own point (its SLBgmPlay's ov_pcm_seek). Optional external
+// replacements in music/bgmNN.{flac,wav,aiff,m4a,mp3,ogg,opus} take priority over all of them;
+// the original track loop points are scaled to the replacement sample rate. The order: external,
+// Vita, Android, then the data. Without a usable source / decoder, music is a silent no-op.
+// See docs/FORMATS.md ("Music"), docs/ANDROID.md.
 
 #include <cstdint>
 #include <functional>
@@ -46,7 +48,8 @@ public:
     void command(uint32_t v);
     void update(float dt);   // decode ahead, fades
     int current() const { return track_; }
-    void setVolume(float v) { volume_ = v; }
+    void setVolume(float v) { volume_ = v; } // Native game tracks: retain the original mix.
+    void setExternalVolume(float v) { externalVolume_ = v; } // User replacements: Master × Music.
     // Reads a file of the Vita's bgm.psarc by name; empty: the data folder's tracks only
     using VitaReader = std::function<bool(const std::string& name, std::vector<uint8_t>& out)>;
     void setVitaSource(VitaReader read) { vita_ = std::move(read); }
@@ -65,7 +68,7 @@ private:
     std::string dataDir_;
     VitaReader vita_, android_;
     int track_ = -1;
-    float volume_ = 0.8f, fade_ = 1.0f, fadeStep_ = 0.0f;
+    float volume_ = 0.8f, externalVolume_ = 0.8f, fade_ = 1.0f, fadeStep_ = 0.0f;
 };
 
 } // namespace cr

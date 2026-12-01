@@ -50,6 +50,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ui_text_catalogs.cpp
 
 add_library(crcore STATIC
     src/platform/ui_text.cpp
+    src/platform/paths.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/ui_text_catalogs.cpp
     src/assets/vita_pfs.cpp
     src/crypto/crypto.cpp
@@ -77,6 +78,10 @@ add_library(crcore STATIC
     src/scene/smooth.cpp
     src/audio/sound.cpp
     src/audio/music.cpp
+    src/audio/external_music.cpp
+    src/audio/dr_flac_impl.c
+    src/audio/dr_mp3_impl.c
+    src/audio/minimp4_impl.c
     src/audio/at9.cpp
     src/audio/scream.cpp
     src/assets/psarc.cpp
@@ -90,8 +95,16 @@ target_include_directories(crcore PUBLIC src)
 if(APPLE) # (gfx/font.cpp - the game's, linking crcore -: the system's fonts by name from CoreText; iOS has none at fixed paths)
     target_link_libraries(crcore PUBLIC "-framework CoreText" "-framework CoreFoundation")
 endif()
-target_include_directories(crcore PRIVATE third_party/hevag) # the HE-VAG filter table (vgmstream's, ISC)
+target_include_directories(crcore PRIVATE third_party third_party/hevag)
 target_link_libraries(crcore PUBLIC SDL3::SDL3)
+# The external music decoders are bundled source libraries; keep their legacy C warnings out of the game build.
+set(CR_EXTERNAL_AUDIO_SOURCES
+    src/audio/dr_flac_impl.c src/audio/dr_mp3_impl.c src/audio/minimp4_impl.c)
+if(MSVC)
+    set_source_files_properties(${CR_EXTERNAL_AUDIO_SOURCES} PROPERTIES COMPILE_OPTIONS /w)
+else()
+    set_source_files_properties(${CR_EXTERNAL_AUDIO_SOURCES} PROPERTIES COMPILE_OPTIONS -w)
+endif()
 # Music: AAC decoding through FAAD2 - the system's when pkg-config finds it, else the copy in
 # third_party/faad2 (FAAD2 2.11.1's libfaad, built here: macOS, Windows). CR_BUNDLED_FAAD2=ON forces
 # the bundled one.
@@ -141,8 +154,72 @@ elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/faad2/libfaad/decoder.c)
     target_compile_definitions(crcore PUBLIC CR_HAVE_FAAD2=1)
     message(STATUS "Music: FAAD2 2.11.1 (bundled)")
 else()
-    message(STATUS "Music: FAAD2 not found, music disabled")
+    message(STATUS "Music: FAAD2 not found, M4A AAC decoding disabled")
 endif()
+
+# External Ogg Opus decoding. Ogg and Opus are fetched at fixed upstream releases
+# and linked statically; opusfile's HTTP support is disabled because replacements
+# are local files only. stb_vorbis (already built above) handles Ogg Vorbis.
+include(FetchContent)
+if(DEFINED BUILD_SHARED_LIBS)
+    set(_CR_RESTORE_BUILD_SHARED_LIBS TRUE)
+    set(_CR_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+else()
+    set(_CR_RESTORE_BUILD_SHARED_LIBS FALSE)
+endif()
+set(BUILD_SHARED_LIBS OFF)
+set(INSTALL_DOCS OFF)
+set(INSTALL_PKG_CONFIG_MODULE OFF)
+set(INSTALL_CMAKE_PACKAGE_MODULE OFF)
+FetchContent_Declare(ogg
+    GIT_REPOSITORY https://github.com/xiph/ogg.git
+    GIT_TAG v1.3.6
+    GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(ogg)
+
+set(OPUS_BUILD_SHARED_LIBRARY OFF)
+set(OPUS_BUILD_TESTING OFF)
+set(OPUS_BUILD_PROGRAMS OFF)
+set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF)
+FetchContent_Declare(opus
+    GIT_REPOSITORY https://github.com/xiph/opus.git
+    GIT_TAG v1.5.2
+    GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(opus)
+set_target_properties(ogg opus PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# opusfile v0.12 is an Autotools release and has no CMakeLists.txt. Fetch it
+# and build its four core source files directly; the URL/HTTP client is omitted.
+FetchContent_Declare(opusfile
+    GIT_REPOSITORY https://github.com/xiph/opusfile.git
+    GIT_TAG v0.12
+    GIT_SHALLOW TRUE)
+FetchContent_GetProperties(opusfile)
+if(NOT opusfile_POPULATED)
+    FetchContent_Populate(opusfile)
+endif()
+add_library(cr_opusfile STATIC
+    ${opusfile_SOURCE_DIR}/src/info.c
+    ${opusfile_SOURCE_DIR}/src/internal.c
+    ${opusfile_SOURCE_DIR}/src/opusfile.c
+    ${opusfile_SOURCE_DIR}/src/stream.c
+    ${opusfile_SOURCE_DIR}/src/internal.h
+)
+add_library(OpusFile::opusfile ALIAS cr_opusfile)
+target_include_directories(cr_opusfile
+    PUBLIC ${opusfile_SOURCE_DIR}/include
+    PRIVATE ${opusfile_SOURCE_DIR}/src)
+target_link_libraries(cr_opusfile PUBLIC Ogg::ogg Opus::opus)
+set_target_properties(cr_opusfile PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(crcore PUBLIC OpusFile::opusfile)
+if(_CR_RESTORE_BUILD_SHARED_LIBS)
+    set(BUILD_SHARED_LIBS ${_CR_SAVED_BUILD_SHARED_LIBS})
+else()
+    unset(BUILD_SHARED_LIBS)
+endif()
+unset(_CR_RESTORE_BUILD_SHARED_LIBS)
+unset(_CR_SAVED_BUILD_SHARED_LIBS)
 
 # The Vita's voices and music (.at9): LibAtrac9's C decoder, always built from third_party/libatrac9
 # (MIT, see its README)
@@ -217,7 +294,6 @@ set(GAME_SOURCES
     src/app/field_puzzle.cpp
     src/app/battle.cpp
     src/app/explore.cpp
-    src/platform/paths.cpp
     src/platform/setup.cpp
     src/gfx/gl.cpp
     src/gfx/renderer.cpp
@@ -481,8 +557,8 @@ if(NOT ANDROID AND NOT IOS)
     target_include_directories(vita-pfs-tests PRIVATE src)
     target_link_libraries(vita-pfs-tests PRIVATE crcore)
     add_test(NAME vita-pfs COMMAND vita-pfs-tests)
-    # (font.cpp and paths.cpp: the game's own sources)
-    add_executable(android-fonts-tests tools/android_fonts_test.cpp src/gfx/font.cpp src/platform/paths.cpp)
+    # (font.cpp: the game's own source; paths.cpp is part of crcore)
+    add_executable(android-fonts-tests tools/android_fonts_test.cpp src/gfx/font.cpp)
     target_include_directories(android-fonts-tests PRIVATE src third_party)
     target_link_libraries(android-fonts-tests PRIVATE crcore SDL3::SDL3)
     add_test(NAME android-fonts COMMAND android-fonts-tests)
@@ -518,6 +594,9 @@ if(NOT ANDROID AND NOT IOS)
     target_include_directories(lifecycle-clock-tests PRIVATE src)
     target_link_libraries(lifecycle-clock-tests PRIVATE SDL3::SDL3 Threads::Threads)
     add_test(NAME lifecycle-clock COMMAND lifecycle-clock-tests)
+    add_executable(external-music-pcm-tests tools/external_music_pcm_test.cpp)
+    target_link_libraries(external-music-pcm-tests PRIVATE crcore)
+    add_test(NAME external-music-pcm COMMAND external-music-pcm-tests)
     add_executable(audio-lifecycle-tests tools/audio_lifecycle_test.cpp)
     target_link_libraries(audio-lifecycle-tests PRIVATE crcore SDL3::SDL3 Threads::Threads)
     add_test(NAME audio-lifecycle COMMAND audio-lifecycle-tests)

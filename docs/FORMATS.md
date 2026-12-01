@@ -1992,3 +1992,27 @@ The original streams them with `GBMusicTrack` (AudioQueue).
 The engine decodes with FAAD2. All 29 tracks decode without errors, and bgm01 matches ffmpeg's
 decode to within 1 LSB. FAAD2 drops the first frame's output; the loop restart decodes the
 packet before the repeat point to prime the decoder.
+
+## External music replacements
+
+Optional replacements are read from `music/bgmNN.<extension>` in the game's normal game-folder
+search order. The filename uses the internal BGM resource name (the list is in
+`packaging/folders/music/README.txt`), not the soundtrack display title. Files are checked when a
+track is requested, not continuously during playback.
+
+Supported extensions, in per-folder lookup order:
+
+- `.flac`: native FLAC.
+- `.wav` / `.wave`: RIFF/WAVE integer PCM (8/16/24/32-bit) or IEEE float (32/64-bit).
+- `.aif` / `.aiff` / `.aifc`: AIFF integer PCM or AIFF-C uncompressed PCM (`NONE`, `twos`,
+  `sowt`, `in24`, `in32`, 8-bit `raw `) and IEEE float (`fl32`, `fl64`).
+- `.m4a`: MP4 audio containing AAC-LC, decoded with FAAD2.
+- `.mp3`: MPEG-1/2/2.5 Layer III.
+- `.ogg`: Ogg Vorbis.
+- `.opus`: Ogg Opus.
+
+WAV and AIFF inputs must be mono or stereo. PCM integer/float samples are converted to interleaved
+signed 16-bit PCM for the existing SDL audio stream. Compressed WAV/AIFF codecs, RF64 and
+WAVE64 are not supported. Missing, unsupported or undecodable replacements fall through to the
+next format and then the original Vita, Android or built-in track. The original loop-point table is
+reused and scaled to the replacement's sample rate; one-shot tracks remain one-shot.
