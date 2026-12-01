@@ -23,7 +23,7 @@ Supported formats:
 - WAV: RIFF/WAVE integer PCM (8/16/24/32-bit) and IEEE float (32/64-bit).
 - AIFF: AIFF integer PCM (8/16/24/32-bit) and AIFF-C uncompressed PCM (`NONE`, `twos`, `sowt`, `in24`, `in32`, `raw `) or IEEE float (`fl32`, `fl64`).
 - WAV and AIFF accept mono or stereo; decoded samples are converted to signed 16-bit PCM.
-- M4A: MP4 audio containing MPEG-4 AAC-LC (decoded with FAAD2). ALAC is not supported.
+- M4A: MP4 audio containing MPEG-4 AAC-LC (decoded with FAAD2).
 - MP3: MPEG-1/2/2.5 Layer III, including CBR and VBR streams.
 - OGG: Ogg Vorbis (not Ogg Opus).
 - OPUS: Ogg Opus.
