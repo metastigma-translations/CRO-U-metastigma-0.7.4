@@ -92,8 +92,12 @@ static bool loadBattleDamageFont(cr::Font& font) {
         SDL_free(names);
         std::sort(paths.begin(), paths.end());
         for (const std::string& path : paths) {
-            if (font.load(path)) return true;
-            SDL_Log("battle damage font: couldn't load %s", path.c_str());
+            if (font.load(path)) {
+                if (font.covers("0123456789")) return true;
+                SDL_Log("battle damage font: %s has no complete 0-9 digit set", path.c_str());
+            } else {
+                SDL_Log("battle damage font: couldn't load %s", path.c_str());
+            }
         }
     }
     return false;
