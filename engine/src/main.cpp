@@ -100,6 +100,7 @@ static bool loadBattleDamageFont(cr::Font& font) {
             }
         }
     }
+    font.load(std::string()); // clear the last rejected candidate so the atlas fallback stays active
     return false;
 }
 
