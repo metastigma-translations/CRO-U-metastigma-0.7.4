@@ -1940,7 +1940,7 @@ bool fieldButtonShown(const App& app, int k) {
 void drawItemWindow(App& app) {
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     const PhoneMenu phoneMenu(app, m);
     r.setOrigin(r.uiX());
     const float top = 32.0f * float(app.itemWindowRow) - 32;
