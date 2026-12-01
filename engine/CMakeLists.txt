@@ -80,6 +80,7 @@ add_library(crcore STATIC
     src/audio/music.cpp
     src/audio/external_music.cpp
     src/audio/dr_flac_impl.c
+    src/audio/dr_mp3_impl.c
     src/audio/minimp4_impl.c
     src/audio/at9.cpp
     third_party/alac/ALACDecoder.cpp
@@ -104,7 +105,7 @@ target_include_directories(crcore PRIVATE third_party third_party/alac third_par
 target_link_libraries(crcore PUBLIC SDL3::SDL3)
 # The external music decoders are bundled source libraries; keep their legacy C warnings out of the game build.
 set(CR_EXTERNAL_AUDIO_SOURCES
-    src/audio/dr_flac_impl.c src/audio/minimp4_impl.c
+    src/audio/dr_flac_impl.c src/audio/dr_mp3_impl.c src/audio/minimp4_impl.c
     third_party/alac/ALACDecoder.cpp third_party/alac/ALACBitUtilities.c
     third_party/alac/EndianPortable.c third_party/alac/ag_dec.c
     third_party/alac/dp_dec.c third_party/alac/matrix_dec.c)
@@ -162,7 +163,53 @@ elseif(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/third_party/faad2/libfaad/decoder.c)
     target_compile_definitions(crcore PUBLIC CR_HAVE_FAAD2=1)
     message(STATUS "Music: FAAD2 2.11.1 (bundled)")
 else()
-    message(STATUS "Music: FAAD2 not found, music disabled")
+    message(STATUS "Music: FAAD2 not found, M4A AAC decoding disabled")
+endif()
+
+# External Ogg Opus decoding. Ogg and Opus are fetched at fixed upstream releases
+# and linked statically; opusfile's HTTP support is disabled because replacements
+# are local files only. stb_vorbis (already built above) handles Ogg Vorbis.
+include(FetchContent)
+set(_CR_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+set(BUILD_SHARED_LIBS OFF)
+set(INSTALL_DOCS OFF)
+set(INSTALL_PKG_CONFIG_MODULE OFF)
+set(INSTALL_CMAKE_PACKAGE_MODULE ON)
+FetchContent_Declare(ogg
+    GIT_REPOSITORY https://github.com/xiph/ogg.git
+    GIT_TAG v1.3.6
+    GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(ogg)
+
+set(OPUS_BUILD_SHARED_LIBRARY OFF)
+set(OPUS_BUILD_TESTING OFF)
+set(OPUS_BUILD_PROGRAMS OFF)
+set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE ON)
+FetchContent_Declare(opus
+    GIT_REPOSITORY https://github.com/xiph/opus.git
+    GIT_TAG v1.5.2
+    GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(opus)
+
+# opusfile uses find_package(Ogg/Opus). Their build-tree package configs point
+# at the targets just created above, avoiding host libraries or runtime DLLs.
+set(Ogg_DIR ${ogg_BINARY_DIR})
+set(Opus_DIR ${opus_BINARY_DIR})
+set(OP_DISABLE_HTTP ON)
+set(OP_DISABLE_EXAMPLES ON)
+set(OP_DISABLE_DOCS ON)
+set(OP_DISABLE_FLOAT_API OFF)
+FetchContent_Declare(opusfile
+    GIT_REPOSITORY https://github.com/xiph/opusfile.git
+    GIT_TAG v0.12
+    GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(opusfile)
+target_link_libraries(crcore PUBLIC OpusFile::opusfile)
+if(DEFINED _CR_SAVED_BUILD_SHARED_LIBS)
+    set(BUILD_SHARED_LIBS ${_CR_SAVED_BUILD_SHARED_LIBS})
+else()
+    unset(BUILD_SHARED_LIBS)
 endif()
 
 # The Vita's voices and music (.at9): LibAtrac9's C decoder, always built from third_party/libatrac9
