@@ -50,6 +50,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ui_text_catalogs.cpp
 
 add_library(crcore STATIC
     src/platform/ui_text.cpp
+    src/platform/paths.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/ui_text_catalogs.cpp
     src/assets/vita_pfs.cpp
     src/crypto/crypto.cpp
@@ -237,7 +238,6 @@ set(GAME_SOURCES
     src/app/field_puzzle.cpp
     src/app/battle.cpp
     src/app/explore.cpp
-    src/platform/paths.cpp
     src/platform/setup.cpp
     src/gfx/gl.cpp
     src/gfx/renderer.cpp
@@ -501,8 +501,8 @@ if(NOT ANDROID AND NOT IOS)
     target_include_directories(vita-pfs-tests PRIVATE src)
     target_link_libraries(vita-pfs-tests PRIVATE crcore)
     add_test(NAME vita-pfs COMMAND vita-pfs-tests)
-    # (font.cpp and paths.cpp: the game's own sources)
-    add_executable(android-fonts-tests tools/android_fonts_test.cpp src/gfx/font.cpp src/platform/paths.cpp)
+    # (font.cpp: the game's own source; paths.cpp is part of crcore)
+    add_executable(android-fonts-tests tools/android_fonts_test.cpp src/gfx/font.cpp)
     target_include_directories(android-fonts-tests PRIVATE src third_party)
     target_link_libraries(android-fonts-tests PRIVATE crcore SDL3::SDL3)
     add_test(NAME android-fonts COMMAND android-fonts-tests)
