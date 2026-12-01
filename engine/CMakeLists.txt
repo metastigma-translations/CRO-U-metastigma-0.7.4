@@ -77,7 +77,16 @@ add_library(crcore STATIC
     src/scene/smooth.cpp
     src/audio/sound.cpp
     src/audio/music.cpp
+    src/audio/external_music.cpp
+    src/audio/dr_flac_impl.c
+    src/audio/minimp4_impl.c
     src/audio/at9.cpp
+    third_party/alac/ALACDecoder.cpp
+    third_party/alac/ALACBitUtilities.c
+    third_party/alac/EndianPortable.c
+    third_party/alac/ag_dec.c
+    third_party/alac/dp_dec.c
+    third_party/alac/matrix_dec.c
     src/audio/scream.cpp
     src/assets/psarc.cpp
     src/assets/obb.cpp
@@ -90,8 +99,19 @@ target_include_directories(crcore PUBLIC src)
 if(APPLE) # (gfx/font.cpp - the game's, linking crcore -: the system's fonts by name from CoreText; iOS has none at fixed paths)
     target_link_libraries(crcore PUBLIC "-framework CoreText" "-framework CoreFoundation")
 endif()
-target_include_directories(crcore PRIVATE third_party/hevag) # the HE-VAG filter table (vgmstream's, ISC)
+target_include_directories(crcore PRIVATE third_party third_party/alac third_party/hevag)
 target_link_libraries(crcore PUBLIC SDL3::SDL3)
+# The external music decoders are bundled source libraries; keep their legacy C warnings out of the game build.
+set(CR_EXTERNAL_AUDIO_SOURCES
+    src/audio/dr_flac_impl.c src/audio/minimp4_impl.c
+    third_party/alac/ALACDecoder.cpp third_party/alac/ALACBitUtilities.c
+    third_party/alac/EndianPortable.c third_party/alac/ag_dec.c
+    third_party/alac/dp_dec.c third_party/alac/matrix_dec.c)
+if(MSVC)
+    set_source_files_properties(${CR_EXTERNAL_AUDIO_SOURCES} PROPERTIES COMPILE_OPTIONS /w)
+else()
+    set_source_files_properties(${CR_EXTERNAL_AUDIO_SOURCES} PROPERTIES COMPILE_OPTIONS -w)
+endif()
 # Music: AAC decoding through FAAD2 - the system's when pkg-config finds it, else the copy in
 # third_party/faad2 (FAAD2 2.11.1's libfaad, built here: macOS, Windows). CR_BUNDLED_FAAD2=ON forces
 # the bundled one.

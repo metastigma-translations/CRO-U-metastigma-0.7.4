@@ -12,6 +12,9 @@ licences, kept beside them in `engine/third_party/`:
 | `fidelityfx/` | AMD FSR SDK 2.4.0's FSR 3.1.6 GPU passes (SDK 1.1.4's GLSL core) | MIT (`LICENSE.txt`) |
 | `ffx/` | AMD FSR SDK 2.4.0's FSR API headers: the interface of AMD's Vulkan DLLs (FSR 4; the DLLs aren't here) | MIT (each file's header) |
 | `stb/` | stb_truetype and stb_vorbis 1.22 (commit 1ee679c; the Android release's Ogg Vorbis music) by Sean Barrett | MIT / public domain (in the files) |
+| `dr_flac.h` | dr_flac by David Reid (external FLAC music replacements) | MIT-0 (selected alternative, full notices in the header) |
+| `minimp4.h` | minimp4 by lieff (MP4/M4A audio demultiplexing) | CC0-1.0 (`minimp4.LICENSE.txt`) |
+| `alac/` | Apple's ALAC decoder (external Apple Lossless M4A replacements) | Apache-2.0 (`LICENSE.txt`; Apple copyright headers retained) |
 | `cgltf/` | cgltf 1.13 by Johannes Kuhlmann - reads the HD models (glTF 2.0) | MIT (in the file) |
 | `stb/stb_image.h`, `stb/stb_image_write.h` | stb_image 2.30 (PNG and JPEG only) and stb_image_write 1.16 by Sean Barrett - the HD models' pictures, read and written (`gltf_libs.c` builds them with cgltf) | public domain / MIT (in the files) |
 | `bcdec/bcdec.h` | bcdec by Sergii Kudlai (iOrange/bcdec, 80859ed) - BC1-BC5 and BC7 blocks of a `.dds` HD texture replacement, decoded | MIT or the Unlicense (in the file) |

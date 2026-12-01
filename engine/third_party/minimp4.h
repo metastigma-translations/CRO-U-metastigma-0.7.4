@@ -3407,10 +3407,39 @@ broken_android_meta_hack:
             break;
 
         case BOX_mp4a:
-        case BOX_alac:
             if (!tr)
             {
                 ERROR("broken file structure!");
+            }
+            tr->sample_entry = box_name;
+#if MP4D_INFO_SUPPORTED
+            SKIP(6*1+2/*Base SampleEntry*/  + 4*2);
+            tr->SampleDescription.audio.channelcount = READ(2);
+            SKIP(2/*samplesize*/ + 2 + 2);
+            tr->SampleDescription.audio.samplerate_hz = READ(4) >> 16;
+#else
+            SKIP(28);
+#endif
+            break;
+
+        case BOX_alac:
+            if (!tr)
+                break;
+            // The outer ALAC sample entry and nested codec cookie share this FourCC.
+            // After the outer entry set sample_entry, the nested box holds ALACSpecificConfig.
+            if (tr->sample_entry == BOX_alac)
+            {
+                if (tr->dsi)
+                    free(tr->dsi), tr->dsi = NULL, tr->dsi_bytes = 0;
+                if (payload_bytes < 24 || payload_bytes > 1024)
+                    break;
+                MALLOC(unsigned char*, tr->dsi, (size_t)payload_bytes);
+                if (!tr->dsi)
+                    ERROR("out of memory");
+                tr->dsi_bytes = (unsigned)payload_bytes;
+                for (i = 0; i < payload_bytes; i++)
+                    tr->dsi[i] = (unsigned char)READ(1);
+                break;
             }
             tr->sample_entry = box_name;
 #if MP4D_INFO_SUPPORTED
