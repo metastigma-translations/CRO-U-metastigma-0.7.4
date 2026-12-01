@@ -26,6 +26,8 @@ public:
         hdDirectory_ = hdDirectory;
         hdTexturesEnabled_ = hdTexturesEnabled;
     }
+    // Temporarily select another loaded font for a specific overlay (e.g. battle damage).
+    void setFont(const Font* font) { font_ = font; }
     void setXboxPrompts(bool enabled) { xboxPrompts_ = enabled; }
     // Draw the layout's primary / secondary face button: PS X / O or Xbox A / B.
     void buttonPrompt(float x, float y, float size, bool secondary, float alpha = 1);
