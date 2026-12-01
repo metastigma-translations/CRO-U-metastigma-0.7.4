@@ -324,6 +324,7 @@ struct App {
     FanSource fan;
     bool fanText = false;                  // the fan translation is the text language (settings.ini's fan_text=)
     cr::Font font;                         // system font for the game's text (all languages)
+    cr::Font battleDamageFont;               // optional dedicated font from font_battle_damage/ for floating battle numbers
     struct VoiceCue { int at = 0, clip = -1; }; // PrcMsg 0x1e at `at` characters of the page (clip -1: 0xffff, keep)
     std::vector<std::vector<VoiceCue>> dialogueVoices; // per page: the voice clips it starts, in typing order
     int dialogueSerial = 0, voicedSerial = -1, voicedPage = -1; // which page's voices were started
