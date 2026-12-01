@@ -13,6 +13,7 @@ licences, kept beside them in `engine/third_party/`:
 | `ffx/` | AMD FSR SDK 2.4.0's FSR API headers: the interface of AMD's Vulkan DLLs (FSR 4; the DLLs aren't here) | MIT (each file's header) |
 | `stb/` | stb_truetype and stb_vorbis 1.22 (commit 1ee679c; the Android release's Ogg Vorbis music) by Sean Barrett | MIT / public domain (in the files) |
 | `dr_flac.h` | dr_flac by David Reid (external FLAC music replacements) | MIT-0 (selected alternative, full notices in the header) |
+| `dr_mp3.h` | dr_mp3 by David Reid (external MP3 music replacements; based on minimp3) | MIT-0 / public domain (notices in the header) |
 | `minimp4.h` | minimp4 by lieff (MP4/M4A audio demultiplexing) | CC0-1.0 (`minimp4.LICENSE.txt`) |
 | `alac/` | Apple's ALAC decoder (external Apple Lossless M4A replacements) | Apache-2.0 (`LICENSE.txt`; Apple copyright headers retained) |
 | `cgltf/` | cgltf 1.13 by Johannes Kuhlmann - reads the HD models (glTF 2.0) | MIT (in the file) |
