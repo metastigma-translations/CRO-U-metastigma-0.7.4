@@ -2910,6 +2910,8 @@ int MP4D_open(MP4D_demux_t *mp4, int (*read_callback)(int64_t offset, void *buff
         unsigned char **ptag = NULL;
 #endif
         int read_bytes = 0;
+        // The nested ALAC codec-cookie atom shares BOX_alac's FourCC with its sample-entry container.
+        int alac_cookie_box = 0;
 
         // Read header box type and it's length
         if (stack[depth].format == BOX_ATOM)
@@ -3429,6 +3431,7 @@ broken_android_meta_hack:
             // After the outer entry set sample_entry, the nested box holds ALACSpecificConfig.
             if (tr->sample_entry == BOX_alac)
             {
+                alac_cookie_box = 1; // It is a leaf: its payload is config data, not child boxes.
                 if (tr->dsi)
                     free(tr->dsi), tr->dsi = NULL, tr->dsi_bytes = 0;
                 if (payload_bytes < 24 || payload_bytes > 1024)
@@ -3444,6 +3447,7 @@ broken_android_meta_hack:
                 tr->dsi_bytes = (unsigned)(payload_bytes - skip);
                 for (i = 0; i < tr->dsi_bytes; i++)
                     tr->dsi[i] = (unsigned char)READ(1);
+                payload_bytes = 0; // READ consumed the complete codec-cookie payload.
                 break;
             }
             tr->sample_entry = box_name;
@@ -3776,7 +3780,7 @@ broken_android_meta_hack:
         // If this box is envelope, save it's size in box stack
         for (i = 0; i < NELEM(g_envelope_box); i++)
         {
-            if (box_name == g_envelope_box[i].name)
+            if (box_name == g_envelope_box[i].name && !(alac_cookie_box && box_name == BOX_alac))
             {
                 if (++depth >= MAX_CHUNKS_DEPTH)
                 {
