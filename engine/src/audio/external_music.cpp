@@ -201,6 +201,15 @@ struct ExternalMusic::Impl {
                                 std::to_string(openError) + ")";
             return false;
         }
+        // Apply the standard Opus R128 track gain in addition to OpusHead
+        // output_gain. opusfile defaults to header gain only, which can make
+        // tagged tracks sound much quieter than players honoring R128_TRACK_GAIN.
+        // If the tag is absent, opusfile falls back to the OpusHead gain.
+        if (op_set_gain_offset(opus, OP_TRACK_GAIN, 0) != 0) {
+            if (error) *error = "could not configure Opus track gain";
+            close();
+            return false;
+        }
         // opusfile always outputs at 48 kHz; op_read_stereo also downmixes
         // multichannel links and keeps a stable interleaved stereo output.
         sampleRate = 48000;
