@@ -200,12 +200,12 @@ FetchContent_MakeAvailable(opus)
 # opusfile's CMakeLists uses find_package(Ogg/Opus), but the corresponding
 # targets already exist in this build. Supply tiny build-local package configs
 # so find_package does not try to import duplicate build-tree targets.
-set(CR_OPUS_PACKAGE_DIR ${CMAKE_CURRENT_BINARY_DIR}/opus-packages)
-file(MAKE_DIRECTORY ${CR_OPUS_PACKAGE_DIR})
-file(WRITE ${CR_OPUS_PACKAGE_DIR}/OggConfig.cmake "set(Ogg_FOUND TRUE)\nset(OGG_FOUND TRUE)\n")
-file(WRITE ${CR_OPUS_PACKAGE_DIR}/OpusConfig.cmake "set(Opus_FOUND TRUE)\nset(OPUS_FOUND TRUE)\n")
-set(Ogg_DIR ${CR_OPUS_PACKAGE_DIR})
-set(Opus_DIR ${CR_OPUS_PACKAGE_DIR})
+set(CR_OPUS_PACKAGE_DIR "${CMAKE_CURRENT_BINARY_DIR}/opus-packages")
+file(MAKE_DIRECTORY "${CR_OPUS_PACKAGE_DIR}")
+file(WRITE "${CR_OPUS_PACKAGE_DIR}/OggConfig.cmake" "set(Ogg_FOUND TRUE)\nset(OGG_FOUND TRUE)\n")
+file(WRITE "${CR_OPUS_PACKAGE_DIR}/OpusConfig.cmake" "set(Opus_FOUND TRUE)\nset(OPUS_FOUND TRUE)\n")
+set(Ogg_DIR "${CR_OPUS_PACKAGE_DIR}")
+set(Opus_DIR "${CR_OPUS_PACKAGE_DIR}")
 set(OP_DISABLE_HTTP ON)
 set(OP_DISABLE_EXAMPLES ON)
 set(OP_DISABLE_DOCS ON)
