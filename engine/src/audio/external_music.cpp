@@ -356,7 +356,7 @@ struct ExternalMusic::Impl {
                         littleEndian = false;
                     } else if (hasFourCC(compression, "sowt")) {
                         littleEndian = true;
-                    } else if (hasFourCC(compression, "raw ")) {
+                    } else if (hasFourCC(compression, "raw ") && bits == 8) {
                         unsigned8 = true;
                     } else if (hasFourCC(compression, "fl32") || hasFourCC(compression, "FL32")) {
                         isFloat = true;
@@ -395,7 +395,7 @@ struct ExternalMusic::Impl {
         }
         if (!aifc) littleEndian = false;
         return finishPcmOpen(channels, rate, bits, isFloat, littleEndian,
-                             unsigned8 || (!aifc && bits == 8 && false),
+                             unsigned8,
                              dataOffset, dataBytes, declaredFrames,
                              loop44100, Kind::PcmAiff, error);
     }
@@ -429,7 +429,7 @@ struct ExternalMusic::Impl {
                         out[channel] = floatToS16(value);
                     } else if (pcmBits == 8) {
                         const int32_t value = pcmUnsigned8 ? int32_t(p[0]) - 128
-                                                           : int32_t(int8_t(p[0]));
+                                                           : (p[0] < 128 ? int32_t(p[0]) : int32_t(p[0]) - 256);
                         out[channel] = int16_t(value * 256);
                     } else if (pcmBits == 16) {
                         const uint16_t raw = read16(p, pcmLittleEndian);
