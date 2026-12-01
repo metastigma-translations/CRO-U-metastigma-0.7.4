@@ -16,6 +16,7 @@ namespace cr {
 //   android/         the Android release: its main.*.obb and its APK
 //   vita/            the Vita release: its game folder (PCSG00499: eboot.bin, sce_sys/ ...) or what is in it
 //   font/            your own font (.ttf / .otf / .ttc), over the system's (gfx/font.hpp: ownFont)
+//   font_battle_damage/ optional dedicated TrueType/OpenType font for floating battle damage numbers
 //   textures/export/ where --export-textures writes the pictures to upscale (<hash>.crraw)
 //   textures/hd/     where the upscaled ones are read from (<hash>.crhd: tools/hd_textures.py)
 //   translation/     a fan translation: its files (sys.evt, the areas' .evt) or its cro.psarc - a language of its own (openFanTranslation)
