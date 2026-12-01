@@ -596,14 +596,23 @@ void MenuPainter::slant(float x, float y, float w, float h, float lean, const fl
 
 MenuPainter::Cached& MenuPainter::rasterise(const std::string& s, float size, bool perGlyphVerticalGradient,
                                                      bool darkVerticalGradient, float letterSpacing,
-                                                     bool scenarioVerticalGradient) {
+                                                     bool scenarioVerticalGradient,
+                                                     const float* gradientTop, const float* gradientBottom) {
     const float density = std::max(1.0f, std::round(r_->pixelScale() * 4.0f) / 4.0f);
     // The fixed edge is one menu unit wide. Rasterise with that transparent border at the
     // actual pixel density, then combine the glyph alpha into a single antialiased outline.
     const int pad = cleanOutline_ && outline_ ? std::max(1, int(std::ceil(kScale * K() * density))) : 0;
+    const bool customGradient = gradientTop && gradientBottom;
     const std::string key = s + '\x01' + std::to_string(int(size * 10)) + '\x02' + std::to_string(pad) +
                             (scenarioVerticalGradient ? "\x03s" : darkVerticalGradient ? "\x03d" : perGlyphVerticalGradient ? "\x03g" : "\x03p") +
-                            std::string("\x04") + std::to_string(int(std::lround(letterSpacing * 1000)));
+                            std::string("\x04") + std::to_string(int(std::lround(letterSpacing * 1000))) +
+                            "\x05" + std::to_string(reinterpret_cast<std::uintptr_t>(font_)) +
+                            (customGradient ? "\x06" + std::to_string(int(std::lround(gradientTop[0] * 255))) + "," +
+                                std::to_string(int(std::lround(gradientTop[1] * 255))) + "," +
+                                std::to_string(int(std::lround(gradientTop[2] * 255))) + ":" +
+                                std::to_string(int(std::lround(gradientBottom[0] * 255))) + "," +
+                                std::to_string(int(std::lround(gradientBottom[1] * 255))) + "," +
+                                std::to_string(int(std::lround(gradientBottom[2] * 255))) : std::string());
     Cached& c = text_[key];
     const int generation = font_ ? font_->generation() : -2;
     if (c.tex.id && c.density == density && c.generation == generation && (pad == 0 || c.edgeTex.id)) return c;
@@ -613,8 +622,42 @@ MenuPainter::Cached& MenuPainter::rasterise(const std::string& s, float size, bo
     if (!font_ || !font_->loaded() || s.empty()) return c;
     Image img;
     const float em = size * kScale * density;
-    if (!font_->rasterise({s}, em, em * 1.2f, pad, img, perGlyphVerticalGradient, darkVerticalGradient,
-                          letterSpacing * kScale * K() * density, scenarioVerticalGradient)) return c;
+    if (!font_->rasterise({s}, em, em * 1.2f, pad, img,
+                          customGradient ? false : perGlyphVerticalGradient,
+                          customGradient ? false : darkVerticalGradient,
+                          letterSpacing * kScale * K() * density,
+                          customGradient ? false : scenarioVerticalGradient)) return c;
+
+    if (customGradient) {
+        int firstInkRow = img.height, lastInkRow = -1;
+        for (int y = 0; y < img.height; ++y) {
+            for (int x = 0; x < img.width; ++x) {
+                const size_t at = (size_t(y) * size_t(img.width) + size_t(x)) * 4u;
+                if (img.rgba[at + 3] != 0) {
+                    firstInkRow = std::min(firstInkRow, y);
+                    lastInkRow = std::max(lastInkRow, y);
+                }
+            }
+        }
+        if (lastInkRow >= firstInkRow) {
+            const float span = float(std::max(1, lastInkRow - firstInkRow));
+            for (int y = firstInkRow; y <= lastInkRow; ++y) {
+                const float t = float(y - firstInkRow) / span;
+                const float colour[3] = {
+                    gradientTop[0] + (gradientBottom[0] - gradientTop[0]) * t,
+                    gradientTop[1] + (gradientBottom[1] - gradientTop[1]) * t,
+                    gradientTop[2] + (gradientBottom[2] - gradientTop[2]) * t
+                };
+                for (int x = 0; x < img.width; ++x) {
+                    uint8_t* pixel = img.rgba.data() + (size_t(y) * size_t(img.width) + size_t(x)) * 4u;
+                    if (!pixel[3]) continue;
+                    pixel[0] = uint8_t(std::lround(std::clamp(colour[0], 0.0f, 1.0f) * 255.0f));
+                    pixel[1] = uint8_t(std::lround(std::clamp(colour[1], 0.0f, 1.0f) * 255.0f));
+                    pixel[2] = uint8_t(std::lround(std::clamp(colour[2], 0.0f, 1.0f) * 255.0f));
+                }
+            }
+        }
+    }
 
     c.tex = r_->upload(img);
     c.pad = float(pad) / density;
@@ -679,6 +722,22 @@ void MenuPainter::textTintCentred(const std::string& s, float x, float y, float 
     if (!r_ || s.empty()) return;
     const Cached& c = rasterise(s, menuSize(size) * K(), verticalGradient);
     textTint(s, x, y - c.h / kScale / K() / 2.0f, r, g, b, alpha, size, verticalGradient);
+}
+
+void MenuPainter::textGradientCentred(const std::string& s, float x, float y,
+                                           const float* top, const float* bottom, float alpha, float size) {
+    if (!r_ || s.empty() || !top || !bottom || alpha <= 0.001f) return;
+    Cached& c = rasterise(s, menuSize(size) * K(), false, false, 0, false, top, bottom);
+    if (!c.tex.id) return;
+    const float x0 = X(x) * kScale - c.pad, y0 = Y(y) * kScale - c.pad;
+    const float w = c.w + 2 * c.pad, h = c.h + 2 * c.pad;
+    if (outline_) {
+        if (cleanOutline_ && c.edgeTex.id)
+            r_->drawQuad(c.edgeTex, x0, y0, w, h, 0, 0, 0, alpha);
+        else if (!cleanOutline_)
+            edge(c.tex, x, y, c.w, c.h, 0, alpha);
+    }
+    r_->drawQuad(c.tex, x0, y0, w, h, 1, 1, 1, alpha);
 }
 
 void MenuPainter::textCentred(const std::string& s, float x, float y, bool dark, float alpha, float size,

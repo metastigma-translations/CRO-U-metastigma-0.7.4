@@ -71,6 +71,39 @@ void videoArgs(App& app, int argc, char** argv) {
 
 using namespace crapp;
 
+// Optional standalone damage-number font. The folder is checked once at startup; a missing
+// or unreadable font leaves the original battle digit atlas active.
+static bool loadBattleDamageFont(cr::Font& font) {
+    for (const std::string& root : cr::gameFolders()) {
+        const std::string dir = root + "font_battle_damage/";
+        int count = 0;
+        char** names = SDL_GlobDirectory(dir.c_str(), "*", SDL_GLOB_CASEINSENSITIVE, &count);
+        std::vector<std::string> paths;
+        for (int i = 0; names && i < count; ++i) {
+            const std::string name = names[i];
+            if (name.empty() || name[0] == '.') continue;
+            const size_t dot = name.find_last_of('.');
+            if (dot == std::string::npos) continue;
+            const char* ext = name.c_str() + dot;
+            if (SDL_strcasecmp(ext, ".ttf") == 0 || SDL_strcasecmp(ext, ".otf") == 0 ||
+                SDL_strcasecmp(ext, ".ttc") == 0)
+                paths.push_back(dir + name);
+        }
+        SDL_free(names);
+        std::sort(paths.begin(), paths.end());
+        for (const std::string& path : paths) {
+            if (font.load(path)) {
+                if (font.covers("0123456789")) return true;
+                SDL_Log("battle damage font: %s has no complete 0-9 digit set", path.c_str());
+            } else {
+                SDL_Log("battle damage font: couldn't load %s", path.c_str());
+            }
+        }
+    }
+    font.load(std::string()); // clear the last rejected candidate so the atlas fallback stays active
+    return false;
+}
+
 // The game as the setup (platform/setup.hpp) knows it: the first start's on a PC, a Vita dump copied
 // into vita/ on any start
 static cr::SetupGame crSetupGame() {
@@ -501,6 +534,10 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
     // The game's text in every language: a system font (CR_FONT overrides), else the 8x8 font
     if (cr::loadSystemFont(app->font)) SDL_Log("font: %s%s", app->font.path().c_str(), cr::isOwnFont(app->font.path()) ? " (font/)" : "");
     else SDL_Log("no CJK font found (set CR_FONT): Japanese, Chinese and Korean text unavailable");
+    if (loadBattleDamageFont(app->battleDamageFont))
+        SDL_Log("battle damage font: %s", app->battleDamageFont.path().c_str());
+    else
+        SDL_Log("battle damage font: no usable font_battle_damage/*.ttf, *.otf or *.ttc; keeping atlas digits");
     // (the options menu is the engine's own, column-aligned for the 8x8 font)
     for (cr::Hud* h : {&app->dialogueHud, &app->promptHud, &app->itemHud, &app->choiceHud, &app->nameHud,
                        &app->pageHud, &app->battleHud})

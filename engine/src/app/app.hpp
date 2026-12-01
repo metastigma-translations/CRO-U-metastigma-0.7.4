@@ -324,6 +324,7 @@ struct App {
     FanSource fan;
     bool fanText = false;                  // the fan translation is the text language (settings.ini's fan_text=)
     cr::Font font;                         // system font for the game's text (all languages)
+    cr::Font battleDamageFont;               // optional dedicated font from font_battle_damage/ for floating battle numbers
     struct VoiceCue { int at = 0, clip = -1; }; // PrcMsg 0x1e at `at` characters of the page (clip -1: 0xffff, keep)
     std::vector<std::vector<VoiceCue>> dialogueVoices; // per page: the voice clips it starts, in typing order
     int dialogueSerial = 0, voicedSerial = -1, voicedPage = -1; // which page's voices were started
@@ -886,6 +887,7 @@ struct App {
             cr::Vec3 at;                   // +0x994: the target's node 1102 as it was hit
             int amount = 0, type = 0, timer = 0, target = 0; // +0x9b0, +0x9b6, +0x9ac, +0x9ae
             bool mp = false;
+            bool critical = false;        // preserve critical even if Weak / Resist replaces the final hit type
             float x = 0, y = 0;            // +0x9a0 / +0x9a4: where it was last put (480 x 320 units)
         };
         Popup popups[5];                   // __dmg_set's five numbers (a sixth is dropped)

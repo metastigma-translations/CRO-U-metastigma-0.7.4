@@ -26,6 +26,8 @@ public:
         hdDirectory_ = hdDirectory;
         hdTexturesEnabled_ = hdTexturesEnabled;
     }
+    // Temporarily select another loaded font for a specific overlay (e.g. battle damage).
+    void setFont(const Font* font) { font_ = font; }
     void setXboxPrompts(bool enabled) { xboxPrompts_ = enabled; }
     // Draw the layout's primary / secondary face button: PS X / O or Xbox A / B.
     void buttonPrompt(float x, float y, float size, bool secondary, float alpha = 1);
@@ -108,6 +110,10 @@ public:
     // As above, with the glyph box centred vertically on y.
     void textTintCentred(const std::string& s, float x, float y, float r, float g, float b, float alpha = 1, float size = 14,
                          bool verticalGradient = false);
+    // A centred glyph with independent top / bottom RGB colours and the usual black outline.
+    // Used by battle damage digits to preserve the atlas's four coloured gradient styles.
+    void textGradientCentred(const std::string& s, float x, float y,
+                             const float* top, const float* bottom, float alpha = 1, float size = 14);
     // Text whose line box is centred on y (labels in bars and on buttons: this font's box is
     // taller than the iOS system font's, so a fixed top offset would sit low)
     void textCentred(const std::string& s, float x, float y, bool dark, float alpha = 1, float size = 14,
@@ -214,7 +220,8 @@ private:
     void crossButton(float x, float y, float size, float alpha);
     Cached& rasterise(const std::string& s, float size, bool perGlyphVerticalGradient = false,
                       bool darkVerticalGradient = false, float letterSpacing = 0,
-                      bool scenarioVerticalGradient = false);
+                      bool scenarioVerticalGradient = false,
+                      const float* gradientTop = nullptr, const float* gradientBottom = nullptr);
 };
 
 } // namespace cr

@@ -2459,6 +2459,7 @@ void showHits(App& app) {
             p.at = actorHead(app, *a);
             p.amount = h.amount;
             p.type = h.type;
+            p.critical = h.critical || h.type == cr::kHitCritical;
             p.target = h.target;
             p.mp = h.mp;
             p.timer = btlui::kPopupTime;
@@ -4117,13 +4118,57 @@ void drawBattleHud(App& app, float W, float H) {
         const bool number = p.type == cr::kHitNormal || p.type == cr::kHitCritical || p.type == cr::kHitWeak ||
                             p.type == cr::kHitResist;
         if (!number) continue;
-        const int style = p.amount < 0 ? 3 : p.type == cr::kHitResist ? 2 : p.type == cr::kHitWeak ? 1 : 0;
-        float dx = x - 10.0f * float(t.size());
+        // Healing is green; Critical and Weak use red-orange; non-critical Resist is grey.
+        // BattleHit::critical survives elemental Weak / Resist relabelling of a critical strike.
+        const int style = p.amount < 0 ? 3 : (p.critical || p.type == cr::kHitWeak) ? 1
+                                                   : p.type == cr::kHitResist ? 2 : 0;
         const float dy = y - (p.amount < 0 ? 24 : 40);
-        for (size_t i = 0; i < t.size(); ++i, dx += 19) {
-            const int s = step - int(i);
-            const float hop = s >= 0 && s < 8 ? float(kDigitHop[s]) : 0;
-            m.piece(dx, dy - hop, float((t[i] - '0') * 24 + style % 2 * 240), float(style / 2 * 24 + 24), 24, 24, a);
+        if (app.battleDamageFont.loaded()) {
+            // The font's visible glyphs are narrower than the 24-unit atlas cells. Tighten
+            // only the font renderer's advance; centre the complete number on the old anchor.
+            constexpr float kDamageDigitAdvance = 13.0f;
+            float dx = x - (24.0f + kDamageDigitAdvance * float(t.size() - 1)) * 0.5f;
+            // Styles retain the atlas's normal / weak / resist / healing colour families.
+            static constexpr float kDamageTop[4][3] = {
+                {0.96f, 0.98f, 1.00f}, // normal / critical: cool silver
+                {0.96f, 0.23f, 0.00f}, // weak: orange-red
+                {0.92f, 0.92f, 0.89f}, // resist: warm silver
+                {0.60f, 0.95f, 0.43f}, // healing: lime green
+            };
+            static constexpr float kDamageBottom[4][3] = {
+                {0.65f, 0.81f, 1.00f}, // normal / critical: blue-silver
+                {0.96f, 0.02f, 0.02f}, // weak: vivid red
+                {0.47f, 0.46f, 0.38f}, // resist: dark grey
+                {0.00f, 0.75f, 0.37f}, // healing: green
+            };
+            m.setFont(&app.battleDamageFont);
+            const float* top = kDamageTop[style];
+            const float* bottom = kDamageBottom[style];
+            for (size_t i = 0; i < t.size(); ++i, dx += kDamageDigitAdvance) {
+                const int s = step - int(i);
+                const float hop = s >= 0 && s < 8 ? float(kDigitHop[s]) : 0.0f;
+                const std::string digit(1, t[i]);
+                float size = 22.0f;
+                float width = m.textWidth(digit, size);
+                if (width > 18.0f && width > 0.0f) {
+                    size *= 18.0f / width;
+                    width = m.textWidth(digit, size);
+                }
+                const float digitX = dx + (24.0f - width) * 0.5f;
+                const float inkCentreY = dy - hop + 12.0f;
+                const float lineCentreY = inkCentreY - m.glyphInkCentreFromCentre(digit, size);
+                m.textGradientCentred(digit, digitX, lineCentreY, top, bottom, a, size);
+            }
+            m.setFont(&app.font);
+        } else {
+            // No optional font installed: preserve the original atlas positions and spacing.
+            float dx = x - 10.0f * float(t.size());
+            for (size_t i = 0; i < t.size(); ++i, dx += 19.0f) {
+                const int s = step - int(i);
+                const float hop = s >= 0 && s < 8 ? float(kDigitHop[s]) : 0.0f;
+                m.piece(dx, dy - hop, float((t[i] - '0') * 24 + style % 2 * 240),
+                        float(style / 2 * 24 + 24), 24, 24, a);
+            }
         }
     }
     r.setPictureLayer(false); // (the HUD from here on: the interface's)
