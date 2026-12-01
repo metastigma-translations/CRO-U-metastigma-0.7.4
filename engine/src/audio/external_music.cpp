@@ -142,7 +142,10 @@ struct ExternalMusic::Impl {
             if (track.handler_type != MP4D_HANDLER_TYPE_SOUN) continue;
 #endif
             if (track.sample_entry == kMp4Alac ||
-                track.object_type_indication == MP4_OBJECT_TYPE_AUDIO_ISO_IEC_14496_3) {
+                track.object_type_indication == MP4_OBJECT_TYPE_AUDIO_ISO_IEC_14496_3 ||
+                track.object_type_indication == MP4_OBJECT_TYPE_AUDIO_ISO_IEC_13818_7_MAIN_PROFILE ||
+                track.object_type_indication == MP4_OBJECT_TYPE_AUDIO_ISO_IEC_13818_7_LC_PROFILE ||
+                track.object_type_indication == MP4_OBJECT_TYPE_AUDIO_ISO_IEC_13818_7_SSR_PROFILE) {
                 audioTrack = int(i);
                 break;
             }
