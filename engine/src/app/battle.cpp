@@ -4124,14 +4124,21 @@ void drawBattleHud(App& app, float W, float H) {
             // Keep the original per-digit timing and 19-unit advance, but rasterise each
             // numeral from the dedicated font instead of sampling the four-style digit atlas.
             // Styles retain the atlas's normal / weak / resist / healing colour families.
-            static constexpr float kDamageTint[4][3] = {
-                {0.82f, 0.90f, 1.00f}, // normal / critical: cool silver
-                {1.00f, 0.13f, 0.03f}, // weak: red-orange
-                {0.82f, 0.86f, 0.93f}, // resist: muted silver
-                {0.22f, 1.00f, 0.18f}, // healing: green
+            static constexpr float kDamageTop[4][3] = {
+                {0.96f, 0.98f, 1.00f}, // normal / critical: cool silver
+                {0.96f, 0.23f, 0.00f}, // weak: orange-red
+                {0.92f, 0.92f, 0.89f}, // resist: warm silver
+                {0.60f, 0.95f, 0.43f}, // healing: lime green
+            };
+            static constexpr float kDamageBottom[4][3] = {
+                {0.65f, 0.81f, 1.00f}, // normal / critical: blue-silver
+                {0.96f, 0.02f, 0.02f}, // weak: vivid red
+                {0.47f, 0.46f, 0.38f}, // resist: dark grey
+                {0.00f, 0.75f, 0.37f}, // healing: green
             };
             m.setFont(&app.battleDamageFont);
-            const float* tint = kDamageTint[style];
+            const float* top = kDamageTop[style];
+            const float* bottom = kDamageBottom[style];
             for (size_t i = 0; i < t.size(); ++i, dx += 19.0f) {
                 const int s = step - int(i);
                 const float hop = s >= 0 && s < 8 ? float(kDigitHop[s]) : 0.0f;
@@ -4145,8 +4152,7 @@ void drawBattleHud(App& app, float W, float H) {
                 const float digitX = dx + (24.0f - width) * 0.5f;
                 const float inkCentreY = dy - hop + 12.0f;
                 const float lineCentreY = inkCentreY - m.glyphInkCentreFromCentre(digit, size);
-                m.textTintCentred(digit, digitX, lineCentreY,
-                                  tint[0], tint[1], tint[2], 1.0f, size, true);
+                m.textGradientCentred(digit, digitX, lineCentreY, top, bottom, 1.0f, size);
             }
             m.setFont(&app.font);
         } else {
