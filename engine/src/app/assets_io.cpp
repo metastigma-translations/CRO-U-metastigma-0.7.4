@@ -729,11 +729,11 @@ void showModel(App& app, int index) {
 
 // Mixer: master scales the three channels; saved to settings.ini in the user's save folder
 void applyMix(App& app) {
-    // _sound_init: the BGM plays at 0.2 of its option, sound effects at 0.3, voices at 1.0 - the
-    // original's balance. Scaled up together so the loudest channel the data has (voices when it
-    // has them, else the effects) reaches full gain
+    // Native BGM keeps the original balance (0.2); external replacements use the Master and
+    // Music options directly, without the game's extra BGM attenuation.
     const float m = app.mix.master / 100.0f, k = app.sound.hasVoices() ? 1.0f : 1.0f / 0.3f;
     app.music.setVolume(m * k * 0.2f * app.mix.music / 100.0f);
+    app.music.setExternalVolume(m * app.mix.music / 100.0f);
     app.sound.setVolumes(m * k * 0.3f * app.mix.effects / 100.0f, m * k * app.mix.voice / 100.0f);
 }
 
