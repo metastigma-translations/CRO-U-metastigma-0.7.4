@@ -4120,10 +4120,43 @@ void drawBattleHud(App& app, float W, float H) {
         const int style = p.amount < 0 ? 3 : p.type == cr::kHitResist ? 2 : p.type == cr::kHitWeak ? 1 : 0;
         float dx = x - 10.0f * float(t.size());
         const float dy = y - (p.amount < 0 ? 24 : 40);
-        for (size_t i = 0; i < t.size(); ++i, dx += 19) {
-            const int s = step - int(i);
-            const float hop = s >= 0 && s < 8 ? float(kDigitHop[s]) : 0;
-            m.piece(dx, dy - hop, float((t[i] - '0') * 24 + style % 2 * 240), float(style / 2 * 24 + 24), 24, 24, a);
+        if (app.battleDamageFont.loaded()) {
+            // Keep the original per-digit timing and 19-unit advance, but rasterise each
+            // numeral from the dedicated font instead of sampling the four-style digit atlas.
+            // Styles retain the atlas's normal / weak / resist / healing colour families.
+            static constexpr float kDamageTint[4][3] = {
+                {0.82f, 0.90f, 1.00f}, // normal / critical: cool silver
+                {1.00f, 0.13f, 0.03f}, // weak: red-orange
+                {0.82f, 0.86f, 0.93f}, // resist: muted silver
+                {0.22f, 1.00f, 0.18f}, // healing: green
+            };
+            m.setFont(&app.battleDamageFont);
+            const float* tint = kDamageTint[style];
+            for (size_t i = 0; i < t.size(); ++i, dx += 19.0f) {
+                const int s = step - int(i);
+                const float hop = s >= 0 && s < 8 ? float(kDigitHop[s]) : 0.0f;
+                const std::string digit(1, t[i]);
+                float size = 22.0f;
+                float width = m.textWidth(digit, size);
+                if (width > 18.0f && width > 0.0f) {
+                    size *= 18.0f / width;
+                    width = m.textWidth(digit, size);
+                }
+                const float digitX = dx + (24.0f - width) * 0.5f;
+                const float inkCentreY = dy - hop + 12.0f;
+                const float lineCentreY = inkCentreY - m.glyphInkCentreFromCentre(digit, size);
+                m.textTintCentred(digit, digitX, lineCentreY,
+                                  tint[0], tint[1], tint[2], 1.0f, size, true);
+            }
+            m.setFont(&app.font);
+        } else {
+            // No optional font installed: preserve the original atlas digits.
+            for (size_t i = 0; i < t.size(); ++i, dx += 19.0f) {
+                const int s = step - int(i);
+                const float hop = s >= 0 && s < 8 ? float(kDigitHop[s]) : 0.0f;
+                m.piece(dx, dy - hop, float((t[i] - '0') * 24 + style % 2 * 240),
+                        float(style / 2 * 24 + 24), 24, 24, a);
+            }
         }
     }
     r.setPictureLayer(false); // (the HUD from here on: the interface's)
