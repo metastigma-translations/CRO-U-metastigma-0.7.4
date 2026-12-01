@@ -281,7 +281,7 @@ struct ExternalMusic::Impl {
         const size_t capacity = size_t(alacFrameLength) * size_t(channelCount) * bytesPerSample + 16;
         std::vector<uint8_t> output(capacity, 0);
         BitBuffer bits;
-        BitBufferInit(&bits, input.data(), uint32_t(sample.size));
+        BitBufferInit(&bits, input.data(), uint32_t(input.size()));
         uint32_t decodedFrames = 0;
         if (alac->Decode(&bits, output.data(), alacFrameLength, uint32_t(channelCount), &decodedFrames) != 0 ||
             decodedFrames == 0 || decodedFrames > alacFrameLength)

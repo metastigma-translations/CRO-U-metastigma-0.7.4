@@ -3433,11 +3433,16 @@ broken_android_meta_hack:
                     free(tr->dsi), tr->dsi = NULL, tr->dsi_bytes = 0;
                 if (payload_bytes < 24 || payload_bytes > 1024)
                     break;
-                MALLOC(unsigned char*, tr->dsi, (size_t)payload_bytes);
+                // The M4A 'alac' child stores a four-byte version/flags word before
+                // ALACSpecificConfig. A 24-byte bare config is accepted as-is too.
+                const uint32_t skip = payload_bytes >= 28 ? 4 : 0;
+                MALLOC(unsigned char*, tr->dsi, (size_t)(payload_bytes - skip));
                 if (!tr->dsi)
                     ERROR("out of memory");
-                tr->dsi_bytes = (unsigned)payload_bytes;
-                for (i = 0; i < payload_bytes; i++)
+                for (i = 0; i < skip; i++)
+                    (void)READ(1);
+                tr->dsi_bytes = (unsigned)(payload_bytes - skip);
+                for (i = 0; i < tr->dsi_bytes; i++)
                     tr->dsi[i] = (unsigned char)READ(1);
                 break;
             }
