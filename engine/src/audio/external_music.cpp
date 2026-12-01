@@ -379,7 +379,7 @@ bool ExternalMusic::open(const std::string& path, int64_t loopSample, std::strin
         if (impl_->openFlac(path, loopSample, error)) return true;
         return false;
     }
-    if (path.size() >= 5 && path.compare(path.size() - 5, 5, ".m4a") == 0) {
+    if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".m4a") == 0) {
         if (impl_->openMp4(path, loopSample, error)) return true;
         return false;
     }
