@@ -170,11 +170,16 @@ endif()
 # and linked statically; opusfile's HTTP support is disabled because replacements
 # are local files only. stb_vorbis (already built above) handles Ogg Vorbis.
 include(FetchContent)
-set(_CR_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+if(DEFINED BUILD_SHARED_LIBS)
+    set(_CR_RESTORE_BUILD_SHARED_LIBS TRUE)
+    set(_CR_SAVED_BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS})
+else()
+    set(_CR_RESTORE_BUILD_SHARED_LIBS FALSE)
+endif()
 set(BUILD_SHARED_LIBS OFF)
 set(INSTALL_DOCS OFF)
 set(INSTALL_PKG_CONFIG_MODULE OFF)
-set(INSTALL_CMAKE_PACKAGE_MODULE ON)
+set(INSTALL_CMAKE_PACKAGE_MODULE OFF)
 FetchContent_Declare(ogg
     GIT_REPOSITORY https://github.com/xiph/ogg.git
     GIT_TAG v1.3.6
@@ -185,17 +190,22 @@ set(OPUS_BUILD_SHARED_LIBRARY OFF)
 set(OPUS_BUILD_TESTING OFF)
 set(OPUS_BUILD_PROGRAMS OFF)
 set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF)
-set(OPUS_INSTALL_CMAKE_CONFIG_MODULE ON)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF)
 FetchContent_Declare(opus
     GIT_REPOSITORY https://github.com/xiph/opus.git
     GIT_TAG v1.5.2
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(opus)
 
-# opusfile uses find_package(Ogg/Opus). Their build-tree package configs point
-# at the targets just created above, avoiding host libraries or runtime DLLs.
-set(Ogg_DIR ${ogg_BINARY_DIR})
-set(Opus_DIR ${opus_BINARY_DIR})
+# opusfile's CMakeLists uses find_package(Ogg/Opus), but the corresponding
+# targets already exist in this build. Supply tiny build-local package configs
+# so find_package does not try to import duplicate build-tree targets.
+set(CR_OPUS_PACKAGE_DIR ${CMAKE_CURRENT_BINARY_DIR}/opus-packages)
+file(MAKE_DIRECTORY ${CR_OPUS_PACKAGE_DIR})
+file(WRITE ${CR_OPUS_PACKAGE_DIR}/OggConfig.cmake "set(Ogg_FOUND TRUE)\\nset(OGG_FOUND TRUE)\\n")
+file(WRITE ${CR_OPUS_PACKAGE_DIR}/OpusConfig.cmake "set(Opus_FOUND TRUE)\\nset(OPUS_FOUND TRUE)\\n")
+set(Ogg_DIR ${CR_OPUS_PACKAGE_DIR})
+set(Opus_DIR ${CR_OPUS_PACKAGE_DIR})
 set(OP_DISABLE_HTTP ON)
 set(OP_DISABLE_EXAMPLES ON)
 set(OP_DISABLE_DOCS ON)
@@ -206,11 +216,13 @@ FetchContent_Declare(opusfile
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(opusfile)
 target_link_libraries(crcore PUBLIC OpusFile::opusfile)
-if(DEFINED _CR_SAVED_BUILD_SHARED_LIBS)
+if(_CR_RESTORE_BUILD_SHARED_LIBS)
     set(BUILD_SHARED_LIBS ${_CR_SAVED_BUILD_SHARED_LIBS})
 else()
     unset(BUILD_SHARED_LIBS)
 endif()
+unset(_CR_RESTORE_BUILD_SHARED_LIBS)
+unset(_CR_SAVED_BUILD_SHARED_LIBS)
 
 # The Vita's voices and music (.at9): LibAtrac9's C decoder, always built from third_party/libatrac9
 # (MIT, see its README)
