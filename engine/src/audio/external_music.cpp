@@ -154,6 +154,8 @@ struct ExternalMusic::Impl {
         }
 
         const MP4D_track_t& track = demux.track[audioTrack];
+        const uint32_t sampleEntry = track.sample_entry;
+        const unsigned trackSamples = track.sample_count;
 #if MP4D_INFO_SUPPORTED
         sampleRate = int(track.SampleDescription.audio.samplerate_hz);
         channelCount = int(track.SampleDescription.audio.channelcount);
@@ -164,15 +166,15 @@ struct ExternalMusic::Impl {
         const uint32_t timescale = 0;
 #endif
         if (sampleRate <= 0 || channelCount < 1 || channelCount > 2 ||
-            !track.dsi || track.dsi_bytes == 0 || track.sample_count == 0 || timescale == 0) {
+            !track.dsi || track.dsi_bytes == 0 || trackSamples == 0 || timescale == 0) {
             MP4D_close(&demux);
             if (error) *error = "M4A audio track has incomplete codec information";
             return false;
         }
         codecConfig.assign(track.dsi, track.dsi + track.dsi_bytes);
-        samples.reserve(track.sample_count);
+        samples.reserve(trackSamples);
         int64_t cursor = 0;
-        for (unsigned i = 0; i < track.sample_count; ++i) {
+        for (unsigned i = 0; i < trackSamples; ++i) {
             unsigned bytes = 0, dts = 0, pts = 0, duration = 0;
             int sync = 0;
             const MP4D_file_offset_t offset = MP4D_frame_offset(&demux, unsigned(audioTrack), i,
@@ -184,7 +186,7 @@ struct ExternalMusic::Impl {
                 return false;
             }
             int64_t frames = int64_t(duration) * sampleRate / timescale;
-            if (frames <= 0) frames = track.sample_entry == kMp4Alac ? 4096 : 1024;
+            if (frames <= 0) frames = sampleEntry == kMp4Alac ? 4096 : 1024;
             samples.push_back({size_t(offset), bytes, cursor, frames});
             cursor += frames;
         }
@@ -201,7 +203,7 @@ struct ExternalMusic::Impl {
             }
         }
 
-        if (track.sample_entry == kMp4Alac) {
+        if (sampleEntry == kMp4Alac) {
             alac = std::make_unique<ALACDecoder>();
             if (alac->Init(codecConfig.data(), uint32_t(codecConfig.size())) != 0) {
                 if (error) *error = "ALAC decoder rejected the M4A codec cookie";
