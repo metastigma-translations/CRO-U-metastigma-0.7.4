@@ -2459,6 +2459,7 @@ void showHits(App& app) {
             p.at = actorHead(app, *a);
             p.amount = h.amount;
             p.type = h.type;
+            p.critical = h.critical || h.type == cr::kHitCritical;
             p.target = h.target;
             p.mp = h.mp;
             p.timer = btlui::kPopupTime;
@@ -4117,7 +4118,10 @@ void drawBattleHud(App& app, float W, float H) {
         const bool number = p.type == cr::kHitNormal || p.type == cr::kHitCritical || p.type == cr::kHitWeak ||
                             p.type == cr::kHitResist;
         if (!number) continue;
-        const int style = p.amount < 0 ? 3 : p.type == cr::kHitResist ? 2 : p.type == cr::kHitWeak ? 1 : 0;
+        // Healing is green; Critical and Weak use red-orange; non-critical Resist is grey.
+        // BattleHit::critical survives elemental Weak / Resist relabelling of a critical strike.
+        const int style = p.amount < 0 ? 3 : (p.critical || p.type == cr::kHitWeak) ? 1
+                                                   : p.type == cr::kHitResist ? 2 : 0;
         const float dy = y - (p.amount < 0 ? 24 : 40);
         if (app.battleDamageFont.loaded()) {
             // The font's visible glyphs are narrower than the 24-unit atlas cells. Tighten
