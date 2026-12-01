@@ -1,5 +1,7 @@
 #include "app/app.hpp"
 
+#include <cmath>
+
 namespace crapp {
 
 // The text-only entries from the selected window_hd area. Other atlas words deliberately remain raster.
@@ -318,6 +320,7 @@ std::vector<int> savePlates(const App& app) {
 }
 
 void openSaveScreen(App& app, bool load) {
+    app.menu.retryMissingFaceBoardAssets();
     App::SaveScreen& ss = app.saveScreen;
     ss = App::SaveScreen();
     ss.open = true;
@@ -355,7 +358,14 @@ void openSaveScreen(App& app, bool load) {
     }
 }
 
-void closeSaveScreen(App& app) { app.saveScreen.open = false; }
+void beginSaveScreenClose(App& app, int action) {
+    App::SaveScreen& ss = app.saveScreen;
+    if (!ss.open || ss.closing) return;
+    ss.closing = true;
+    ss.closeAction = action;
+}
+
+void closeSaveScreen(App& app) { beginSaveScreenClose(app, 0); }
 
 // Util 6's save menu (mode 3): SaveLoadClr with its "to the title" mark - the music stopped
 // (MuCom_PreReturnTitle: __bgmgo(0x8000000)), the scene's effects ended, and MuCom_ReturnTitle:
@@ -378,7 +388,8 @@ void saveScreenNoToTitle(App& app) {
 // Yes in the confirmation: do it
 void saveScreenYes(App& app) {
     App::SaveScreen& ss = app.saveScreen;
-    if (ss.toTitle && ss.askLeave) { saveScreenToTitle(app); return; } // leaving unsaved
+    if (ss.closing) return;
+    if (ss.toTitle && ss.askLeave) { beginSaveScreenClose(app, 1); return; } // leaving unsaved
     if (ss.pending == 1) {
         if (saveGame(app)) {
             ss.data = captureSave(app);
@@ -399,6 +410,10 @@ void saveScreenYes(App& app) {
         ss.haveSave = true;
         ss.data = s;
         ss.kind = 4;
+        ss.fade = 10; // the load already changed scenes: show its result, then fade it away
+        ss.anim = 8; // retain the message marker's own 4-frame animation
+        ss.closing = false;
+        ss.closeAction = 0;
         if (loaded) {
             ss.open = true;
             ss.message = 57083; // Load complete.
@@ -410,15 +425,7 @@ void saveScreenYes(App& app) {
         }
     } else if (ss.pending == 3) { // New: the boot script carries on with var 1 = the pair
         menuSound(app, se::kLoaded); // SaveLoadPrc plays it for any Yes in load mode
-        ss.open = false;
-        if (ss.kind == 1) app.chosenPair = 1; // Set_Prtyno(0): the last battle is the first pair's
-        if (app.booting && app.runner.running()) {
-            app.game.vars[1] = ss.kind; // SaveLoadClr: SetVar(1, the choice) - the boot script branches on it
-        } else {
-            app.titleOpen = false;
-            app.runner.stop();
-            startNewGame(app);
-        }
+        beginSaveScreenClose(app, 2); // apply the choice only after the screen has faded to black
         return;
     }
     ss.phase = 2;
@@ -477,7 +484,7 @@ void drawSaveDate(App& app, cr::MenuPainter& m, const cr::SaveData& d, float a, 
     // geometry and rules, but put the rules behind the outlined headings.
     m.quad(324 + dx, 12, 148, 64, dark, dark);
     m.quad(325 + dx, 28, 146, 1, white, white);
-    centredLabel(tr("DATE"), 372 + dx, 12, 52, 16, 20.0f);
+    centredLabel(tr("DATE"), 372 + dx, 11, 52, 16, 20.0f);
 
     static const char* const kMonth[12] = {
         "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
@@ -506,20 +513,23 @@ void drawSaveScreen(App& app) {
     App::SaveScreen& ss = app.saveScreen;
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     const PhoneMenu phoneMenu(app, m); // the iPhone layout: its screen's menu coordinates
     r.setOrigin(0);
+    const float fade = std::clamp(float(ss.fade) / 10.0f, 0.0f, 1.0f);
     const bool art = ss.load && app.charSelectArt.id;
     if (art) r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1);
+    else if (fade < 1.0f)
+        r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1.0f - fade);
     r.setOrigin(r.uiX());
     // On the title (__menuu_SaveLoadPut, mode 1) the scenario's Select Scenario art behind it all:
     // picture 24 (iPhone 22) of slot 0x10 (0x12, chara3, for the second scenario) at (-32, -64), z -10,
     // in white - under the menu mask (SaveLoadSet's ChgBackMaskDrawOrder / MuCom_MenuOneFrSetMask:
     // black at 0xa0), so 0x5f of it shows (Part 1 21.3 s against 18 s: the art at 0.33..0.43 of its
     // Character Select brightness; the port had 0.65)
-    if (art) drawCharArt(app, 1, false, 1 - 0xA0 / 255.0f); // (else the menu mask, drawFrame's)
+    if (art) drawCharArt(app, fade, false, 1 - 0xA0 / 255.0f); // (else the menu mask, drawFrame's)
     r.setOrigin(r.uiX());
-    const float a = std::min(1.0f, ss.anim / 8.0f);
+    const float a = fade;
     // Widescreen: the heading, face boards, emblems to the screen's left; the date, the plates to
     // its right; Back and the message centred (as the shop)
     r.setOrigin(wideLeft(app));
@@ -569,18 +579,57 @@ void drawSaveScreen(App& app) {
         // plates at window 6 + (336, 104) / (336, 160) (ComUty_YesNoChoiceDraw)
         // (ComUty_MsgBoardDraw: its mark going out and back, the lines in the menu font - Part 1 21.3 s
         // "Begin new game?", Part 6 1130.3 s "Save data?")
-        m.picture(12, 0, 220, a);
-        const short* mark = cr::kMenuPicture[13];
-        m.piece(458, 298, float(mark[0] + 20 * pictAnimFrame(ss.anim, 1, 4)), mark[1], mark[2], mark[3], a);
+        // The confirmation board follows the screen width in widescreen; keep its 4:3
+        // dimensions and coordinates on the original presentation.
+        const bool widescreenBoard = r.screenW() > cr::Renderer::kLogicalW + 0.5f;
+        const bool phoneOffset = phoneMenus(app);
+        if (widescreenBoard) {
+            m.setOffset(0, 0);
+            m.stretch(12, -r.uiX() * 0.5f, 220 + (phoneOffset ? 32.0f : 0.0f),
+                      r.screenW() * 0.5f, 96, a);
+            m.setOffset(phoneOffset ? 16.0f : 0.0f, phoneOffset ? 32.0f : 0.0f);
+        } else {
+            m.picture(12, 0, 220, a);
+        }
+        // Reuse the supersampled marker from the battle-results work, including its
+        // independently rendered underline. Interpolate between poses using the 20 Hz remainder.
+        const float markerX = widescreenBoard
+            ? (r.screenW() - r.uiX()) * 0.5f - 22.0f - (phoneOffset ? 16.0f : 0.0f)
+            : 458.0f;
+        const float markerFrame = pictAnimPosition(float(ss.anim) + app.saveClock * float(kFramesPerSecond), 1.0f, 4.0f);
+        m.scrollDownMarker(markerX, 298, markerFrame, a);
         const std::string msg = ss.message > 0 ? sysText(app, ss.message) : std::string(tr("The save couldn't be written."));
         m.text(msg.empty() ? "?" : msg, 24, 234, false, a, 13);
         int extra = 0;
         for (int l : ss.lines)
             if (l > 0) m.text(sysText(app, l), 24, 234 + 16.0f * float(++extra), false, a, 13);
         if (ss.phase == 1) {
-            const bool hy = pressIn(app, kPressSave, wideRight(app), 336, 104, 136, 40), hn = pressIn(app, kPressSave, wideRight(app), 336, 160, 136, 40);
-            m.plate(336, 104, 0, -1, hy || (!hn && ss.confirm == 0), a, false, tr("Yes"), true); // (a held plate takes the cursor)
-            m.plate(336, 160, 1, -1, hn || (!hy && ss.confirm == 1), a, false, tr("No"), true);
+            // When loading an existing save, leave the complete date / play-time panel visible
+            // above the confirmation buttons. Saving and no-save confirmations keep their layout.
+            const bool showSaveTime = ss.load && ss.haveSave;
+            const float yesY = showSaveTime ? 132.0f : 104.0f;
+            // The lower button ends at y=216, exactly matching the second face board's bottom:
+            // board y=112 + its picture offset 24 + picture height 80.
+            const float noY = showSaveTime ? 176.0f : 160.0f;
+            const bool hy = pressIn(app, kPressSave, wideRight(app), 336, yesY, 136, 40);
+            const bool hn = pressIn(app, kPressSave, wideRight(app), 336, noY, 136, 40);
+            auto drawConfirmButton = [&](float y, int icon, bool active, const std::string& label) {
+                if (m.imageButton(app.hdDir, "button", 336, y, 136, 40, active, a)) {
+                    // The controller / confirmation glyph and translated word are independent overlays.
+                    m.piece(344, y + 4, float(icon % 16) * 32,
+                            376 + float(icon / 16) * 32, 32, 32, a);
+                    float size = 15.0f;
+                    float width = m.textWidth(label, size);
+                    if (width > 88.0f) size = std::max(8.0f, std::floor(size * 88.0f / width));
+                    width = m.textWidth(label, size);
+                    m.textCentred(label, 376.0f + (88.0f - width) * 0.5f, y + 17.0f,
+                                  false, a, size, true);
+                } else {
+                    m.plate(336, y, icon, -1, active, a, false, label, true);
+                }
+            };
+            drawConfirmButton(yesY, 0, hy || (!hn && ss.confirm == 0), tr("Yes"));
+            drawConfirmButton(noY, 1, hn || (!hy && ss.confirm == 1), tr("No"));
         }
     }
     r.setOrigin(wideLeft(app));
@@ -594,16 +643,45 @@ void drawSaveScreen(App& app) {
 void stepSaveScreen(App& app) {
     App::SaveScreen& ss = app.saveScreen;
     if (!ss.open) return;
+    if (ss.closing) {
+        if (ss.fade > 0) --ss.fade;
+        if (ss.fade <= 0) {
+            const int action = ss.closeAction;
+            ss.open = false;
+            ss.closing = false;
+            ss.closeAction = 0;
+            if (action == 1) {
+                saveScreenToTitle(app);
+            } else if (action == 2) {
+                if (ss.kind == 1) app.chosenPair = 1; // Set_Prtyno(0): the last battle is the first pair's
+                if (app.booting && app.runner.running()) {
+                    app.game.vars[1] = ss.kind; // SaveLoadClr: SetVar(1, the choice) - the boot script branches on it
+                } else {
+                    app.titleOpen = false;
+                    app.runner.stop();
+                    startNewGame(app);
+                }
+            } else if (action == 3 && ss.load && ss.message > 0) {
+                app.titleOpen = false; // the loaded field now owns the screen
+            } else if (action == 4 && ss.load && app.booting) {
+                app.game.vars[1] = 0; // back to Character Select, only after the fade
+                if (app.game.vars[0] == 2) playBgm(app, 0x1d);
+            }
+        }
+        return;
+    }
+    if (ss.fade < 10) ++ss.fade;
     ++ss.anim;
     if (ss.phase == 2 && ++ss.timer >= (ss.toTitle || ss.load ? 20 : 40)) { // (SaveLoadPrc 5 / 10: "Load / Save complete." 20 frames at the title)
-        ss.open = false;
-        if (ss.load && ss.message > 0) app.titleOpen = false; // loaded: on with the game
-        if (ss.toTitle) saveScreenToTitle(app);
+        if (ss.toTitle) beginSaveScreenClose(app, 1);
+        else if (ss.load && ss.message > 0) beginSaveScreenClose(app, 3);
+        else beginSaveScreenClose(app, 0);
     }
 }
 
 void saveScreenKey(App& app, SDL_Keycode key) {
     App::SaveScreen& ss = app.saveScreen;
+    if (ss.closing) return;
     const bool back = key == SDLK_ESCAPE || key == SDLK_BACKSPACE || key == SDLK_AC_BACK;
     const bool enter = key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE || key == SDLK_E;
     if (ss.phase == 2) {
@@ -631,17 +709,14 @@ void saveScreenKey(App& app, SDL_Keycode key) {
     else if (key == SDLK_DOWN || key == SDLK_S) { ss.cursor = (ss.cursor + 1) % n; menuSound(app, se::kCursor); }
     else if (enter) saveScreenChoose(app, ss.cursor);
     else if (back) {
-        if (ss.load && app.booting) {
-            app.game.vars[1] = 0; // back to Character Select
-            if (app.game.vars[0] == 2) playBgm(app, 0x1d); // (SaveLoadClr: the second scenario's screen gives its page back its tune)
-        }
-        closeSaveScreen(app);
+        beginSaveScreenClose(app, ss.load && app.booting ? 4 : 0);
         menuSound(app, se::kBack);
     }
 }
 
 void saveScreenClick(App& app, float px, float py) {
     App::SaveScreen& ss = app.saveScreen;
+    if (ss.closing) return;
     float lx, ly;
     app.renderer.toLogical(px, py, lx, ly);
     float mx, my, rx;
@@ -650,10 +725,12 @@ void saveScreenClick(App& app, float px, float py) {
     const float v43 = vitaEdge43(app); // (the Vita's plates and Back 43 to the right, its Yes / No not)
     if (ss.phase == 2) { ss.timer = 1000; return; }
     if (ss.phase == 1) {
-        // the plates (0x88 x 0x28) where drawSaveScreen puts them in every layout: (336, 104) / (336, 160)
-        // from the right-hand origin (ComUty_YesNoChoice*)
-        if (rx >= 336 && rx < 472 && my >= 104 && my < 144) { ss.confirm = 0; saveScreenYes(app); }
-        else if (rx >= 336 && rx < 472 && my >= 160 && my < 200) saveScreenKey(app, SDLK_ESCAPE);
+        // Match drawSaveScreen: the existing-save load confirmation sits below its date / play-time panel.
+        const bool showSaveTime = ss.load && ss.haveSave;
+        const float yesY = showSaveTime ? 132.0f : 104.0f;
+        const float noY = showSaveTime ? 176.0f : 160.0f;
+        if (rx >= 336 && rx < 472 && my >= yesY && my < yesY + 40) { ss.confirm = 0; saveScreenYes(app); }
+        else if (rx >= 336 && rx < 472 && my >= noY && my < noY + 40) saveScreenKey(app, SDLK_ESCAPE);
         return;
     }
     const std::vector<int> plates = savePlates(app);
@@ -1211,7 +1288,7 @@ void drawShop(App& app) {
     App::Shop& s = app.shop;
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     const PhoneMenu phoneMenu(app, m); // the iPhone layout: its screen's menu coordinates
     if (s.phase == App::Shop::Talk) { // the shopkeeper's scene: ShopPrc 2 takes windows 1 - 5 off, "Shop" (window 0)
         r.setOrigin(vitaLeft(app));      // stays over it (Part 12 2142-2184 s: "Shop" over Piu-Piu's talk)
@@ -1618,8 +1695,21 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
     // 0x58k, 3.1.0's at 0x18 + 0x58k: vita decomp 89339, 68524, 79839, 63332)
     if (app.renderer.vitaScreen()) y += 1;
     const cr::PartyMember& pm = (gs ? *gs : app.game).party[size_t(c)];
-    m.picture(28, x + 8, y + 24, a);
-    m.picture(37 + c, x + 136, y + 24, a);
+    // The two scenario pairs are {0, 1} and {0, 2}: records 0/1 share picture 37's
+    // background design, while record 2 uses picture 39's. Pictures 41..44 are not selected here.
+    // Records 4..9 hold the saved scenario blocks, not active pair members.
+    // Keep just these two pre-composited assets; portrait, name and live stats stay dynamic.
+    // If the optional image is absent, keep the exact original two-piece atlas composition.
+    const std::string readyCard = c == 2 ? "face_board_2" : "face_board_0";
+    if (!m.namedIcon(readyCard, x + 8, y + 24, 252, 80, 3.15f, a)) {
+        m.picture(28, x + 8, y + 24, a);
+        m.picture(37 + c, x + 136, y + 24, a);
+    }
+
+    // The optional face_logo replaces the original large portrait at its native position.
+    // The atlas portrait remains the fallback when HD Textures or this named image is unavailable.
+    const int face = facePicture(app, c);
+    const std::string faceLogo = "face_logo_" + std::to_string(face);
     // The original's raster name row is localised per character; use the same system-text ID
     // as the status board, but keep its underlined white-name treatment (no menu gradient).
     const std::string name = sysText(app, 58000 + charNameId(app, c));
@@ -1643,7 +1733,10 @@ void drawFaceBoard(App& app, cr::MenuPainter& m, float x, float y, int c, int hp
     // Raise the outlined name by three more menu units so the visible glyph bottom meets the underline bottom.
     m.textCentred(name, nameX, underlineY - 2.0f - m.baselineFromCentre(nameSize),
                    false, a, nameSize, false);
-    m.picture(facePicture(app, c), x, y, a);
+    // The HD portrait replaces the original large portrait in its original slot.
+    // Keep the native atlas portrait only as the fallback when the optional HD file is unavailable.
+    if (!m.namedIcon(faceLogo, x, y, 104, 104, 1.0f, a))
+        m.picture(face, x, y, a);
     const cr::GameState& g = gs ? *gs : app.game;
     if (g.scenario == 1 && c == g.leaders[1]) m.picture(164, x + 238, y + 26, a); // the leader's mark
     // Replace the atlas level badge and its digits with the selected font.
@@ -2036,6 +2129,7 @@ float campBackY(const App&) { return campui::kPhoneBackY; } // (Omega's iPad: th
 
 
 void openCamp(App& app) {
+    app.menu.retryMissingFaceBoardAssets();
     App::Camp& c = app.camp;
     app.campOpen = true;
     app.campPointer = App::CampPointer();
@@ -2989,7 +3083,7 @@ void drawStaffRoll(App& app) {
     r.setOrigin(r.uiX());
     cr::MenuPainter& m = app.menu;
     if (!app.windowTex.id) return;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     {
         const PhoneMenu phoneMenu(app, m);
         // (the Vita: EndBack read by _MuCom_MctTexRead - kind 3, full size: the pictures' layer)
@@ -3132,7 +3226,7 @@ void drawLastBattle(App& app) {
     if (!lb.open || app.campOpen || !app.windowTex.id) return;
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     // __menuu_LastBtPut: its windows sit at (0, 0) (as the camp's), so these are menu units: the
     // header (picture 109) at (8, 6), the round's title (FontDisp (12, 40)) over the rule (15 at
     // (0, 56)), the guardian at (0, 64), the rows, the board (ComUty_MsgBoardDraw: picture 12 at
@@ -3448,7 +3542,7 @@ void drawWorldSelect(App& app) {
     if (!app.worldChoiceOpen || !app.windowTex.id) return;
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     // WldChoicePut's windows sit at (0, 0): menu units, 1.0.1's records - the title (picture 0) at
     // (8, 4), the gate's picture at (0, 64), the rules (15 / 16) at (0, 56) / (24, 72) under
     // FontDisp (12, 40) / (40, 58), the board (ComUty_MsgBoardDraw: picture 12) at (0, 220). The
@@ -3610,7 +3704,7 @@ void drawCamp(App& app) {
     if (c.notice || (c.phase == App::Camp::Exit && c.exitT >= kCampExitGone)) return;
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline); // (the scene under the menu mask: drawFrame's)
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures); // (the scene under the menu mask: drawFrame's)
     r.setOrigin(r.uiX());
     const PhoneMenu phoneMenu(app, m);
     // Widescreen: the heading, the boards and the section labels to the screen's left, the plates,
@@ -4021,6 +4115,7 @@ void trackerSceneEnd(App& app) {
 // to black over 10 frames before the load (0x1d / 0x1e, SaveData_Load_set); No waits 4 and Start
 // goes on (TitleClr: Load_SaveData, flag 0 clear). The resume point is used up either way.
 void openResumePrompt(App& app) { // TitlePrc 0x1a
+    app.menu.retryMissingFaceBoardAssets();
     app.resumePrompt = 1;
     app.resumeCursor = 0;
     app.resumeWin = 0;
@@ -4108,6 +4203,15 @@ int pictAnimFrame(int draws, int ticks, int frames) {
     return (k <= top ? k : 2 * top - k) / ticks;
 }
 
+// The same out-and-back animation with sub-frame precision for displays above the game's 20 Hz.
+float pictAnimPosition(float draws, float ticks, float frames) {
+    if (!std::isfinite(draws) || ticks <= 0.0f || frames <= 0.0f) return 0.0f;
+    const float top = ticks * frames, period = 2.0f * top;
+    float phase = std::fmod(draws, period);
+    if (phase < 0.0f) phase += period;
+    return std::clamp((phase <= top ? phase : period - phase) / ticks, 0.0f, frames);
+}
+
 // ComUty_MsgBoardDraw at (0, y): picture 12, the mark (picture 13, 20 px a frame) at (458, y + 78),
 // and its lines from (24, y + 14), 16 apart in the menu font (13: Part 8 4936.5 s, "You have save
 // data from your last session." 509 px wide of 1280) - those only while the window stands still
@@ -4126,7 +4230,7 @@ void drawMsgBoard(App& app, cr::MenuPainter& m, float y, int frame, float a, boo
 void drawResumePrompt(App& app) {
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     const PhoneMenu phoneMenu(app, m); // the iPhone layout: its screen's menu coordinates
     const float w = app.resumeWin, e = 1 - (1 - w) * (1 - w), a = w, out = 1 - e;
     // Window 6: the interrupted game's pair (ComUty_CharInfoInit: the scenario's pair, one while
@@ -4536,7 +4640,7 @@ void drawScenarios(App& app) {
     App::Scenarios& s = app.scc;
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     const PhoneMenu pm(app, m);
     const float a = std::min(1.0f, float(s.anim) / 6.0f); // (ComUty_WinDispOn's fade)
     if (s.card >= 0) { // window 8: MuComRectDraw's black over the screen - on with a card only
@@ -4927,7 +5031,7 @@ void drawCollection(App& app) {
     r.setOrigin(0);
     r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1);
     r.setOrigin(r.uiX());
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     const PhoneMenu pm(app, m);
     const float t = std::min(1.0f, float(c.anim) / 8.0f), ease = 1 - (1 - t) * (1 - t);
     const float k = sheetScale(c.tex);
@@ -5179,7 +5283,7 @@ void drawManual(App& app) {
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
     const App::ManualMsg& mm = app.manualMsg;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     r.setOrigin(0);
     if (!app.manualIntro) r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 0.75f); // ("About Option": no mask yet)
     r.setOrigin(r.uiX());
@@ -5285,11 +5389,13 @@ bool loadVitaHdLayers(App& app, const std::string& artName, const std::string& t
     cr::Image art, text;
     std::string why;
     if (!cr::loadNamedHdImage(app.hdDir, artName, art, &why)) {
-        if (!why.empty()) SDL_Log("Vita HD artwork %s: %s", artName.c_str(), why.c_str());
+        if (why.empty()) why = "not found in " + app.hdDir + " (expected .dds or .png)";
+        SDL_Log("Vita HD artwork %s: %s", artName.c_str(), why.c_str());
         return false;
     }
     if (!cr::loadNamedHdImage(app.hdDir, textName, text, &why)) {
-        if (!why.empty()) SDL_Log("Vita HD text layer %s: %s", textName.c_str(), why.c_str());
+        if (why.empty()) why = "not found in " + app.hdDir + " (expected .dds or .png)";
+        SDL_Log("Vita HD text layer %s: %s", textName.c_str(), why.c_str());
         return false;
     }
     layers[0] = app.renderer.upload(art);
@@ -5303,6 +5409,8 @@ void drawVitaHdLayer(App& app, const cr::Texture& layer, float alpha, float top 
 
 void openCharSelect(App& app) {
     app.charSelectOpen = true;
+    app.charSelectClosing = false;
+    app.charSelectCloseScenario = 0;
     app.charSelectAnim = 0;
     app.charSelectPage = 0;
     app.charSelectCursor = 0;
@@ -5359,6 +5467,11 @@ void charSelectTurn(App& app) { // the second page, once it's open
 }
 
 void stepCharSelect(App& app) {
+    if (app.charSelectClosing) {
+        if (app.charSelectAnim > 0) --app.charSelectAnim;
+        if (app.charSelectAnim <= 0) finishCharSelectClose(app);
+        return;
+    }
     App::StartPage& sp = app.startPage;
     // The Vita's pad (__menuu_StartPrc): Down pressed and held pulls the cord 2 a frame - at 24 (12
     // frames) the page turns (0x12d), as the finger's pull; let go, it springs back
@@ -5423,14 +5536,14 @@ void stepCharSelect(App& app) {
 // The cord (ComUty_PadChkMove over (360, 0, 120, 160)): held and pulled 24 down, the page turns
 void charSelectPress(App& app, float mx, float my) {
     App::StartPage& sp = app.startPage;
-    if (sp.phase || !laterPairsOpen(app) || mx < 360 || mx >= 480 || my < 0 || my >= 160) return;
+    if (app.charSelectClosing || sp.phase || !laterPairsOpen(app) || mx < 360 || mx >= 480 || my < 0 || my >= 160) return;
     sp.holding = true;
     sp.holdY = my;
     sp.pull = 0;
 }
 void charSelectDrag(App& app, float my) {
     App::StartPage& sp = app.startPage;
-    if (!sp.holding) return;
+    if (app.charSelectClosing || !sp.holding) return;
     sp.pull = std::clamp(my - sp.holdY, 0.0f, 24.0f);
     if (sp.pull >= 24) {
         menuSound(app, se::kSlide);
@@ -5440,7 +5553,10 @@ void charSelectDrag(App& app, float my) {
 }
 void charSelectRelease(App& app) { app.startPage.holding = false, app.startPage.pull = 0; }
 
-void closeCharSelect(App& app, int scenario) { // __menuu_StartClr: var 0 = 0 (Back), 1 / 2 the scenario
+void finishCharSelectClose(App& app) {
+    const int scenario = app.charSelectCloseScenario;
+    app.charSelectCloseScenario = 0;
+    app.charSelectClosing = false;
     app.charSelectOpen = false;
     app.game.vars[0] = scenario;
     if (scenario) app.chosenPair = scenario;
@@ -5461,6 +5577,12 @@ void closeCharSelect(App& app, int scenario) { // __menuu_StartClr: var 0 = 0 (B
     app.renderer.destroy(app.startPage.serect);
     app.startPage = App::StartPage();
     app.charSelectPage = 0;
+}
+
+void closeCharSelect(App& app, int scenario) { // __menuu_StartClr: var 0 = 0 (Back), 1 / 2 the scenario
+    if (!app.charSelectOpen || app.charSelectClosing) return;
+    app.charSelectClosing = true;
+    app.charSelectCloseScenario = scenario;
 }
 
 // The page's art, picture 24 (iPhone 22) - or with `banner` the banner over it, 27 (26) (Omega's
@@ -5516,7 +5638,7 @@ void drawCharArt(App& app, float alpha, bool banner, float grey, float top) {
 void drawCharSelect(App& app) {
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     const PhoneMenu phoneMenu(app, m); // the menus' coordinates: the iPhone screen's
     r.setOrigin(0);
     r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 1);
@@ -5588,7 +5710,7 @@ void drawCharSelect(App& app) {
 }
 
 void charSelectKey(App& app, SDL_Keycode key) {
-    if (app.startPage.phase) return; // (the page on its way)
+    if (app.charSelectClosing || app.startPage.phase) return; // (the page on its way, or the exit fade)
     switch (key) {
     case SDLK_LEFT: case SDLK_A: case SDLK_RIGHT: case SDLK_D: case SDLK_Q: case SDLK_TAB: case SDLK_PAGEUP: case SDLK_PAGEDOWN:
         charSelectTurn(app);
@@ -5603,6 +5725,7 @@ void charSelectKey(App& app, SDL_Keycode key) {
 }
 
 void charSelectClick(App& app, float px, float py) {
+    if (app.charSelectClosing) return;
     float lx, ly;
     app.renderer.toLogical(px, py, lx, ly);
     float mx, my;
@@ -5651,19 +5774,22 @@ void outPicture(cr::MenuPainter& m, const cr::Texture& tex, int pict, float x, f
 void drawTitleMenu(App& app) {
     cr::MenuPainter& m = app.menu;
     static const char* const kTitleSheet[2] = {"title1.mct", "chaos.mct"};
+    const bool vitaHdTitle = app.renderer.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint;
     for (int k = 0; k < 2; ++k)
         if (!app.titleArt[k].id) {
+            // These are TitlePut's group-1 sheets, not the script's full-screen Tex2D cards.
+            // loadImage follows chk_hd_name and therefore picks chaos_hd.mct when it is present.
             cr::Image img;
             const int ipadBefore = app.ipadImages;
             if (loadImage(app, kTitleSheet[k], img)) app.titleArt[k] = app.renderer.upload(img);
             if (k == 0) app.titleArtIpad = app.ipadImages > ipadBefore;
         }
-    if (app.renderer.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint && !app.titleArtHdTried) {
+    if (vitaHdTitle && !app.titleArtHdTried) {
         app.titleArtHdTried = true;
         loadVitaHdLayers(app, "title1_hd1", "title1_hd2", app.titleArtHd[0]);
         loadVitaHdLayers(app, "title2_hd1", "title2_hd2", app.titleArtHd[1]);
     }
-    m.begin(app.renderer, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(app.renderer, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     const PhoneMenu phoneMenu(app, m); // the iPhone layout: its screen's menu coordinates
     // TitlePrc: the title's art alone (windows 0 / 1: the logo and the name, the strip below) until
     // a tap (state 1); then the logo and the name go (windows 0 and 2 off), the strip stays, and
@@ -5675,23 +5801,19 @@ void drawTitleMenu(App& app) {
     // none, the Vita's, the iPad layout gets title1_hd, cut as the iPhone's 7 / 8 - the places by layout)
     const int name = app.titleArtIpad ? 9 : 7, strip = app.titleArtIpad ? 10 : 8;
     const bool vita = app.renderer.vitaScreen();
-    if (vita && app.video.hdTextures && app.video.vitaOutpaint &&
-        app.titleArtHd[0][0].id && app.titleArtHd[0][1].id &&
-        app.titleArtHd[1][0].id && app.titleArtHd[1][1].id) {
+    if (vita) {
+        // TitlePut's group-1 sheets are separate from the startup Tex2D card:
+        // title1 supplies its name/strip pieces, and chaos (normally chaos_hd on Vita) supplies
+        // picture 6. The title1/title2 full-screen HD pairs are composited with their Tex2D slots.
         const int keep = app.renderer.layer();
         app.renderer.setLayer(3);
-        drawVitaHdLayer(app, app.titleArtHd[0][0], logo);
-        drawVitaHdLayer(app, app.titleArtHd[0][1], logo);
-        drawVitaHdLayer(app, app.titleArtHd[1][0], logo);
-        drawVitaHdLayer(app, app.titleArtHd[1][1], logo);
-        app.renderer.setLayer(keep);
-    } else if (vita) {
-        // Original Vita texture behaviour: its own crop, scale and edge-filling title strip.
-        const int keep = app.renderer.layer();
-        app.renderer.setLayer(3);
-        outPicture(m, app.titleArt[0], name, 184, 220, logo);
+        const bool vitaHdBackdrop = vitaHdTitle && app.titleArtHd[0][0].id && app.titleArtHd[0][1].id;
+        if (!vitaHdBackdrop) {
+            outPicture(m, app.titleArt[0], name, 184, 220, logo);
+            outPicture(m, app.titleArt[0], strip, 0, 264, plates || board ? 1.0f : t);
+        }
+        // chaos_hd is an independent TitlePut logo and remains visible with the HD backdrop.
         outPicture(m, app.titleArt[1], 6, 0, 24, logo);
-        outPicture(m, app.titleArt[0], strip, 0, 264, plates || board ? 1.0f : t);
         app.renderer.setLayer(keep);
     } else if (app.renderer.phoneLayout()) {
         outPicture(m, app.titleArt[0], name, 184, 220, logo);
@@ -5754,6 +5876,7 @@ void titleBoardMsg(App& app, int mode, int i) {
     default: b.lines[0] = 57143, b.lines[1] = 57144; break;            // Check out the Info Board next to Piu-Piu...
     }
     app.titleAnim = 0; // (the board slides up anew)
+    app.titleClock = 0;
 }
 
 // TitlePrc state 3: what is new since the last visit, in the one save's flags (TitleClr keeps
@@ -5813,7 +5936,7 @@ void titleBoardTap(App& app) {
     if (app.titleStage != 2) return;
     menuSound(app, se::kChoose);
     App::TitleBoard& b = app.titleBoard;
-    auto done = [&] { app.titleStage = 1, app.titleAnim = 0; };
+    auto done = [&] { app.titleStage = 1, app.titleAnim = 0, app.titleClock = 0; };
     if (b.state == 4) {
         if (--b.count < 1) {
             if (!b.cleared) done();
@@ -5826,7 +5949,10 @@ void titleBoardTap(App& app) {
 void titleTap(App& app) {
     if (app.titleStage != 0) return;
     app.sound.play(0x91);
+    app.titleHdTextDismissed = true;
+    app.titleHdTextFadeDone = false;
     app.titleAnim = 0;
+    app.titleClock = 0;
     // (the Vita's TitlePrc 3 marks what is new - its flags as 3.1.0's - and turns window 8 on, but goes on to
     // the plates (state 7) at once, and its TitlePut never draws window 8: no version-up board)
     const bool board = titleAnnounce(app);
@@ -5922,7 +6048,7 @@ void drawAchievementBanner(App& app) {
     fade(204, a, 0);
     if (b.lines() && app.font.loaded()) {
         cr::MenuPainter& m = app.menu;
-        m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+        m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
         r.setOrigin(r.uiX());
         const PhoneMenu phoneMenu(app, m);
         const std::string head = sysLabel(app, cr::achievements::headerId(), "Achievement"), name = achievementName(app, b.id);
@@ -5985,7 +6111,7 @@ void drawAchievementList(App& app) {
     App::Achievements& a = app.ach;
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     r.setOrigin(r.uiX());
     const PhoneMenu phoneMenu(app, m);
     drawMenuMaskShape(app, menuMaskAlpha(app)); // (Android: the title's picture under the mask)
@@ -6177,6 +6303,16 @@ void bootTitle(App& app) {
     app.musicArea = -1;
     app.fieldHidden = false; // (the boot script toggles it on at its start and off before the warp out)
     app.msgWin = App::MsgWin();
+    app.titleArtHdIndex = -1;
+    app.titleHdTextDismissed = false;
+    app.titleHdTextFadeDone = false;
+    if (app.renderer.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint) {
+        // Load both Vita title pairs before the boot script's full-screen Tex2d card is drawn.
+        // loadVitaHdLayers leaves already-uploaded pairs intact on a return to the title.
+        app.titleArtHdTried = true;
+        loadVitaHdLayers(app, "title1_hd1", "title1_hd2", app.titleArtHd[0]);
+        loadVitaHdLayers(app, "title2_hd1", "title2_hd2", app.titleArtHd[1]);
+    }
     playBgm(app, 1u << 29); // the script starts the title music
     std::string err;
     if (!app.events.load(app.dataDir, 0, &err)) {

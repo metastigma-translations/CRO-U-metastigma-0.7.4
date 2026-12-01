@@ -251,7 +251,7 @@ bool savePngImage(const std::string& path, const Image& img) {
     return SDL_SaveFile(path.c_str(), png.data(), png.size());
 }
 
-bool loadNamedHdImage(const std::string& dir, const std::string& stem, Image& out, std::string* why) {
+bool loadNamedHdImage(const std::string& dir, const std::string& stem, Image& out, std::string* why, bool requireVitaAspect) {
     if (why) why->clear();
     if (dir.empty() || stem.empty()) return false;
 
@@ -270,12 +270,12 @@ bool loadNamedHdImage(const std::string& dir, const std::string& stem, Image& ou
             if (read) {
                 const double aspect = decoded.height > 0 ? double(decoded.width) / double(decoded.height) : 0.0;
                 if (decoded.width > 0 && decoded.height > 0 && decoded.width <= 8192 && decoded.height <= 8192 &&
-                    std::abs(aspect - (960.0 / 544.0)) <= 0.02) {
+                    (!requireVitaAspect || std::abs(aspect - (960.0 / 544.0)) <= 0.02)) {
                     decoded.mipmaps = true;
                     out = std::move(decoded);
                     return true;
                 }
-                what = "expected a widescreen 16:9 Vita artwork layer";
+                what = requireVitaAspect ? "expected a widescreen 16:9 Vita artwork layer" : "invalid image dimensions";
             }
             ddsWhy = stem + ".dds: " + what;
         }
@@ -292,9 +292,11 @@ bool loadNamedHdImage(const std::string& dir, const std::string& stem, Image& ou
             if (!px) return leftOut(why, stem + ".png", "not a PNG this build can read");
             // Vita's 960x544 screen (approximately 16:9); allow the usual 16:9 artwork ratio too.
             const double aspect = h > 0 ? double(w) / double(h) : 0.0;
-            if (w < 1 || h < 1 || w > 8192 || h > 8192 || std::abs(aspect - (960.0 / 544.0)) > 0.02) {
+            if (w < 1 || h < 1 || w > 8192 || h > 8192 ||
+                (requireVitaAspect && std::abs(aspect - (960.0 / 544.0)) > 0.02)) {
                 stbi_image_free(px);
-                return leftOut(why, stem + ".png", "expected a widescreen 16:9 Vita artwork layer");
+                return leftOut(why, stem + ".png",
+                               requireVitaAspect ? "expected a widescreen 16:9 Vita artwork layer" : "invalid image dimensions");
             }
             out = Image();
             out.width = w;

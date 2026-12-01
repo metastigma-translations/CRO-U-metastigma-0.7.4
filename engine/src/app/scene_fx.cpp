@@ -1554,7 +1554,7 @@ void drawOptions(App& app, float, float) {
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
     if (optionsAbout(app)) return; // (OptionPrc 0..2: the message window alone - drawManual)
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     // (a translation the font can't draw - a menu language other than the text's - shown in English)
     uitext::setCoverage([&app](const std::string& s) { return app.font.covers(s); }, app.font.generation());
     const PhoneFit phoneFit(app, m); // the iPhone layout: its screen's menu coordinates
@@ -1966,6 +1966,13 @@ void drawVitaLogo(App& app) {
 void drawTexDisp(App& app) {
     const App::TexDisp& t = app.texDisp;
     if (!t.on || t.alpha <= 0 || t.g[0] < 0 || t.g[0] >= 16) return;
+    if (app.renderer.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint) {
+        const App::Portrait& source = app.portraits[t.g[0]];
+        const int pair = source.image == 3 ? 0 : source.image == 4 ? 1 : -1;
+        if ((source.flags & 0x8000) && pair >= 0 &&
+            app.titleArtHd[size_t(pair)][0].id && app.titleArtHd[size_t(pair)][1].id)
+            return; // the original TexDisp text/start/copyright crop is replaced by the HD layers
+    }
     const cr::Texture& tex = app.portraits[t.g[0]].tex;
     if (!tex.id || t.g[5] <= 0 || t.g[6] <= 0) return;
     cr::Renderer& r = app.renderer;
@@ -2029,7 +2036,7 @@ void drawPadArt(App& app) {
     if (!app.windowTex.id) return;
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     r.setOrigin(r.uiX());
     // Uty_DrawController_Put (2.2.0's too): tex2d_add(0x2a, 32, 192, (928, 796) 96 x 96) - the grey
     // ring - and (48, 208, (944, 724) 64 x 64) - the black button; the screen's (96, 448) and (128, 480)
@@ -2047,8 +2054,11 @@ void drawExclamation(App& app) {
     r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, float(0xc0) / 255.0f);
     r.setOrigin(r.uiX());
     if (!app.windowTex.id) return;
-    app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
-    app.menu.piece(220 + 16, 180 + 32, 468, 440, 44, 48, 1);
+    app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
+    // Prefer the standalone icon_exclamation atlas over the corresponding window_hd rectangle.
+    // Keep the original rectangle only as a fallback when the named HD file is unavailable.
+    if (!app.menu.namedIcon("icon_exclamation", 220 + 16, 180 + 32, 44, 48, 88.0f / 96.0f, 1))
+        app.menu.piece(220 + 16, 180 + 32, 468, 440, 44, 48, 1);
 }
 
 float screenFadeAlpha(const App& app) {
@@ -2286,6 +2296,7 @@ constexpr float kWinParchment[4] = {1024, 248, 1024, 280};
 // (336, 848) 32 x 32; the "next" mark - a down arrow over a bar - (512, 36) 20 x 20, olive on the
 // parchment (style 2), (532, 36) white on the other windows
 constexpr float kWinSkip[4] = {672, 1696, 64, 64};
+constexpr float kControlsAtlasWidth = 320.0f, kControlsAtlasHeight = 64.0f;
 constexpr float kWinNext[2][4] = {{1024, 72, 40, 40}, {1064, 72, 40, 40}};
 constexpr float kWinBadge[4] = {936, 880, 88, 96};         // the "!" bubble over an NPC in reach (FollowWindow type 0: tex2d (468, 440) 44 x 48)
 constexpr float kWinFlag[4] = {960, 32, 64, 64};           // FlagWindow's plain "!" over a person with news (type 1: tex2d (480, 16) 32 x 32)
@@ -2602,7 +2613,13 @@ void drawMessageBox(App& app, const std::vector<std::string>& page, const std::s
         if (textOn) drawMessageLines(app, page, tx, ty, kMsgScale, centreAll);
         (void)pageNo; // (PutMsg draws no page count)
         if (next && textOn) drawMessageMark(app, style, rect[0], right, H);
-        if (app.runner.running() && !app.messageSkip) drawWinPiece(app, kWinSkip, right - 72 + ex + vx2, top - ey, 64, 64);
+        if (app.runner.running() && !app.messageSkip) {
+            const float skipX = right - 72 + ex + vx2, skipY = top - ey;
+            app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
+            if (!app.menu.atlasIconScreenPiece("icons_controls", skipX, skipY, 64, 64,
+                                               kControlsAtlasWidth, kControlsAtlasHeight, 256, 0, 64, 64, 1))
+                drawWinPiece(app, kWinSkip, skipX, skipY, 64, 64);
+        }
         return;
     }
     (void)portraits;
@@ -2691,7 +2708,13 @@ void drawMessageBox(App& app, const std::vector<std::string>& page, const std::s
     if (next && textOn) drawMessageMark(app, style, 0, right, H); // (steady: PutMsg doesn't blink it)
     // a scene is playing: PutMsg's skip button at tex2d (444, 0) on the iPhone, (460, -32) on the
     // iPad - 36 in from the safe area's right, at its top (Android: + ox, - oy)
-    if (app.runner.running() && !app.messageSkip) drawWinPiece(app, kWinSkip, right - 72 + ex + vx2, top - ey, 64, 64);
+    if (app.runner.running() && !app.messageSkip) {
+            const float skipX = right - 72 + ex + vx2, skipY = top - ey;
+            app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
+            if (!app.menu.atlasIconScreenPiece("icons_controls", skipX, skipY, 64, 64,
+                                               kControlsAtlasWidth, kControlsAtlasHeight, 256, 0, 64, 64, 1))
+                drawWinPiece(app, kWinSkip, skipX, skipY, 64, 64);
+        }
 }
 
 void drawWinPiece(App& app, const float* piece, float x, float y, float w, float h, float alpha) {
@@ -2760,8 +2783,16 @@ void drawPrompt(App& app, const cr::Mat4& vp, float rx, float ry, float rw, floa
     const cr::FieldNpc* n = interactTarget(app);
     if (!n || !project(*n, sx, sy)) return;
     app.promptX = sx, app.promptY = sy; // (a tap there examines it: touchPadDown)
-    if (app.windowTex.id) drawWinPiece(app, kWinBadge, sx - 44, sy - 48, 88, 96); // the "!" bubble: piece (468, 440) 44 x 48, centred
-    else app.promptHud.drawAt(app.renderer, {"[E]"}, sx - 24, sy - 16, 2.0f, 0, 0, 0.8f);
+    if (app.windowTex.id) {
+        app.menu.begin(app.renderer, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir,
+                       app.video.hdTextures);
+        // This is the actual FollowWindow type-0 bubble over the NPC. Prefer the standalone
+        // icon_exclamation image; drawWinPiece/window_hd is only the compatibility fallback.
+        if (!app.menu.namedIconScreen("icon_exclamation", sx - 44, sy - 48, 88, 96, 88, 96, 1))
+            drawWinPiece(app, kWinBadge, sx - 44, sy - 48, 88, 96);
+    } else {
+        app.promptHud.drawAt(app.renderer, {"[E]"}, sx - 24, sy - 16, 2.0f, 0, 0, 0.8f);
+    }
 }
 
 void selectAction(App& app, int delta) {
@@ -3013,6 +3044,17 @@ void drawFrame(App& app, bool present) {
                                                                                                                    : 1);
     app.drawFrames = dt * kFramesPerSecond;
 
+    // TitlePrc runs while the boot script is active, but the menu may also be entered
+    // from a field script after the player has been torn down. Advance its animation here,
+    // independently of stepEvents()/updatePlayer(), at the same original 20 Hz cadence.
+    if (app.titleOpen) {
+        for (app.titleClock += dt; app.titleClock >= 1.0f / kFramesPerSecond;
+             app.titleClock -= 1.0f / kFramesPerSecond)
+            ++app.titleAnim;
+    } else {
+        app.titleClock = 0;
+    }
+
     if (app.mode == Mode::Textures) {
         drawCheckerboard(r);
         if (app.currentTex.id) {
@@ -3245,9 +3287,89 @@ void drawFrame(App& app, bool present) {
                     if (p.side) p.shade = (p.side < 0) == (app.dialogueInfo[pi].side == 1) ? 1.0f : 128.0f / 255.0f;
         }
         r.setLayer(3); // (the Vita's screen: a script's Tex2d images at full size)
-        for (const App::Portrait& p : app.portraits) // Tex2d: portraits and title cards (over a battle in its talks)
+        // j001_t99.evt selects exactly one full-screen Tex2D card: image 3 (title1)
+        // or image 4 (title2). Use the selected split pair throughout the title menu lifetime.
+        const bool vitaHdTitleCards = r.vitaScreen() && app.video.hdTextures && app.video.vitaOutpaint;
+        // Once the first title tap happens, keep the text suppressed even if selecting Start
+        // launches the boot script's Tex2D fade again or changes titleOpen/titleStage.
+        // Match the title text's entrance to chaos_hd's TitlePut logo (TitlePrc: 10 x 20 Hz).
+        // After the first tap, the independent dismissal latch owns the reverse fade instead.
+        float titleTextFade = app.titleHdTextDismissed
+            ? 1.0f
+            : std::clamp(float(app.titleAnim) / 10.0f, 0.0f, 1.0f);
+        if (app.titleHdTextDismissed) {
+            if (app.titleHdTextFadeDone || !app.titleOpen || app.titleStage == 0) {
+                app.titleHdTextFadeDone = true;
+                titleTextFade = 0.0f;
+            } else {
+                titleTextFade = std::clamp(1.0f - float(app.titleAnim) / 10.0f, 0.0f, 1.0f);
+                if (titleTextFade <= 0.001f) {
+                    app.titleHdTextFadeDone = true;
+                    titleTextFade = 0.0f;
+                }
+            }
+        }
+        const int titlePair = app.titleArtHdIndex >= 0 ? app.titleArtHdIndex : 0;
+        const auto& titleLayers = app.titleArtHd[size_t(titlePair)];
+        // The script's Tex2D card is only the startup transition. Once Title opens, the art
+        // remains as the background through the Title, Options and Scenarios overlays; the
+        // text layer follows TitlePrc and fades away after the first input.
+        const bool persistentVitaTitle =
+            vitaHdTitleCards && app.titleOpen && app.titleArtHdIndex >= 0 && titleLayers[0].id;
+        float titleCardAlpha = 1.0f, titleCardShade = 1.0f;
+        bool titleCardSlotFound = false;
+        if (persistentVitaTitle) {
+            const int titleImage = titlePair == 0 ? 3 : 4;
+            for (const App::Portrait& p : app.portraits)
+                if (p.tex.id && p.image == titleImage && (p.flags & 0x8000)) {
+                    // Tex2D starts hidden, then its EVT-controlled 20-frame alpha fade sets the
+                    // card's actual opacity. Keep both HD layers on that same source alpha.
+                    titleCardAlpha = std::clamp(p.alpha, 0.0f, 1.0f);
+                    titleCardShade = p.shade;
+                    titleCardSlotFound = true;
+                    break;
+                }
+            // After the original script frees its slot, the title artwork remains as the
+            // background behind Options and Scenarios; it no longer has a transient Tex2D alpha.
+            if (!titleCardSlotFound) titleCardAlpha = 1.0f;
+            if (titleCardAlpha > 0.001f) {
+                r.drawQuadFullBleed(titleLayers[0], 0, titleCardAlpha,
+                                    titleCardShade, titleCardShade, titleCardShade);
+                if (titleLayers[1].id && titleTextFade > 0.001f)
+                    r.drawQuadFullBleed(titleLayers[1], 0,
+                                        titleCardAlpha * titleTextFade,
+                                        titleCardShade, titleCardShade, titleCardShade);
+            }
+        }
+        for (const App::Portrait& p : app.portraits) // Tex2D: portraits and title cards (over a battle in its talks)
             if (p.tex.id && p.alpha > 0.001f && (!app.battle.active || battletalk::on(app))) {
-                if (p.flags & 0x8000) { // a full-screen card (tex2d_img_prc): the iPad's sheets hold a
+                // The persistent HD title above owns images 3/4 once Title is open. Do not
+                // reveal the original full-screen Tex2D sheet underneath it.
+                if (persistentVitaTitle && (p.flags & 0x8000) && (p.image == 3 || p.image == 4)) continue;
+                if (p.flags & 0x8000) {
+                    // j001_t99.evt selects exactly one full-screen title card: image 3 (title1)
+                    // or image 4 (title2). Match that card to its own art/text pair and use the
+                    // Tex2D slot's alpha, rather than a menu-stage/global alpha.
+                    const int hdPair = p.image == 3 ? 0 : p.image == 4 ? 1 : -1;
+                    if (vitaHdTitleCards && hdPair >= 0) {
+                        const auto& layers = app.titleArtHd[size_t(hdPair)];
+                        if (layers[0].id && layers[1].id) {
+                            // The startup Tex2D card uses both alpha-bearing full-screen layers
+                            // at their common origin. Once Title opens, the persistent pair above
+                            // takes over and the script slot is suppressed.
+                            r.drawQuadFullBleed(layers[0], 0, p.alpha, p.shade, p.shade, p.shade);
+                            // The startup Tex2D may be invoked again by Start; never restore
+                            // the text after the first TitlePrc tap.
+                            // title1's text waits for TitlePrc and fades in with chaos_hd.
+                            // The separate title2 pair retains its own startup-card behavior.
+                            if (!app.titleHdTextDismissed && hdPair != 0)
+                                r.drawQuadFullBleed(layers[1], 0, p.alpha, p.shade, p.shade, p.shade);
+                            app.order2d.portrait = ++app.order2d.seq;
+                            continue;
+                        }
+                    }
+                }
+                if (p.flags & 0x8000) {
                     // 1024 x 768 picture for the screen (tex2d (-32, -64)), 2.2.0's and the Vita's a 960 x
                     // 640 one for tex2d (0, 0) 480 x 320. Scaled to cover the screen - the whole width in
                     // widescreen -, centred and cut at the sides or top and bottom (the iPhone layout's
@@ -3355,7 +3477,7 @@ void drawFrame(App& app, bool present) {
         // window 0, which slides in from 360 to the right
         const float t = std::min(1.0f, float(app.choiceAnim) / 4.0f), dx = 360 * (1 - t) * (1 - t);
         if (app.windowTex.id) {
-            app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+            app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
             r.setOrigin(r.uiX());
             const PhoneMenu phoneMenu(app, app.menu);
             // (__menuu_EventPrc 0x321 clears the lit plate (+0x34) every frame and ComUty_YesNoChoiceProc
@@ -3402,16 +3524,18 @@ void drawFrame(App& app, bool present) {
     drawFrontFade(app); // (189: over the message window, when no text came)
     r.setOrigin(r.uiX());
     if (app.nowLoading.on && app.windowTex.id) { // NowLoadProc (draw order 500): 8 frames of (820 + 24k, 96, 24 x 24) at tex2d (464, 320)
-        app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+        app.menu.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
         r.setOrigin(r.uiX());
         const bool phone = app.renderer.phoneLayout(); // 2.2.0: (448, 288), the iPhone screen's corner (Android: + ex, + ey)
         app.menu.piece((phone ? 448 + androidEdgeX(app) : 464) + 16, (phone ? 288 + androidEdgeY(app) : 320) + 32, 820 + 24.0f * float(app.nowLoading.frame % 8), 96, 24, 24, 1);
     }
     // The menus over everything else (Options draws above them)
     if (app.charSelectOpen) {
-        ++app.charSelectAnim;
-        for (app.startPage.clock += dt; app.startPage.clock >= 1.0f / kFramesPerSecond; app.startPage.clock -= 1.0f / kFramesPerSecond)
+        for (app.startPage.clock += dt; app.startPage.clock >= 1.0f / kFramesPerSecond;
+             app.startPage.clock -= 1.0f / kFramesPerSecond) {
+            if (!app.charSelectClosing && app.charSelectAnim < 10) ++app.charSelectAnim;
             stepCharSelect(app);
+        }
         if (app.charSelectOpen) drawCharSelect(app);
     }
     if (app.scc.open) {
@@ -3473,9 +3597,10 @@ void drawFrame(App& app, bool present) {
     if (app.optionsOpen && (app.campOpen || app.saveScreen.open)) drawOptions(app, W, H);
     if (app.manualOpen) {
         for (app.manualMsg.clock += dt; app.manualMsg.clock >= 1.0f / kFramesPerSecond && app.manualOpen;
-             app.manualMsg.clock -= 1.0f / kFramesPerSecond)
+             app.manualMsg.clock -= 1.0f / kFramesPerSecond) {
             stepManual(app);
-        ++app.manualAnim;
+            if (app.manualOpen && app.manualAnim < 8) ++app.manualAnim;
+        }
         if (app.manualOpen) drawManual(app);
     }
     stepAchievements(app, realDt); // achievement_prc: last in gameapp_prc, over everything

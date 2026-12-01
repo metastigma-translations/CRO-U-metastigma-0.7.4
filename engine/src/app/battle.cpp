@@ -3471,6 +3471,7 @@ void stepBattle(App& app) {
         if (b.phaseFrames < 10) b.wonTap = false;
         if (b.phaseFrames >= 150 || b.wonTap) {
             b.wonTap = false;
+            app.menu.retryMissingFaceBoardAssets();
             b.phase = App::Battle::Results;
             b.phaseFrames = 0;
             b.result.stage = 0, b.result.frames = 0, b.result.message = 57007;
@@ -3707,9 +3708,12 @@ void drawBattleLevelBadge(cr::MenuPainter& m, int value, float x, float y, float
     const float yellow[3] = {1.0f, 0xf9 / 255.0f, 0x4d / 255.0f};
     const float orange[3] = {1.0f, 0xc8 / 255.0f, 0x9d / 255.0f};
 
-    // Rebuild the original thin yellow rule independently of the text.
+    // Shorten the yellow rule from its right edge without moving its left end.
+    // Move only the level number and label farther left inside the dark button cap.
+    constexpr float kTextShiftX = 12.0f;
+    const float textX = x - kTextShiftX;
     const float line[4] = {yellow[0], yellow[1], yellow[2], a};
-    m.quad(x, y + 26.0f, 38.0f, 1.2f, line, line);
+    m.quad(x, y + 24.0f, 30.0f, 1.2f, line, line);
 
     const std::string digits = std::to_string(std::max(0, value));
     float digitSize = 14.0f;
@@ -3718,8 +3722,8 @@ void drawBattleLevelBadge(cr::MenuPainter& m, int value, float x, float y, float
         digitSize *= 34.0f / digitWidth;
         digitWidth = m.textWidth(digits, digitSize);
     }
-    const float digitX = x + 34.0f - digitWidth;
-    const float digitCentreY = y + 20.0f - m.glyphInkCentreFromCentre(digits, digitSize);
+    const float digitX = textX + 34.0f - digitWidth;
+    const float digitCentreY = y + 18.0f - m.glyphInkCentreFromCentre(digits, digitSize);
     m.textTintCentred(digits, digitX, digitCentreY, yellow[0], yellow[1], yellow[2], a, digitSize, true);
 
     const std::string levelLabel = tr("Lv");
@@ -3729,8 +3733,8 @@ void drawBattleLevelBadge(cr::MenuPainter& m, int value, float x, float y, float
         labelSize *= 17.0f / labelWidth;
         labelWidth = m.textWidth(levelLabel, labelSize);
     }
-    const float labelX = x + 38.0f - labelWidth;
-    const float labelCentreY = y + 32.0f - m.glyphInkCentreFromCentre(levelLabel, labelSize);
+    const float labelX = textX + 38.0f - labelWidth;
+    const float labelCentreY = y + 30.0f - m.glyphInkCentreFromCentre(levelLabel, labelSize);
     m.textTintCentred(levelLabel, labelX, labelCentreY, orange[0], orange[1], orange[2], a, labelSize, true);
 }
 
@@ -3757,13 +3761,15 @@ std::string battleButtonText(int word) {
 
 void drawBattleButton(cr::MenuPainter& m, float x, float y, int icon, int word, bool selected, bool dimmed, float a) {
     const float c = dimmed ? 0.25f : 1.0f;
-    m.piece(x, y, 0, 184, 24, 40, a, c, c, c);
-    m.pieceTo(x + 24, y, 84, 40, 28, 184, 4, 40, a, c, c, c);
-    m.piece(x + 108, y, 28, 184, 24, 40, a, c, c, c);
-    const float face = selected && !dimmed ? 96 : 52;
-    m.piece(x + 28, y, face, 184, 24, 40, a, c, c, c);
-    m.pieceTo(x + 52, y, 68, 40, face + 24, 184, 4, 40, a, c, c, c);
-    m.piece(x + 120, y, face + 28, 184, 16, 40, a, c, c, c);
+    if (!m.imageButton("button", x, y, 136, 40, selected && !dimmed, a, c)) {
+        m.piece(x, y, 0, 184, 24, 40, a, c, c, c);
+        m.pieceTo(x + 24, y, 84, 40, 28, 184, 4, 40, a, c, c, c);
+        m.piece(x + 108, y, 28, 184, 24, 40, a, c, c, c);
+        const float face = selected && !dimmed ? 96 : 52;
+        m.piece(x + 28, y, face, 184, 24, 40, a, c, c, c);
+        m.pieceTo(x + 52, y, 68, 40, face + 24, 184, 4, 40, a, c, c, c);
+        m.piece(x + 120, y, face + 28, 184, 16, 40, a, c, c, c);
+    }
     m.piece(x + 8, y + 4, float(icon % 16 * 32), float(icon / 16 * 32 + 376), 32, 32, a, c, c, c);
     const std::string label = battleButtonText(word);
     if (label.empty()) {
@@ -3811,13 +3817,15 @@ void drawBattleStatus(cr::MenuPainter& m, const cr::Fighter& f, float x, float y
 void drawBattlePlate(App& app, cr::MenuPainter& m, float x, float y, int fighter, bool selected, float a) {
     const App::Battle& b = app.battle;
     const cr::Fighter& f = b.rules.f[size_t(fighter)];
-    m.piece(x, y, 0, 184, 24, 40, a);
-    m.pieceTo(x + 24, y, 200, 40, 28, 184, 4, 40, a);
-    m.piece(x + 224, y, 28, 184, 24, 40, a);
-    const float face = selected ? 96 : 52;
-    m.piece(x + 36, y, face, 184, 24, 40, a);
-    m.pieceTo(x + 60, y, 180, 40, face + 24, 184, 4, 40, a);
-    m.piece(x + 240, y, face + 28, 184, 16, 40, a);
+    if (!m.imageButtonPair("button_wide", "button_active_wide", x, y, 256, 40, selected, a)) {
+        m.piece(x, y, 0, 184, 24, 40, a);
+        m.pieceTo(x + 24, y, 200, 40, 28, 184, 4, 40, a);
+        m.piece(x + 224, y, 28, 184, 24, 40, a);
+        const float face = selected ? 96 : 52;
+        m.piece(x + 36, y, face, 184, 24, 40, a);
+        m.pieceTo(x + 60, y, 180, 40, face + 24, 184, 4, 40, a);
+        m.piece(x + 240, y, face + 28, 184, 16, 40, a);
+    }
     drawBattleLevelBadge(m, f.level, x + 6, y, a);
     drawBattleHpBar(m, x + 96, y + 25, 96, b.shownHp[fighter], f.hpMax, false, a); // (_cmd_bottom_teki: 0x60 wide)
     std::string name;
@@ -3963,13 +3971,54 @@ void drawBattleResults(App& app, cr::MenuPainter& m, float a) {
     }
     r.setOrigin(wideRight(app));
     const float rx = 320 * away;
-    m.picture(67, 304 + rx, 48, a);
-    m.picture(68, 288 + rx, 76, a); // EXP Gained
-    m.picture(70, 340 + rx, 96, a);
-    drawShopNumber(m, rs.expTotal, 358 + rx, 98, 6, 12, a); // (MbResultPut: the totals, DAT_ec498 / 49c - not the counters)
-    m.picture(69, 288 + rx, 132, a); // OZ Earned
-    m.picture(70, 340 + rx, 152, a);
-    drawShopNumber(m, rs.ozTotal, 358 + rx, 154, 6, 12, a);
+    // window_hd picture 67: a 144-unit black disc, with 0xB1 alpha and a smooth edge.
+    m.disc(304 + rx, 48, 144, a);
+    // Pictures 68 and 69 share the same 128 x 20 white plate. Preserve the half-unit
+    // transparent vertical seams at x=1, 4, 123 and 126 rather than filling them in.
+    const float noticeWhite[4] = {1, 1, 1, a};
+    auto resultNotice = [&](const std::string& label, float x, float y, float textSize) {
+        m.quad(x, y, 1.0f, 20.0f, noticeWhite, noticeWhite);
+        m.quad(x + 1.5f, y, 2.5f, 20.0f, noticeWhite, noticeWhite);
+        m.quad(x + 4.5f, y, 118.5f, 20.0f, noticeWhite, noticeWhite);
+        m.quad(x + 123.5f, y, 2.5f, 20.0f, noticeWhite, noticeWhite);
+        m.quad(x + 126.5f, y, 1.5f, 20.0f, noticeWhite, noticeWhite);
+        float size = textSize;
+        const float maxWidth = 110.0f;
+        float labelWidth = m.textWidth(label, size);
+        if (labelWidth > maxWidth && labelWidth > 0.0f) {
+            size *= maxWidth / labelWidth;
+            labelWidth = m.textWidth(label, size);
+        }
+        m.textCentred(label, x + (128.0f - labelWidth) * 0.5f, y + 8.0f,
+                      true, a, size, false, false, true);
+    };
+    // Pictures 68 and 70 contained the same connector; draw it once:
+    // a 0.5-unit diagonal followed by a horizontal 0.5-unit rule.
+    auto resultConnector = [&](float x, float y) {
+        m.slant(x + 68.0f, y + 20.0f, 0.5f, 16.0f, -16.0f, noticeWhite, noticeWhite);
+        m.quad(x + 68.0f, y + 35.5f, 76.0f, 0.5f, noticeWhite, noticeWhite);
+    };
+    // Values use the normal white font with its black outline. Align their visible glyph
+    // centres to the original number slots; the upper total is lowered slightly.
+    auto resultNumber = [&](int value, float x, float glyphCentreY) {
+        const std::string digits = std::to_string(std::abs(value));
+        float size = 14.0f;
+        float width = m.textWidth(digits, size);
+        constexpr float slotWidth = 72.0f; // six original 12-unit digit slots
+        if (width > slotWidth - 2.0f && width > 0.0f) {
+            size *= (slotWidth - 2.0f) / width;
+            width = m.textWidth(digits, size);
+        }
+        const float textX = x + slotWidth - width;
+        const float lineBoxCentre = glyphCentreY - m.glyphInkCentreFromCentre(digits, size);
+        m.textCentred(digits, textX, lineBoxCentre, false, a, size);
+    };
+    resultNotice(tr("EXP Gained"), 288 + rx, 76, 16);
+    resultConnector(288 + rx, 76);
+    resultNumber(rs.expTotal, 358 + rx, 106);
+    resultNotice(tr("OZ Earned"), 288 + rx, 132, 16);
+    resultConnector(288 + rx, 132);
+    resultNumber(rs.ozTotal, 358 + rx, 162);
     const int keepOz = app.game.oz;
     app.game.oz = int(rs.shownPurse); // (ComUty_BattryAndRealTimeAndOzDraw: the purse as it counts)
     drawClockAndOz(app, m, a * in);
@@ -3980,8 +4029,10 @@ void drawBattleResults(App& app, cr::MenuPainter& m, float a) {
     // back) at (458, y + 78), the lines only while the window stands still (Part 3 979.59-979.70 s: the board
     // comes up empty; the line and the mark together)
     m.picture(12, 0, 220 + by, a);
-    const short* mk = cr::kMenuPicture[13];
-    m.piece(458, 298 + by, float(mk[0] + 20 * pictAnimFrame(rs.frames, 1, 4)), mk[1], mk[2], mk[3], a);
+    // Keep the original five poses and 0.4 s out-and-back period.
+    // b.clock is the remainder after fixed 20 Hz updates; interpolate for 60/120 Hz rendering.
+    const float markerFrame = pictAnimPosition(float(rs.frames) + b.clock * float(kFramesPerSecond), 1.0f, 4.0f);
+    m.scrollDownMarker(458, 298 + by, markerFrame, a);
     std::vector<std::vector<std::string>> pages;
     const int value = rs.value;
     if (away <= 0.0f &&
@@ -4005,7 +4056,7 @@ void drawBattleHud(App& app, float W, float H) {
     // a talk: the portraits and the message box instead - the left HUD going out (+0x3c) first
     const bool talk = battletalk::on(app);
     if (talk && b.hudSlide >= 480) return;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     if (b.phase == App::Battle::Results && !talk) {
         drawBattleResults(app, m, std::min(1.0f, float(b.phaseFrames + 1) / 8.0f));
         r.setOrigin(r.uiX());

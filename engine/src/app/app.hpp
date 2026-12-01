@@ -247,6 +247,7 @@ struct App {
     bool titleOpen = false;                // Util 0
     int titleCursor = 0;
     int titleAnim = 0;
+    float titleClock = 0;              // independent 20 Hz clock; title fades must not depend on field EVT ticks
     int titleStage = 0;                    // __menuu_TitlePrc: 0 the title alone, a tap away (state 1); 1 the plates (7 / 8)
     int resumeIn = 0;                      // the Progress Tracker's answer: frames left before the load / Start (TitlePrc 0x1d / 0x1e)
     int titleReturnIn = 0;                 // Options' Return to Title: frames of black left before the title (OptionPrc 0x18)
@@ -343,6 +344,9 @@ struct App {
     cr::Texture speedLinesTex;             // syuutyuusen(_ipad).mct (slot 0x2e): scene effect 1
     cr::Texture titleArt[2];               // __menuu_TitleSet: title1.mct (MuCom slot 0x11), chaos.mct (0x12)
     std::array<std::array<cr::Texture, 2>, 2> titleArtHd; // [title1/title2][art/text]
+    int titleArtHdIndex = -1;                 // j001_t99 Tex2D selection: 3 = title1, 4 = title2
+    bool titleHdTextDismissed = false;       // latched on the first TitlePrc tap until bootTitle
+    bool titleHdTextFadeDone = false;        // prevents a later titleAnim reset from reviving HD2
     bool titleArtHdTried = false;
     bool titleArtIpad = false;             // title1 came from its _ipad sheet (pictures 9 / 10; else 7 / 8)
     float footPrev = 0;                    // player's animation time last frame (footsteps)
@@ -452,6 +456,9 @@ struct App {
     struct SaveScreen {
         bool open = false, load = false, haveSave = false;
         int cursor = 0, phase = 0, confirm = 0, message = 0, timer = 0, anim = 0;
+        int fade = 0;                       // 10-step 20 Hz screen fade, separate from the message marker's anim
+        bool closing = false;
+        int closeAction = 0;                // deferred action performed only after the fade reaches black
         int pending = 0;                   // what Yes does: 1 save, 2 load, 3 new game
         bool toTitle = false;              // Util 6's (save menu mode 3): the title follows, saved or not
         bool askLeave = false;             // ... its "return to the title without saving?" (0x3c) after a No
@@ -555,8 +562,9 @@ struct App {
     bool manualOpen = false;               // Options > Instruction Manual
     int manualCursor = 0, manualTop = 0, manualAnim = 0;
     int manualIntro = 0;                   // the page shown before a topic is chosen (56040), 0 none
-    bool charSelectOpen = false;
+    bool charSelectOpen = false, charSelectClosing = false;
     int charSelectCursor = 0, charSelectAnim = 0, chosenPair = 1, charSelectPage = 0;
+    int charSelectCloseScenario = 0;        // applied when the Character Select exit fade finishes
     struct StartPage { // StartPrc / StartPut: the second scenario's page, pulled down by its cord
         int phase = 0;             // 0 still, 1 falling, 2 / 3 its bounce, 4 going back up, 5 / 6 the card in / out
         float card = -160;         // serect 28's x (DAT_e59a8): in on the second page once flag 0x643 is set
@@ -2238,6 +2246,7 @@ void answerResume(App& app, bool yes, bool cancelled = false);
 void resumeClick(App& app, float px, float py);
 void stepResume(App& app);
 int pictAnimFrame(int draws, int ticks, int frames);
+float pictAnimPosition(float draws, float ticks, float frames);
 void drawResumePrompt(App& app);
 void newPairParty(App& app, int pair, bool clearData);
 cr::GameState allPairsFlags(const App& app);
@@ -2272,6 +2281,7 @@ void stepCharSelect(App& app);
 void charSelectDrag(App& app, float my);
 void charSelectRelease(App& app);
 void closeCharSelect(App& app, int scenario);
+void finishCharSelectClose(App& app);
 void drawCharArt(App& app, float alpha, bool banner, float grey = 1, float top = 0);
 void drawCharSelect(App& app);
 void charSelectKey(App& app, SDL_Keycode key);

@@ -4,16 +4,37 @@
 #include <cmath>
 #include <cstdint>
 
+#include <SDL3/SDL_log.h>
+
 #include "core/text.hpp"
 #include "game/stage_tables.hpp"
 #include "gfx/font.hpp"
 #include "gfx/font_outline.hpp"
 #include "assets/texture.hpp"
+#include "assets/hd_texture.hpp"
 
 namespace cr {
 
 namespace {
 constexpr float kScale = 2.0f; // menu units -> 1024x768 screen
+
+// Separate icon atlases cut from window_hd.png. Coordinates here are full-resolution
+// source pixels; sheetPiece() receives the menu table's half-scale coordinates.
+constexpr float kItemsX = 0.0f, kItemsY = 496.0f, kItemsW = 1024.0f, kItemsH = 256.0f;
+constexpr float kRoundX = 0.0f, kRoundY = 752.0f, kRoundW = 1024.0f, kRoundH = 128.0f;
+constexpr float kItems2X = 512.0f, kItems2Y = 880.0f, kItems2W = 320.0f, kItems2H = 64.0f;
+constexpr float kStatusX = 0.0f, kStatusY = 1848.0f, kStatusW = 720.0f, kStatusH = 40.0f;
+constexpr float kControlsX = 736.0f, kControlsY = 1984.0f, kControlsCell = 64.0f;
+constexpr float kControlsAtlasW = 320.0f, kControlsAtlasH = 64.0f;
+constexpr float kFastForwardX = 672.0f, kFastForwardY = 1696.0f;
+constexpr float kFieldAtlasW = 560.0f, kFieldAtlasH = 112.0f, kFieldCell = 112.0f;
+constexpr float kFieldMapX = 1024.0f, kFieldMapY = 776.0f, kFieldSmallSize = 80.0f;
+constexpr float kFieldCampX = 904.0f, kFieldCampY = 1032.0f, kFieldCampSize = 112.0f;
+constexpr float kFieldSaveX = 936.0f, kFieldSaveY = 1152.0f;
+constexpr float kFieldEncounterOnX = 936.0f, kFieldEncounterOnY = 1240.0f;
+constexpr float kFieldEncounterOffX = 936.0f, kFieldEncounterOffY = 1328.0f;
+constexpr float kCircleExclamationX = 928.0f, kCircleExclamationY = 392.0f;
+constexpr float kCircleExclamationW = 96.0f, kCircleExclamationH = 96.0f;
 } // namespace
 
 void MenuPainter::release(Renderer& r) {
@@ -25,21 +46,287 @@ void MenuPainter::release(Renderer& r) {
     for (auto& [key, tex] : gradients_) r.destroy(tex);
     gradients_.clear();
     for (Texture& tex : promptButtonTex_) r.destroy(tex);
+    for (auto& [name, atlas] : iconAtlases_) r.destroy(atlas.texture);
+    iconAtlases_.clear();
+    iconAtlasDir_.clear();
+    r.destroy(resultDiscTex_);
+    resultDiscCorePixels_ = 0;
+    for (auto& [key, pair] : imageButtons_)
+        for (Texture& tex : pair.states) r.destroy(tex);
+    imageButtons_.clear();
+    r.destroy(scrollMarkerTex_);
+    scrollMarkerCoreW_ = scrollMarkerCoreH_ = 0;
     promptButtonTexCorePixels_.fill(0);
     promptButtonTexXbox_.fill(false);
 }
 
-void MenuPainter::piece(float x, float y, float u, float v, float w, float h, float alpha, float r, float g, float b) {
+
+// Called on entering a face-board screen. Successful textures stay cached; only misses are retried.
+void MenuPainter::retryMissingFaceBoardAssets() {
+    static const char* const names[] = {
+        "face_board_0", "face_board_2",
+        "face_logo_29", "face_logo_30", "face_logo_31", "face_logo_32"
+    };
+    for (const char* name : names) {
+        const auto it = iconAtlases_.find(name);
+        if (it != iconAtlases_.end() && !it->second.texture.id)
+            it->second.tried = false;
+    }
+}
+
+bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect) {
+    if (!r_ || !hdTexturesEnabled_ || hdDirectory_.empty() ||
+        name.empty() || expectedAspect <= 0.0f)
+        return false;
+
+    std::string dir = hdDirectory_;
+    if (dir.back() != '/' && dir.back() != '\\') dir.push_back('/');
+    if (dir != iconAtlasDir_) {
+        for (auto& [cachedName, atlas] : iconAtlases_) r_->destroy(atlas.texture);
+        iconAtlases_.clear();
+        iconAtlasDir_ = dir;
+    }
+
+    IconAtlas& atlas = iconAtlases_[name];
+    if (!atlas.tried) {
+        atlas.tried = true; // once until the next face-board screen is opened
+        Image image;
+        std::string why;
+        if (!loadNamedHdImage(dir, name, image, &why, false)) {
+            if (why.empty()) why = name + ".dds or " + name + ".png not found";
+            SDL_Log("HD icon atlas %s: %s in %s", name.c_str(), why.c_str(), dir.c_str());
+            return false;
+        }
+        const double aspect = image.height > 0 ? double(image.width) / double(image.height) : 0.0;
+        if (std::abs(aspect - double(expectedAspect)) > double(expectedAspect) * 0.02) {
+            SDL_Log("HD icon atlas %s: expected aspect %.5f, got %dx%d",
+                    name.c_str(), double(expectedAspect), image.width, image.height);
+            return false;
+        }
+        image.mipmaps = true;
+        atlas.texture = r_->upload(image);
+        if (!atlas.texture.id) {
+            SDL_Log("HD icon atlas %s: upload failed (%dx%d) in %s",
+                    name.c_str(), image.width, image.height, dir.c_str());
+        } else {
+            SDL_Log("HD icon atlas %s: loaded %dx%d from %s",
+                    name.c_str(), atlas.texture.width, atlas.texture.height, dir.c_str());
+        }
+    }
+    return atlas.texture.id != 0;
+}
+
+void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float v,
+                             float sourceW, float sourceH, float alpha, float r, float g, float b) {
     if (!r_ || !sheet_ || !sheet_->id || alpha <= 0.001f) return;
-    r_->drawQuadUV(*sheet_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale, u * kScale, v * kScale,
-                   w * kScale, h * kScale, r, g, b, alpha);
+
+    // Menu-table coordinates are half the pixels in window_hd.png.
+    const float px = u * kScale, py = v * kScale;
+    const float pw = sourceW * kScale, ph = sourceH * kScale;
+    const float epsilon = 0.01f;
+    float atlasX = 0.0f, atlasY = 0.0f, atlasW = 0.0f, atlasH = 0.0f;
+
+    auto inside = [&](float left, float top, float right, float bottom) {
+        return px >= left - epsilon && py >= top - epsilon &&
+               px + pw <= right + epsilon && py + ph <= bottom + epsilon;
+    };
+
+    // Field action icons: MAP, CAMP, SAVE, encounters on and encounters off.
+    // The source pieces have different native sizes; icons_field packs them into 112x112 cells,
+    // centring the four 80x80 icons without resampling and keeping CAMP at its native 112x112.
+    int fieldIconSlot = -1;
+    float fieldSrcX = 0.0f, fieldSrcY = 0.0f, fieldSrcSize = 0.0f;
+    if (inside(kFieldMapX, kFieldMapY, kFieldMapX + kFieldSmallSize, kFieldMapY + kFieldSmallSize)) {
+        fieldIconSlot = 0; fieldSrcX = kFieldMapX; fieldSrcY = kFieldMapY; fieldSrcSize = kFieldSmallSize;
+    } else if (inside(kFieldCampX, kFieldCampY, kFieldCampX + kFieldCampSize, kFieldCampY + kFieldCampSize)) {
+        fieldIconSlot = 1; fieldSrcX = kFieldCampX; fieldSrcY = kFieldCampY; fieldSrcSize = kFieldCampSize;
+    } else if (inside(kFieldSaveX, kFieldSaveY, kFieldSaveX + kFieldSmallSize, kFieldSaveY + kFieldSmallSize)) {
+        fieldIconSlot = 2; fieldSrcX = kFieldSaveX; fieldSrcY = kFieldSaveY; fieldSrcSize = kFieldSmallSize;
+    } else if (inside(kFieldEncounterOnX, kFieldEncounterOnY,
+                      kFieldEncounterOnX + kFieldSmallSize, kFieldEncounterOnY + kFieldSmallSize)) {
+        fieldIconSlot = 3; fieldSrcX = kFieldEncounterOnX; fieldSrcY = kFieldEncounterOnY; fieldSrcSize = kFieldSmallSize;
+    } else if (inside(kFieldEncounterOffX, kFieldEncounterOffY,
+                      kFieldEncounterOffX + kFieldSmallSize, kFieldEncounterOffY + kFieldSmallSize)) {
+        fieldIconSlot = 4; fieldSrcX = kFieldEncounterOffX; fieldSrcY = kFieldEncounterOffY; fieldSrcSize = kFieldSmallSize;
+    }
+    if (fieldIconSlot >= 0) {
+        const float pad = (kFieldCell - fieldSrcSize) * 0.5f;
+        atlasX = float(fieldIconSlot) * kFieldCell + pad + (px - fieldSrcX);
+        atlasY = pad + (py - fieldSrcY);
+        atlasW = kFieldAtlasW;
+        atlasH = kFieldAtlasH;
+        if (loadIconAtlas("icons_field", atlasW / atlasH)) {
+            const Texture& tex = iconAtlases_.at("icons_field").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+
+    // Circular "!" sign: distinct from the NPC speech balloon and the small "i" status marker.
+    if (inside(kCircleExclamationX, kCircleExclamationY,
+               kCircleExclamationX + kCircleExclamationW, kCircleExclamationY + kCircleExclamationH)) {
+        atlasX = px - kCircleExclamationX;
+        atlasY = py - kCircleExclamationY;
+        atlasW = kCircleExclamationW;
+        atlasH = kCircleExclamationH;
+        if (loadIconAtlas("icon_exclamation_circle", atlasW / atlasH)) {
+            const Texture& tex = iconAtlases_.at("icon_exclamation_circle").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+    // Four lower control icons: red/cyan return, square and minus, each a 64x64 source cell.
+    else if (inside(kControlsX, kControlsY, kControlsX + 4.0f * kControlsCell, kControlsY + kControlsCell)) {
+        const int slot = std::clamp(int((px - kControlsX) / kControlsCell), 0, 3);
+        const float cellX = kControlsX + float(slot) * kControlsCell;
+        if (px + pw <= cellX + kControlsCell + epsilon) {
+            atlasX = float(slot) * kControlsCell + (px - cellX);
+            atlasY = py - kControlsY;
+            atlasW = kControlsAtlasW;
+            atlasH = kControlsAtlasH;
+            if (loadIconAtlas("icons_controls", atlasW / atlasH)) {
+                const Texture& tex = iconAtlases_.at("icons_controls").texture;
+                const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+                r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                               atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+                return;
+            }
+        }
+    }
+    // Double-chevron fast-forward icon (the fifth cell of icons_controls).
+    else if (inside(kFastForwardX, kFastForwardY,
+                    kFastForwardX + kControlsCell, kFastForwardY + kControlsCell)) {
+        atlasX = 4.0f * kControlsCell + (px - kFastForwardX);
+        atlasY = py - kFastForwardY;
+        atlasW = kControlsAtlasW;
+        atlasH = kControlsAtlasH;
+        if (loadIconAtlas("icons_controls", atlasW / atlasH)) {
+            const Texture& tex = iconAtlases_.at("icons_controls").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+
+    // Element markers and battle status icons (18 cells, each 40x40 source pixels).
+    // drawBattleStatus() selects these with the original 20x20 menu-unit coordinates.
+    if (inside(kStatusX, kStatusY, kStatusX + kStatusW, kStatusY + kStatusH)) {
+        atlasX = px - kStatusX;
+        atlasY = py - kStatusY;
+        atlasW = kStatusW;
+        atlasH = kStatusH;
+        if (loadIconAtlas("status_icons", atlasW / atlasH)) {
+            const Texture& tex = iconAtlases_.at("status_icons").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+    // Four upper rows of item icons (16 columns x 4 rows).
+    else if (inside(kItemsX, kItemsY, kItemsX + kItemsW, kItemsY + kItemsH)) {
+        atlasX = px - kItemsX;
+        atlasY = py - kItemsY;
+        atlasW = kItemsW;
+        atlasH = kItemsH;
+        if (loadIconAtlas("icons_items", atlasW / atlasH)) {
+            const Texture& tex = iconAtlases_.at("icons_items").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+    // Two rows of round menu icons.
+    else if (inside(kRoundX, kRoundY, kRoundX + kRoundW, kRoundY + kRoundH)) {
+        atlasX = px - kRoundX;
+        atlasY = py - kRoundY;
+        atlasW = kRoundW;
+        atlasH = kRoundH;
+        if (loadIconAtlas("icons_round", atlasW / atlasH)) {
+            const Texture& tex = iconAtlases_.at("icons_round").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+    // Five gold/orange equipment icons, including the ring on the right.
+    else if (inside(kItems2X, kItems2Y, kItems2X + kItems2W, kItems2Y + kItems2H)) {
+        atlasX = px - kItems2X;
+        atlasY = py - kItems2Y;
+        atlasW = kItems2W;
+        atlasH = kItems2H;
+        if (loadIconAtlas("icons_items2", atlasW / atlasH)) {
+            const Texture& tex = iconAtlases_.at("icons_items2").texture;
+            const float sx = float(tex.width) / atlasW, sy = float(tex.height) / atlasH;
+            r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                           atlasX * sx, atlasY * sy, pw * sx, ph * sy, r, g, b, alpha);
+            return;
+        }
+    }
+    // Missing HD replacement or a rectangle outside the four named areas:
+    // keep the original atlas, including character portraits, unchanged.
+    r_->drawQuadUV(*sheet_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                   px, py, pw, ph, r, g, b, alpha);
+}
+
+void MenuPainter::piece(float x, float y, float u, float v, float w, float h, float alpha, float r, float g, float b) {
+    sheetPiece(x, y, w, h, u, v, w, h, alpha, r, g, b);
 }
 
 void MenuPainter::pieceTo(float x, float y, float w, float h, float u, float v, float uw, float vh, float alpha, float r,
                           float g, float b) {
-    if (!r_ || !sheet_ || !sheet_->id || alpha <= 0.001f) return;
-    r_->drawQuadUV(*sheet_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale, u * kScale, v * kScale,
-                   uw * kScale, vh * kScale, r, g, b, alpha);
+    sheetPiece(x, y, w, h, u, v, uw, vh, alpha, r, g, b);
+}
+
+bool MenuPainter::namedIcon(const std::string& name, float x, float y, float w, float h,
+                            float expectedAspect, float alpha) {
+    if (!r_ || alpha <= 0.001f || w <= 0.0f || h <= 0.0f ||
+        !loadIconAtlas(name, expectedAspect))
+        return false;
+
+    const Texture& tex = iconAtlases_.at(name).texture;
+    r_->drawQuad(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                 1, 1, 1, alpha);
+    return true;
+}
+
+bool MenuPainter::namedIconScreen(const std::string& name, float x, float y, float w, float h,
+                                  float sourceWidth, float sourceHeight, float alpha) {
+    if (!r_ || alpha <= 0.001f || w <= 0.0f || h <= 0.0f ||
+        !loadIconAtlas(name, sourceWidth / sourceHeight))
+        return false;
+
+    const Texture& tex = iconAtlases_.at(name).texture;
+    SDL_Log("HD named icon %s: drawing full texture %dx%d in screen coordinates from %s",
+            name.c_str(), tex.width, tex.height, iconAtlasDir_.c_str());
+    // drawWinPiece() uses raw renderer coordinates, not MenuPainter's half-scale menu units.
+    r_->drawQuad(tex, x, y, w, h, 1, 1, 1, alpha);
+    return true;
+}
+
+bool MenuPainter::atlasIconScreenPiece(const std::string& name, float x, float y, float w, float h,
+                                          float atlasWidth, float atlasHeight, float u, float v,
+                                          float sourceWidth, float sourceHeight, float alpha) {
+    if (!r_ || alpha <= 0.001f || w <= 0.0f || h <= 0.0f ||
+        atlasWidth <= 0.0f || atlasHeight <= 0.0f || sourceWidth <= 0.0f || sourceHeight <= 0.0f ||
+        u < 0.0f || v < 0.0f || u + sourceWidth > atlasWidth || v + sourceHeight > atlasHeight ||
+        !loadIconAtlas(name, atlasWidth / atlasHeight))
+        return false;
+
+    const Texture& tex = iconAtlases_.at(name).texture;
+    const float sx = float(tex.width) / atlasWidth, sy = float(tex.height) / atlasHeight;
+    SDL_Log("HD icon atlas %s: drawing cell %.0f,%.0f %.0fx%.0f in screen coordinates from %s",
+            name.c_str(), u, v, sourceWidth, sourceHeight, iconAtlasDir_.c_str());
+    r_->drawQuadUV(tex, x, y, w, h, u * sx, v * sy, sourceWidth * sx, sourceHeight * sy,
+                   1, 1, 1, alpha);
+    return true;
 }
 
 void MenuPainter::image(const Texture& tex, float x, float y, float w, float h, float alpha) {
@@ -67,8 +354,7 @@ void MenuPainter::picture(int pict, float x, float y, float alpha) {
 void MenuPainter::stretch(int pict, float x, float y, float w, float h, float alpha) {
     if (pict < 0 || pict >= kNumMenuPictures || !r_ || !sheet_ || !sheet_->id || alpha <= 0.001f) return;
     const short* p = kMenuPicture[pict];
-    r_->drawQuadUV(*sheet_, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale, p[0] * kScale, p[1] * kScale,
-                   p[2] * kScale, p[3] * kScale, 1, 1, 1, alpha);
+    sheetPiece(x, y, w, h, p[0], p[1], p[2], p[3], alpha, 1, 1, 1);
 }
 
 void MenuPainter::quad(float x, float y, float w, float h, const float* left, const float* right) {
@@ -112,6 +398,187 @@ void MenuPainter::quad(float x, float y, float w, float h, const float* left, co
                  1, 1, 1, opacity);
 }
 
+// Recreate the source atlas's 144-unit black disc as a cached alpha texture.
+// Its interior is uniformly 0xB1 opaque and its edge is antialiased at the source's 288px density.
+// The message-board marker is picture 13 (20x22). Its arrow has five atlas poses:
+// it moves down by one unit at a time, then returns. Keep one antialiased arrow texture and
+// translate it by a fractional frame so 60/120 Hz rendering is not limited to the five atlas poses.
+// The underline remains still; polygon insets give the arrow a sharp, pointed outline.
+void MenuPainter::scrollDownMarker(float x, float y, float frame, float alpha) {
+    if (!r_ || alpha <= 0.001f) return;
+    constexpr int kSupersample = 8;
+    constexpr int kPadPixels = 2;
+    constexpr int kSamplesPerPixel = kSupersample * kSupersample;
+    const float outputScale = r_->pixelScale() * K();
+    const int coreW = std::max(8, int(std::ceil(20.0f * kScale * outputScale)));
+    const int coreH = std::max(8, int(std::ceil(11.0f * kScale * outputScale)));
+
+    if (!scrollMarkerTex_.id || scrollMarkerCoreW_ != coreW || scrollMarkerCoreH_ != coreH) {
+        r_->destroy(scrollMarkerTex_);
+        scrollMarkerCoreW_ = scrollMarkerCoreH_ = 0;
+
+        Image high;
+        high.width = (coreW + 2 * kPadPixels) * kSupersample;
+        high.height = (coreH + 2 * kPadPixels) * kSupersample;
+        high.rgba.resize(size_t(high.width) * size_t(high.height) * 4, 0);
+        const float unitX = float(coreW) / 20.0f;
+        const float unitY = float(coreH) / 11.0f;
+        const float padX = float(kPadPixels) / unitX;
+        const float padY = float(kPadPixels) / unitY;
+
+        // Outer triangle and its inset: unlike a stroked line with round caps, both
+        // polygons retain the original's pointed base corners and tip.
+        const float ax = 0.0f, ay = 0.0f;
+        const float bx = 18.0f, by = 0.0f;
+        const float cx = 9.0f, cy = 10.5f;
+        const float iax = 0.8f, iay = 0.8f;
+        const float ibx = 17.2f, iby = 0.8f;
+        const float icx = 9.0f, icy = 9.2f;
+        auto cross = [](float x0, float y0, float x1, float y1, float px, float py) {
+            return (x1 - x0) * (py - y0) - (y1 - y0) * (px - x0);
+        };
+        auto insideTriangle = [&](float px, float py, float x0, float y0,
+                                  float x1, float y1, float x2, float y2) {
+            const float c0 = cross(x0, y0, x1, y1, px, py);
+            const float c1 = cross(x1, y1, x2, y2, px, py);
+            const float c2 = cross(x2, y2, x0, y0, px, py);
+            return (c0 >= 0.0f && c1 >= 0.0f && c2 >= 0.0f) ||
+                   (c0 <= 0.0f && c1 <= 0.0f && c2 <= 0.0f);
+        };
+
+        for (int sy = 0; sy < high.height; ++sy) {
+            const float py = (float(sy) + 0.5f) / (float(kSupersample) * unitY) - padY;
+            for (int sx = 0; sx < high.width; ++sx) {
+                const float px = (float(sx) + 0.5f) / (float(kSupersample) * unitX) - padX;
+                if (!insideTriangle(px, py, ax, ay, bx, by, cx, cy)) continue;
+                const bool fill = insideTriangle(px, py, iax, iay, ibx, iby, icx, icy);
+                uint8_t* pixel = high.rgba.data() +
+                    (size_t(sy) * size_t(high.width) + size_t(sx)) * 4;
+                pixel[0] = pixel[1] = pixel[2] = fill ? 0xD9 : 0;
+                pixel[3] = 255;
+            }
+        }
+
+        Image arrow;
+        arrow.width = coreW + 2 * kPadPixels;
+        arrow.height = coreH + 2 * kPadPixels;
+        arrow.rgba.resize(size_t(arrow.width) * size_t(arrow.height) * 4, 0);
+        for (int oy = 0; oy < arrow.height; ++oy) {
+            for (int ox = 0; ox < arrow.width; ++ox) {
+                int covered = 0, red = 0, green = 0, blue = 0;
+                for (int yy = 0; yy < kSupersample; ++yy) {
+                    for (int xx = 0; xx < kSupersample; ++xx) {
+                        const int hx = ox * kSupersample + xx;
+                        const int hy = oy * kSupersample + yy;
+                        const uint8_t* sample = high.rgba.data() +
+                            (size_t(hy) * size_t(high.width) + size_t(hx)) * 4;
+                        if (!sample[3]) continue;
+                        ++covered;
+                        red += sample[0];
+                        green += sample[1];
+                        blue += sample[2];
+                    }
+                }
+                uint8_t* pixel = arrow.rgba.data() +
+                    (size_t(oy) * size_t(arrow.width) + size_t(ox)) * 4;
+                pixel[3] = uint8_t((covered * 255 + kSamplesPerPixel / 2) / kSamplesPerPixel);
+                if (covered) {
+                    pixel[0] = uint8_t((red + covered / 2) / covered);
+                    pixel[1] = uint8_t((green + covered / 2) / covered);
+                    pixel[2] = uint8_t((blue + covered / 2) / covered);
+                }
+            }
+        }
+        scrollMarkerTex_ = r_->upload(arrow);
+        if (!scrollMarkerTex_.id) return;
+        scrollMarkerCoreW_ = coreW;
+        scrollMarkerCoreH_ = coreH;
+    }
+
+    const float arrowFrame = std::clamp(frame, 0.0f, 4.0f);
+    const float padMenu = float(kPadPixels) / (r_->pixelScale() * K() * kScale);
+    r_->drawQuad(scrollMarkerTex_, X(x - padMenu) * kScale,
+                 Y(y + arrowFrame - padMenu) * kScale,
+                 (20.0f + 2.0f * padMenu) * K() * kScale,
+                 (11.0f + 2.0f * padMenu) * K() * kScale, 1, 1, 1, alpha);
+
+    // The 14x4 underline stays fixed while the arrow moves: black frame, dark-grey inset.
+    r_->fillRect(X(x + 2.0f) * kScale, Y(y + 13.0f) * kScale,
+                 14.0f * K() * kScale, 4.0f * K() * kScale, 0, 0, 0, alpha);
+    constexpr float inset = 0x85 / 255.0f;
+    r_->fillRect(X(x + 3.0f) * kScale, Y(y + 14.0f) * kScale,
+                 12.0f * K() * kScale, 2.0f * K() * kScale, inset, inset, inset, alpha);
+}
+
+void MenuPainter::disc(float x, float y, float diameter, float alpha) {
+    if (!r_ || alpha <= 0.001f || diameter <= 0.0f) return;
+    constexpr int kSupersample = 8;
+    constexpr int kPadPixels = 2;
+    constexpr int kSamplesPerPixel = kSupersample * kSupersample;
+    const float outputScale = r_->pixelScale() * K();
+    const int corePixels = std::max(8, int(std::ceil(diameter * kScale * outputScale)));
+    if (!resultDiscTex_.id || resultDiscCorePixels_ != corePixels) {
+        r_->destroy(resultDiscTex_);
+        resultDiscCorePixels_ = 0;
+
+        Image high;
+        high.width = (corePixels + 2 * kPadPixels) * kSupersample;
+        high.height = high.width;
+        high.rgba.resize(size_t(high.width) * size_t(high.height) * 4, 0);
+        const float centre = float(corePixels) * 0.5f + float(kPadPixels);
+        // Keep the source circle's 143.5/144 radius ratio and 0xB1 interior alpha.
+        const float radius = float(corePixels) * (143.5f / 288.0f);
+        constexpr uint8_t kAtlasAlpha = 0xB1;
+
+        for (int sy = 0; sy < high.height; ++sy) {
+            const float py = (float(sy) + 0.5f) / float(kSupersample);
+            for (int sx = 0; sx < high.width; ++sx) {
+                const float px = (float(sx) + 0.5f) / float(kSupersample);
+                const float dx = px - centre, dy = py - centre;
+                if (dx * dx + dy * dy > radius * radius) continue;
+                uint8_t* pixel = high.rgba.data() +
+                    (size_t(sy) * size_t(high.width) + size_t(sx)) * 4;
+                pixel[0] = 0;
+                pixel[1] = 0;
+                pixel[2] = 0;
+                pixel[3] = kAtlasAlpha;
+            }
+        }
+
+        Image circle;
+        circle.width = corePixels + 2 * kPadPixels;
+        circle.height = circle.width;
+        circle.rgba.resize(size_t(circle.width) * size_t(circle.height) * 4, 0);
+        for (int oy = 0; oy < circle.height; ++oy) {
+            for (int ox = 0; ox < circle.width; ++ox) {
+                int alphaSum = 0;
+                for (int yy = 0; yy < kSupersample; ++yy) {
+                    for (int xx = 0; xx < kSupersample; ++xx) {
+                        const int hx = ox * kSupersample + xx;
+                        const int hy = oy * kSupersample + yy;
+                        const uint8_t* sample = high.rgba.data() +
+                            (size_t(hy) * size_t(high.width) + size_t(hx)) * 4;
+                        alphaSum += sample[3];
+                    }
+                }
+                uint8_t* pixel = circle.rgba.data() +
+                    (size_t(oy) * size_t(circle.width) + size_t(ox)) * 4;
+                pixel[0] = 0;
+                pixel[1] = 0;
+                pixel[2] = 0;
+                pixel[3] = uint8_t((alphaSum + kSamplesPerPixel / 2) / kSamplesPerPixel);
+            }
+        }
+        resultDiscTex_ = r_->upload(circle);
+        if (!resultDiscTex_.id) return;
+        resultDiscCorePixels_ = corePixels;
+    }
+
+    const float padMenu = float(kPadPixels) / (r_->pixelScale() * K() * kScale);
+    r_->drawQuad(resultDiscTex_, X(x - padMenu) * kScale, Y(y - padMenu) * kScale,
+                 (diameter + 2.0f * padMenu) * K() * kScale,
+                 (diameter + 2.0f * padMenu) * K() * kScale, 1, 1, 1, alpha);
+}
 void MenuPainter::slant(float x, float y, float w, float h, float lean, const float* left, const float* right) {
     if (!r_) return;
     const int strips = left[3] == right[3] && left[0] == right[0] && left[1] == right[1] && left[2] == right[2]
@@ -275,15 +742,19 @@ void MenuPainter::rowBar(float x, float y, const std::string& label, float alpha
 
 void MenuPainter::button(float x, float y, int word, const std::string& label, bool selected, float alpha, bool highlight,
                           bool verticalGradient) {
-    // Base: left cap, 14 slices, right cap
-    piece(x + 4, y, 0, 184, 24, 40, alpha);
-    for (int k = 0; k < 14; ++k) piece(x + 28 + 4 * k, y, 28, 184, 4, 40, alpha);
-    piece(x + 84, y, 28, 184, 24, 40, alpha);
-    // Face: normal or selected strip
-    const float r = highlight ? 0x4B / 255.0f : 1, b = highlight ? 0xEB / 255.0f : 1;
-    piece(x, y + 4, 996, selected ? 932.0f : 900.0f, 16, 32, alpha, r, 1, b);
-    for (int k = 0; k < 20; ++k) piece(x + 16 + 4 * k, y + 4, selected ? 120.0f : 76.0f, 188, 4, 32, alpha, r, 1, b);
-    piece(x + 96, y + 4, selected ? 124.0f : 80.0f, 188, 16, 32, alpha, r, 1, b);
+    // Options controls use the same pair as the main plates, scaled to their 112 x 40 footprint.
+    // Keep the original segmented drawing as the fallback when the optional HD pair is absent.
+    if (!imageButton("button", x, y, 112, 40, selected || highlight, alpha, 1.0f, true)) {
+        // Base: left cap, 14 slices, right cap
+        piece(x + 4, y, 0, 184, 24, 40, alpha);
+        for (int k = 0; k < 14; ++k) piece(x + 28 + 4 * k, y, 28, 184, 4, 40, alpha);
+        piece(x + 84, y, 28, 184, 24, 40, alpha);
+        // Face: normal or selected strip
+        const float r = highlight ? 0x4B / 255.0f : 1, b = highlight ? 0xEB / 255.0f : 1;
+        piece(x, y + 4, 996, selected ? 932.0f : 900.0f, 16, 32, alpha, r, 1, b);
+        for (int k = 0; k < 20; ++k) piece(x + 16 + 4 * k, y + 4, selected ? 120.0f : 76.0f, 188, 4, 32, alpha, r, 1, b);
+        piece(x + 96, y + 4, selected ? 124.0f : 80.0f, 188, 16, 32, alpha, r, 1, b);
+    }
     if (word >= 0) {
         piece(x + 10, y + 8, float(word % 5) * 88, 512 + float(word / 5) * 24, 88, 24, alpha);
     } else if (!label.empty()) { // our labels: the game's font, centred on the face
@@ -297,12 +768,16 @@ void MenuPainter::button(float x, float y, int word, const std::string& label, b
 void MenuPainter::plate(float x, float y, int icon, int word, bool selected, float alpha, bool dimmed,
                         const std::string& text, bool gradientText) {
     const float a = dimmed ? alpha * 0.45f : alpha;
-    piece(x, y, 0, 184, 24, 40, a);
-    for (int k = 0; k < 21; ++k) piece(x + 24 + 4 * k, y, 28, 184, 4, 40, a);
-    piece(x + 108, y, 28, 184, 24, 40, a);
-    piece(x + 28, y, selected ? 96.0f : 52.0f, 184, 24, 40, a);
-    for (int k = 0; k < 17; ++k) piece(x + 52 + 4 * k, y, selected ? 120.0f : 76.0f, 184, 4, 40, a);
-    piece(x + 120, y, selected ? 124.0f : 80.0f, 184, 16, 40, a);
+    // Main menu / camp / shop / confirmation plates: 136 x 40.
+    // Icons and labels remain independent overlays, just as on the original segmented plate.
+    if (!imageButton("button", x, y, 136, 40, selected, a)) {
+        piece(x, y, 0, 184, 24, 40, a);
+        for (int k = 0; k < 21; ++k) piece(x + 24 + 4 * k, y, 28, 184, 4, 40, a);
+        piece(x + 108, y, 28, 184, 24, 40, a);
+        piece(x + 28, y, selected ? 96.0f : 52.0f, 184, 24, 40, a);
+        for (int k = 0; k < 17; ++k) piece(x + 52 + 4 * k, y, selected ? 120.0f : 76.0f, 184, 4, 40, a);
+        piece(x + 120, y, selected ? 124.0f : 80.0f, 184, 16, 40, a);
+    }
     if (icon >= 0) piece(x + 8, y + 4, float(icon % 16) * 32, 376 + float(icon / 16) * 32, 32, 32, a);
     if (word >= 0) piece(x + 40, y + 8, float(word % 5) * 88, 512 + float(word / 5) * 24, 88, 24, a);
     else if (!text.empty()) {
@@ -313,6 +788,94 @@ void MenuPainter::plate(float x, float y, int icon, int word, bool selected, flo
         // Align the capital glyph's midpoint with the light/dark seam across the oval face.
         textCentred(text, x + 40 + (88 - wide) / 2, y + 17, false, a, size, gradientText);
     }
+}
+
+bool MenuPainter::imageButton(const std::string& directory, const std::string& stem,
+                              float x, float y, float w, float h, bool active, float alpha, float tint,
+                              bool mirrorRightHalf) {
+    return imageButtonPair(directory, stem + "_normal", stem + "_active", x, y, w, h,
+                           active, alpha, tint, mirrorRightHalf);
+}
+
+bool MenuPainter::imageButton(const std::string& stem, float x, float y, float w, float h,
+                              bool active, float alpha, float tint, bool mirrorRightHalf) {
+    return imageButton(hdDirectory_, stem, x, y, w, h, active, alpha, tint, mirrorRightHalf);
+}
+
+bool MenuPainter::imageButtonPair(const std::string& normalName, const std::string& activeName,
+                                  float x, float y, float w, float h, bool active, float alpha, float tint,
+                                  bool mirrorRightHalf) {
+    return imageButtonPair(hdDirectory_, normalName, activeName, x, y, w, h,
+                           active, alpha, tint, mirrorRightHalf);
+}
+
+bool MenuPainter::imageButtonPair(const std::string& directory, const std::string& normalName,
+                                  const std::string& activeName, float x, float y, float w, float h,
+                                  bool active, float alpha, float tint, bool mirrorRightHalf) {
+    // HD button images are optional replacements only. When HD Textures is off,
+    // return false so the caller draws its original window-atlas button instead.
+    if (!r_ || !hdTexturesEnabled_ || directory.empty() || normalName.empty() || activeName.empty() ||
+        alpha <= 0.001f || w <= 0.0f || h <= 0.0f)
+        return false;
+
+    std::string dir = directory;
+    if (dir.back() != '/' && dir.back() != '\\') dir.push_back('/');
+    const std::string key = dir + normalName + "|" + activeName +
+                            (mirrorRightHalf ? "|mirror-right-half" : "|original");
+    ImageButtonPair& pair = imageButtons_[key];
+    if (!pair.tried) {
+        pair.tried = true;
+        Image normal, highlighted;
+        std::string why;
+        const bool gotNormal = loadNamedHdImage(dir, normalName, normal, &why, false);
+        const bool gotActive = gotNormal && loadNamedHdImage(dir, activeName, highlighted, &why, false);
+        if (!gotNormal || !gotActive) {
+            SDL_Log("button pair: expected %s and %s PNG/DDS images in %s",
+                    normalName.c_str(), activeName.c_str(), dir.c_str());
+            return false;
+        }
+        // The EXE Options controls can opt in to building a symmetric button from
+        // the source's right half. Game/menu buttons keep the original HD artwork.
+        if (mirrorRightHalf && (normal.width != highlighted.width || normal.height != highlighted.height)) {
+            SDL_Log("button pair: %s (%dx%d) and %s (%dx%d) must have matching dimensions",
+                    normalName.c_str(), normal.width, normal.height,
+                    activeName.c_str(), highlighted.width, highlighted.height);
+            return false;
+        }
+        auto mirrorRightSide = [](Image& image) {
+            if (image.width < 2 || image.height < 1) return false;
+            const size_t rowBytes = size_t(image.width) * 4u;
+            if (image.rgba.size() != rowBytes * size_t(image.height)) return false;
+            const int half = image.width / 2;
+            for (int y = 0; y < image.height; ++y) {
+                uint8_t* row = image.rgba.data() + size_t(y) * rowBytes;
+                for (int x = 0; x < half; ++x) {
+                    const size_t dst = size_t(x) * 4u;
+                    const size_t src = size_t(image.width - 1 - x) * 4u;
+                    std::copy_n(row + src, 4, row + dst);
+                }
+            }
+            return true;
+        };
+        if (mirrorRightHalf && (!mirrorRightSide(normal) || !mirrorRightSide(highlighted))) {
+            SDL_Log("button pair: invalid RGBA image data for %s / %s",
+                    normalName.c_str(), activeName.c_str());
+            return false;
+        }
+        pair.states[0] = r_->upload(normal);
+        pair.states[1] = r_->upload(highlighted);
+        if (!pair.states[0].id || !pair.states[1].id) {
+            r_->destroy(pair.states[0]);
+            r_->destroy(pair.states[1]);
+            return false;
+        }
+    }
+
+    const Texture& tex = pair.states[active ? 1 : 0];
+    if (!tex.id) return false;
+    r_->drawQuad(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                 tint, tint, tint, alpha);
+    return true;
 }
 
 void MenuPainter::gauge(float x, float y, int value, float alpha, bool active, float fillTo) {

@@ -17,16 +17,21 @@ class Font;
 
 class MenuPainter {
 public:
-    void begin(Renderer& r, const Texture& sheet, const Font* font, bool cleanOutline) {
+    void begin(Renderer& r, const Texture& sheet, const Font* font, bool cleanOutline,
+               const std::string& hdDirectory = std::string(), bool hdTexturesEnabled = false) {
         r_ = &r;
         sheet_ = &sheet;
         font_ = font;
         cleanOutline_ = cleanOutline;
+        hdDirectory_ = hdDirectory;
+        hdTexturesEnabled_ = hdTexturesEnabled;
     }
     void setXboxPrompts(bool enabled) { xboxPrompts_ = enabled; }
     // Draw the layout's primary / secondary face button: PS X / O or Xbox A / B.
     void buttonPrompt(float x, float y, float size, bool secondary, float alpha = 1);
     void release(Renderer& r); // the cached text
+    // Retry only previously missing face-board HD files when their screen is opened again.
+    void retryMissingFaceBoardAssets();
     // Everything drawn after this is scaled by k about (x, y) (our denser Options pages draw
     // the game's controls at 85%); k = 1 turns it off
     void setScale(float x, float y, float k) { sx_ = x; sy_ = y; k_ = k; }
@@ -50,6 +55,15 @@ public:
     void pieceTo(float x, float y, float w, float h, float u, float v, float uw, float vh, float alpha = 1, float r = 1,
                  float g = 1, float b = 1);
     // A whole texture (another MuTex sheet) drawn w x h at (x, y)
+    // Draw a standalone named HD icon as a whole image; only its aspect ratio is validated.
+    bool namedIcon(const std::string& name, float x, float y, float w, float h,
+                   float expectedAspect, float alpha = 1);
+    // Draw the same named HD icon in raw renderer coordinates (the field's projected NPC prompts).
+    bool namedIconScreen(const std::string& name, float x, float y, float w, float h,
+                         float sourceWidth, float sourceHeight, float alpha = 1);
+    bool atlasIconScreenPiece(const std::string& name, float x, float y, float w, float h,
+                              float atlasWidth, float atlasHeight, float u, float v,
+                              float sourceWidth, float sourceHeight, float alpha = 1);
     void image(const Texture& tex, float x, float y, float w, float h, float alpha = 1);
     // A w x h piece of another texture, in its own (logical) pixels, at (x, y)
     void imagePiece(const Texture& tex, float x, float y, float u, float v, float w, float h, float alpha = 1);
@@ -62,6 +76,10 @@ public:
     void stretch(int pict, float x, float y, float w, float h, float alpha = 1);
     // Plain colour quad, colours per left / right edge (tex2d_add4 on slot 45)
     void quad(float x, float y, float w, float h, const float* left, const float* right);
+    // Cached, antialiased translucent black circle used by the battle results overlay.
+    void disc(float x, float y, float diameter, float alpha = 1);
+    // Antialiased, sharp-corner down-arrow and underline; fractional position spans five source poses (0..4).
+    void scrollDownMarker(float x, float y, float frame, float alpha = 1);
     // ... a parallelogram: the bottom edge (x, y + h)..(x + w, y + h), the top `lean` to the right
     // (tex2d_add4's four corners: the battle's HP / MP bars)
     void slant(float x, float y, float w, float h, float lean, const float* left, const float* right);
@@ -112,6 +130,24 @@ public:
     // (no word picture for it: `text` instead)
     void plate(float x, float y, int icon, int word, bool selected, float alpha, bool dimmed,
                const std::string& text = std::string(), bool gradientText = false);
+    // Draw one state of a ready-made button pair from textures/hd/<stem>_normal.(dds|png)
+    // and <stem>_active.(dds|png). The background is the only thing drawn: callers render
+    // localized labels / icons over it. Any target size is accepted, so matching pairs can be
+    // reused by different menus (e.g. "button", "button_small", "button_wide").
+    bool imageButton(const std::string& directory, const std::string& stem,
+                     float x, float y, float w, float h, bool active, float alpha = 1, float tint = 1,
+                     bool mirrorRightHalf = false);
+    // A named pair whose normal/active files do not share the usual "_normal"/"_active" suffix pattern.
+    // Used by wide target plates: button_wide + button_active_wide.
+    bool imageButtonPair(const std::string& directory, const std::string& normalName, const std::string& activeName,
+                         float x, float y, float w, float h, bool active, float alpha = 1, float tint = 1,
+                         bool mirrorRightHalf = false);
+    // The painter's current HD folder, set by begin().
+    bool imageButton(const std::string& stem, float x, float y, float w, float h, bool active,
+                     float alpha = 1, float tint = 1, bool mirrorRightHalf = false);
+    bool imageButtonPair(const std::string& normalName, const std::string& activeName,
+                         float x, float y, float w, float h, bool active, float alpha = 1, float tint = 1,
+                         bool mirrorRightHalf = false);
     // ComUty_SideGuageDraw: the track at (x, y), the fill and knob for `value` 0..100
     // (active: the Vita's light cyan fill on the cursor's gauge; fill: where the fill ends, easing to the knob - < 0 at it)
     void gauge(float x, float y, int value, float alpha, bool active, float fill = -1);
@@ -133,11 +169,22 @@ private:
     bool outline_ = true;
     bool cleanOutline_ = true;
     void edge(const Texture& tex, float x, float y, float w, float h, float k, float alpha);
+    bool loadIconAtlas(const std::string& name, float expectedAspect);
+    void sheetPiece(float x, float y, float w, float h, float u, float v, float sourceW, float sourceH,
+                    float alpha, float r, float g, float b);
     float X(float x) const { return fx_ + (sx_ + (x - sx_) * k_ + dx_) * fk_; }
     float Y(float y) const { return fy_ + (sy_ + (y - sy_) * k_ + dy_) * fk_; }
     float K() const { return k_ * fk_; }
     Renderer* r_ = nullptr;
     const Texture* sheet_ = nullptr;
+    std::string hdDirectory_;
+    struct IconAtlas {
+        Texture texture;
+        bool tried = false;
+    };
+    std::map<std::string, IconAtlas> iconAtlases_;
+    std::string iconAtlasDir_;
+    bool hdTexturesEnabled_ = false;
     const Font* font_ = nullptr;
     struct Cached {
         Texture tex;
@@ -148,6 +195,16 @@ private:
     };
     std::map<std::string, Cached> text_;
     std::map<std::array<uint8_t, 8>, Texture> gradients_;
+    Texture resultDiscTex_;
+    int resultDiscCorePixels_ = 0;
+    struct ImageButtonPair {
+        std::array<Texture, 2> states{}; // 0 normal, 1 active (turquoise highlight)
+        bool tried = false;
+    };
+    std::map<std::string, ImageButtonPair> imageButtons_;
+    Texture scrollMarkerTex_;
+    int scrollMarkerCoreW_ = 0;
+    int scrollMarkerCoreH_ = 0;
     std::array<Texture, 2> promptButtonTex_{};
     std::array<int, 2> promptButtonTexCorePixels_{};
     std::array<bool, 2> promptButtonTexXbox_{};

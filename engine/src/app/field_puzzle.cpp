@@ -1377,6 +1377,9 @@ void ViewerHost::tex2d(int slot, uint16_t f, int image, const int16_t (*extra)[3
         }
         if (loaded || loadImage(app, cr::kTex2dImage[image], img)) p.tex = app.renderer.upload(img);
         p.image = image;
+        // Remember the actual title card selected by j001_t99.evt so its HD base can remain
+        // behind Title / Options / Scenarios after the script releases its Tex2D slot.
+        if (image == 3 || image == 4) app.titleArtHdIndex = image == 3 ? 0 : 1;
         // (0x8000 only sizes it - a full-screen card; a load alone shows nothing: tex2d_img_prc
         // draws a slot once 0x200 / 0x400 has turned it on - Uty_TexDisp draws loaded ones itself)
     }
@@ -1705,7 +1708,12 @@ bool ViewerHost::menu(int n) {
         app.titleOpen = true;
         app.titleCursor = 0;
         app.titleAnim = 0;
+        app.titleClock = 0;
         app.titleStage = 0;
+        // Every EVT entry into Title begins a fresh splash, even when it did not come through
+        // bootTitle() (e.g. returning from the title's New / Load flow).
+        app.titleHdTextDismissed = false;
+        app.titleHdTextFadeDone = false;
         return true;
     }
     if (n == 1) { openWorldSelect(app); return true; }
@@ -1961,7 +1969,7 @@ void drawFieldMenu(App& app) {
     if (!app.windowTex.id) return;
     cr::Renderer& r = app.renderer;
     cr::MenuPainter& m = app.menu;
-    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline);
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     const bool phone = app.renderer.phoneLayout();
     const float ex = androidEdgeX(app), ey = androidEdgeY(app); // (Android: the phone's corners)
     // (the Vita's __menuf_mainPut draws no low battery)
@@ -3691,7 +3699,6 @@ void stepEvents(App& app) {
     stepTyping(app);
     if (skipping && !app.dialogue.empty() && pageTyped(app) && !(pageInfo(app) && pageInfo(app)->closeAfter >= 0))
         advanceDialogue(app);
-    if (app.titleOpen) ++app.titleAnim; // the title menu fades in
     app.titleOut = app.titleOpen && (app.resumeNotice || app.resumePrompt) ? app.titleOut + 1 : 0; // (its plates going for the offer)
     stepResume(app); // the Progress Tracker's offer: its message, windows, and the load / Start after the answer
     if (app.titleReturnIn > 0 && --app.titleReturnIn == 0) { app.optionsOpen = false; bootTitle(app); } // Options' Return to Title, after its black
