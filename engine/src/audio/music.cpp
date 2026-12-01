@@ -8,8 +8,10 @@
 #include <cstring>
 
 #include "audio/at9.hpp"
+#include "audio/external_music.hpp"
 #include "core/file.hpp"
 #include "core/timing.hpp"
+#include "platform/paths.hpp"
 
 #ifdef CR_HAVE_FAAD2
 #include <neaacdec.h>
@@ -150,6 +152,9 @@ struct MusicPlayer::Impl {
     size_t sf = 0;
     int64_t pos = 0, end = 0;
     std::vector<int16_t> block;
+    // User-supplied music/bgmNN.flac or .m4a; same SDL stream and gain path as built-in tracks.
+    ExternalMusic external;
+    std::vector<int16_t> externalBuf;
     // Android's track: Ogg Vorbis from its file's +0x400, looping at `oggLoop` (-1 plays once)
     stb_vorbis* ogg = nullptr;
     std::vector<uint8_t> oggBytes;
@@ -193,6 +198,7 @@ struct MusicPlayer::Impl {
 #endif
     ~Impl() {
         closeOgg();
+        external = ExternalMusic();
 #ifdef CR_HAVE_FAAD2
         if (dec) NeAACDecClose(dec);
 #endif
@@ -291,6 +297,9 @@ void MusicPlayer::command(uint32_t v) {
         if (impl_->stream) SDL_DestroyAudioStream(impl_->stream);
         impl_->stream = nullptr;
         impl_->closeOgg();
+        impl_->external = ExternalMusic();
+        impl_->externalBuf.clear();
+        impl_->vita = false;
         track_ = -1;
     };
     if (v & 0x20000000) { stopNow(); return; }
@@ -299,6 +308,41 @@ void MusicPlayer::command(uint32_t v) {
     const int t = int(v & 0xff);
     if (t >= kBgmTracks) return; // (_setbgm_caf: any play request starts the track over at full gain - the same one too)
     std::string err;
+    // A user replacement takes priority over Vita / Android / CAF data. Files are checked
+    // only when a track is requested, never continuously in the audio callback.
+    for (const std::string& root : gameFolders()) {
+        for (const char* extension : {".flac", ".m4a"}) {
+            const std::string path = root + "music/" + kBgmFile[t] + extension;
+            SDL_PathInfo pathInfo;
+            if (!SDL_GetPathInfo(path.c_str(), &pathInfo) || pathInfo.type != SDL_PATHTYPE_FILE) continue;
+            ExternalMusic replacement;
+            std::string externalError;
+            if (!replacement.open(path, kOggLoop[t], &externalError)) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_AUDIO, "music: can't use %s: %s",
+                            path.c_str(), externalError.c_str());
+                continue;
+            }
+            stopNow();
+            Impl& m = *impl_;
+            m.external = std::move(replacement);
+            m.vita = false;
+            m.finished = false;
+            SDL_AudioSpec spec{SDL_AUDIO_S16, m.external.channels(), m.external.rate()};
+            m.stream = SDL_CreateAudioStream(&spec, nullptr);
+            if (!m.stream || !SDL_BindAudioStream(m.device, m.stream)) {
+                stopNow();
+                return;
+            }
+            track_ = t;
+            fade_ = 1.0f;
+            fadeStep_ = 0.0f;
+            update(0);
+            SDL_Log("music: %s (external %s, %d Hz, %d ch, loop %.3f s)",
+                    path.c_str(), extension, m.external.rate(), m.external.channels(),
+                    kOggLoop[t] < 0 ? -1.0 : double(kOggLoop[t]) / 44100.0);
+            return;
+        }
+    }
 #ifdef CR_HAVE_ATRAC9
     { // the Vita's cr_mNN.at9 for bgmNN - Omega's own tracks (bgm41..49, the title's among them) are its cr2_mNN.at9
         std::vector<uint8_t> file;
@@ -393,6 +437,21 @@ void MusicPlayer::update(float dt) {
     }
     SDL_SetAudioStreamGain(impl_->stream, volume_ * std::clamp(fade_, 0.0f, 1.0f));
     Impl& m = *impl_;
+    if (m.external.opened()) {
+        const int ahead = m.external.rate() * m.external.channels() * 2 / 2; // half a second queued
+        m.externalBuf.resize(size_t(4096) * size_t(m.external.channels()));
+        while (!m.finished && SDL_GetAudioStreamQueued(m.stream) < ahead) {
+            const int frames = m.external.readFrames(m.externalBuf.data(), 4096);
+            if (frames > 0) {
+                SDL_PutAudioStreamData(m.stream, m.externalBuf.data(),
+                                       frames * m.external.channels() * int(sizeof(int16_t)));
+                continue;
+            }
+            m.finished = true;
+            SDL_FlushAudioStream(m.stream);
+        }
+        return;
+    }
     if (m.ogg) {
         const int ahead = 44100 * m.oggChannels * 2 / 2; // half a second queued
         m.oggBuf.resize(size_t(4096 * m.oggChannels));
