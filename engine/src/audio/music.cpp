@@ -436,7 +436,8 @@ void MusicPlayer::update(float dt) {
         fade_ += fadeStep_ * dt * cr::kFramesPerSecond; // (a fade counts game frames)
         if (fade_ <= 0) { SDL_DestroyAudioStream(impl_->stream); impl_->stream = nullptr; track_ = -1; fade_ = 1; fadeStep_ = 0; return; }
     }
-    SDL_SetAudioStreamGain(impl_->stream, volume_ * std::clamp(fade_, 0.0f, 1.0f));
+    const float gain = impl_->external.opened() ? externalVolume_ : volume_;
+    SDL_SetAudioStreamGain(impl_->stream, gain * std::clamp(fade_, 0.0f, 1.0f));
     Impl& m = *impl_;
     if (m.external.opened()) {
         const int ahead = m.external.rate() * m.external.channels() * 2 / 2; // half a second queued
