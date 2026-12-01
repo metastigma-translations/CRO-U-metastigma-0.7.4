@@ -2,7 +2,7 @@ External music replacements
 
 Put optional replacement tracks in this folder. Use the exact internal BGM resource name
 listed below as the filename, with one of these extensions:
-  .flac, .m4a, .mp3, .ogg or .opus
+  .flac, .wav/.wave, .aif/.aiff/.aifc, .m4a, .mp3, .ogg or .opus
 
   bgm01, bgm02, bgm03, bgm04, bgm05, bgm06, bgm08, bgm09, bgm10, bgm11,
   bgm12, bgm13, bgm14, bgm15, bgm16, bgm17, bgm18, bgm19, bgm20, bgm21,
@@ -14,20 +14,25 @@ Examples:
   music/bgm02.mp3
   music/bgm03.ogg
   music/bgm04.opus
+  music/bgm05.wav
+  music/bgm06.aiff
   music/bgm29.m4a
 
 Supported formats:
 - FLAC: native FLAC files.
+- WAV: RIFF/WAVE integer PCM (8/16/24/32-bit) and IEEE float (32/64-bit).
+- AIFF: AIFF integer PCM (8/16/24/32-bit) and AIFF-C uncompressed PCM (`NONE`, `twos`, `sowt`, `in24`, `in32`, `raw `) or IEEE float (`fl32`, `fl64`).
+- WAV and AIFF accept mono or stereo; decoded samples are converted to signed 16-bit PCM.
 - M4A: MP4 audio containing MPEG-4 AAC-LC or Apple Lossless (ALAC).
 - MP3: MPEG-1/2/2.5 Layer III, including CBR and VBR streams.
 - OGG: Ogg Vorbis (not Ogg Opus).
 - OPUS: Ogg Opus.
-- Mono and stereo are supported for FLAC, MP3, Vorbis and M4A; Ogg Opus is decoded
+- Mono and stereo are supported for FLAC, WAV, AIFF, MP3, Vorbis and M4A; Ogg Opus is decoded
   to stereo at its native 48 kHz output rate.
 
 Lookup and fallback:
 - The game checks game folders in their normal search order.
-- Within each folder, formats are tried in this order: FLAC, M4A, MP3, OGG Vorbis, Opus.
+- Within each folder, formats are tried in this order: FLAC, WAV, AIFF, M4A, MP3, OGG Vorbis, Opus.
 - A valid external replacement takes priority over the Vita, Android and built-in data copies.
 - If a file is missing, unsupported or cannot be decoded, the next format/source is tried.
 - Files are checked only when a track is requested, not continuously during playback.
