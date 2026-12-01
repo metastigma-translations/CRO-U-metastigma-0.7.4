@@ -6,7 +6,7 @@
 // files run on past the loop's end into an ending). With an Android source (setAndroidSource),
 // its j001mNN.mca instead - Ogg Vorbis after a 1 KB header, 44.1 kHz, ~96 kb/s, looping
 // sample-exactly at the Android build's own point (its SLBgmPlay's ov_pcm_seek). Optional external
-// replacements in music/bgmNN.{flac,m4a,mp3,ogg,opus} take priority over all of them;
+// replacements in music/bgmNN.{flac,wav,aiff,m4a,mp3,ogg,opus} take priority over all of them;
 // the original track loop points are scaled to the replacement sample rate. The order: external,
 // Vita, Android, then the data. Without a usable source / decoder, music is a silent no-op.
 // See docs/FORMATS.md ("Music"), docs/ANDROID.md.
