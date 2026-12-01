@@ -13,8 +13,9 @@ Examples:
   music/bgm29.m4a
 
 Supported formats:
-- FLAC: native FLAC files, decoded to the game's streaming PCM format.
-- M4A: MP4 audio containing AAC or Apple Lossless (ALAC).
+- FLAC: native FLAC files.
+- M4A: MP4 audio containing MPEG-4 AAC or Apple Lossless (ALAC).
+- Mono and stereo sources are supported; the source sample rate is retained by SDL's audio stream.
 
 When both formats exist for the same track in the same game folder, FLAC is preferred.
 The game checks game folders in their normal search order. A valid external replacement
