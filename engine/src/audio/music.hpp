@@ -48,7 +48,8 @@ public:
     void command(uint32_t v);
     void update(float dt);   // decode ahead, fades
     int current() const { return track_; }
-    void setVolume(float v) { volume_ = v; }
+    void setVolume(float v) { volume_ = v; } // Native game tracks: retain the original mix.
+    void setExternalVolume(float v) { externalVolume_ = v; } // User replacements: Master × Music.
     // Reads a file of the Vita's bgm.psarc by name; empty: the data folder's tracks only
     using VitaReader = std::function<bool(const std::string& name, std::vector<uint8_t>& out)>;
     void setVitaSource(VitaReader read) { vita_ = std::move(read); }
@@ -67,7 +68,7 @@ private:
     std::string dataDir_;
     VitaReader vita_, android_;
     int track_ = -1;
-    float volume_ = 0.8f, fade_ = 1.0f, fadeStep_ = 0.0f;
+    float volume_ = 0.8f, externalVolume_ = 0.8f, fade_ = 1.0f, fadeStep_ = 0.0f;
 };
 
 } // namespace cr
