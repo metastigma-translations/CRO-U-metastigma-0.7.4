@@ -2006,7 +2006,7 @@ Supported extensions, in per-folder lookup order:
 - `.wav` / `.wave`: RIFF/WAVE integer PCM (8/16/24/32-bit) or IEEE float (32/64-bit).
 - `.aif` / `.aiff` / `.aifc`: AIFF integer PCM or AIFF-C uncompressed PCM (`NONE`, `twos`,
   `sowt`, `in24`, `in32`, 8-bit `raw `) and IEEE float (`fl32`, `fl64`).
-- `.m4a`: MP4 audio containing AAC-LC. ALAC parsing/decoding code is present but currently fails the in-game test and is not supported yet.
+- `.m4a`: MP4 audio containing AAC-LC, decoded with FAAD2. ALAC is not supported.
 - `.mp3`: MPEG-1/2/2.5 Layer III.
 - `.ogg`: Ogg Vorbis.
 - `.opus`: Ogg Opus.
