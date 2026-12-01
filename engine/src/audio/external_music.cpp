@@ -263,7 +263,12 @@ struct ExternalMusic::Impl {
         const Sample& sample = samples[index];
         NeAACDecFrameInfo info;
         void* decoded = NeAACDecDecode(aac, &info, &mp4Bytes[sample.offset], sample.size);
-        if (!decoded || info.error || info.channels != channelCount || info.samples == 0) return false;
+        // AAC encoders may prepend a priming access unit. FAAD2 consumes it
+        // successfully but emits no PCM for that packet; skip it and continue
+        // with the next MP4 sample instead of treating it as a decode failure.
+        if (info.error || info.bytesconsumed == 0) return false;
+        if (info.samples == 0) return true;
+        if (!decoded || info.channels != channelCount) return false;
         if (keep) {
             const size_t count = size_t(info.samples);
             const auto* pcm = static_cast<const int16_t*>(decoded);
