@@ -4153,7 +4153,7 @@ void drawBattleHud(App& app, float W, float H) {
                 const float digitX = dx + (24.0f - width) * 0.5f;
                 const float inkCentreY = dy - hop + 12.0f;
                 const float lineCentreY = inkCentreY - m.glyphInkCentreFromCentre(digit, size);
-                m.textGradientCentred(digit, digitX, lineCentreY, top, bottom, 1.0f, size);
+                m.textGradientCentred(digit, digitX, lineCentreY, top, bottom, a, size);
             }
             m.setFont(&app.font);
         } else {
