@@ -1,6 +1,8 @@
 #include "audio/external_music.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -43,6 +45,52 @@ int readMp4Memory(int64_t offset, void* output, size_t size, void* token) {
     return 0;
 }
 
+
+uint16_t read16(const uint8_t* p, bool little) {
+    return little ? uint16_t(p[0] | (uint16_t(p[1]) << 8))
+                  : uint16_t((uint16_t(p[0]) << 8) | p[1]);
+}
+
+uint32_t read32(const uint8_t* p, bool little) {
+    if (little) return uint32_t(p[0]) | (uint32_t(p[1]) << 8) |
+                       (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
+    return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) |
+           (uint32_t(p[2]) << 8) | uint32_t(p[3]);
+}
+
+uint64_t read64(const uint8_t* p, bool little) {
+    const uint64_t a = read32(p, little), b = read32(p + 4, little);
+    return little ? a | (b << 32) : (a << 32) | b;
+}
+
+bool hasFourCC(const uint8_t* p, const char* code) {
+    return std::memcmp(p, code, 4) == 0;
+}
+
+// AIFF stores its sample rate as an 80-bit IEEE extended value.
+double readExtended80(const uint8_t* p) {
+    const uint16_t signExponent = read16(p, false);
+    const uint64_t mantissa = read64(p + 2, false);
+    const unsigned exponent = signExponent & 0x7fffu;
+    if (exponent == 0x7fff || (signExponent & 0x8000u) || mantissa == 0) return 0.0;
+    return std::ldexp(static_cast<double>(mantissa), int(exponent) - 16383 - 63);
+}
+
+int16_t signedToS16(int64_t value, unsigned shift) {
+    const int64_t divisor = int64_t(1) << shift;
+    // Match an arithmetic right shift without relying on implementation-defined
+    // right-shift behaviour for negative signed integers.
+    const int64_t scaled = value >= 0 ? value / divisor : -((-value + divisor - 1) / divisor);
+    return int16_t(std::clamp<int64_t>(scaled, -32768, 32767));
+}
+
+int16_t floatToS16(double value) {
+    if (!std::isfinite(value)) return 0;
+    if (value <= -1.0) return -32768;
+    if (value >= 1.0) return 32767;
+    return int16_t(std::lround(value * 32767.0));
+}
+
 int64_t scaledLoopFrame(int64_t loop44100, int rate) {
     if (loop44100 < 0 || rate <= 0) return -1;
     return (loop44100 * int64_t(rate) + 22050) / 44100;
@@ -51,7 +99,7 @@ int64_t scaledLoopFrame(int64_t loop44100, int rate) {
 } // namespace
 
 struct ExternalMusic::Impl {
-    enum class Kind { None, Flac, Mp3, OggVorbis, OggOpus, Mp4Aac, Mp4Alac };
+    enum class Kind { None, Flac, Mp3, OggVorbis, OggOpus, Mp4Aac, Mp4Alac, PcmWave, PcmAiff };
     struct Sample {
         size_t offset = 0;
         uint32_t size = 0;
@@ -64,6 +112,17 @@ struct ExternalMusic::Impl {
     int channelCount = 0;
     int64_t loopFrame = -1;
     int64_t totalFrames = 0;
+
+    // Uncompressed PCM from RIFF/WAVE or AIFF/AIFF-C.
+    std::vector<uint8_t> pcmBytes;
+    size_t pcmDataOffset = 0;
+    size_t pcmDataBytes = 0;
+    uint32_t pcmBlockAlign = 0;
+    uint8_t pcmBits = 0;
+    bool pcmLittleEndian = true;
+    bool pcmFloat = false;
+    bool pcmUnsigned8 = false;
+    int64_t pcmCursor = 0;
 
     drflac* flac = nullptr;
     drmp3 mp3{};
@@ -110,12 +169,291 @@ struct ExternalMusic::Impl {
         loopFrame = -1;
         totalFrames = 0;
         mp4Bytes.clear();
+        pcmBytes.clear();
+        pcmDataOffset = pcmDataBytes = 0;
+        pcmBlockAlign = 0;
+        pcmBits = 0;
+        pcmLittleEndian = true;
+        pcmFloat = pcmUnsigned8 = false;
+        pcmCursor = 0;
         samples.clear();
         packet = 0;
         loopPacket = std::numeric_limits<size_t>::max();
         pending.clear();
         pendingFrame = 0;
         codecConfig.clear();
+    }
+
+
+    bool finishPcmOpen(int channels, int rate, int bits, bool isFloat, bool littleEndian,
+                       bool unsigned8, size_t dataOffset, size_t dataBytes,
+                       int64_t declaredFrames, int64_t loop44100, Kind pcmKind,
+                       std::string* error) {
+        const int bytesPerSample = (bits + 7) / 8;
+        if (channels < 1 || channels > 2 || rate <= 0 ||
+            (isFloat ? (bits != 32 && bits != 64)
+                     : (bits != 8 && bits != 16 && bits != 24 && bits != 32)) ||
+            bytesPerSample <= 0 || dataBytes == 0 ||
+            dataOffset > pcmBytes.size() || dataBytes > pcmBytes.size() - dataOffset) {
+            if (error) *error = "unsupported PCM format or empty audio data";
+            return false;
+        }
+        const uint32_t expectedAlign = uint32_t(channels * bytesPerSample);
+        if (dataBytes % expectedAlign != 0 ||
+            (declaredFrames > 0 && uint64_t(declaredFrames) > dataBytes / expectedAlign)) {
+            if (error) *error = "PCM data is shorter than its declared sample count or has a partial frame";
+            return false;
+        }
+        channelCount = channels;
+        sampleRate = rate;
+        pcmBits = uint8_t(bits);
+        pcmFloat = isFloat;
+        pcmLittleEndian = littleEndian;
+        pcmUnsigned8 = unsigned8;
+        pcmBlockAlign = expectedAlign;
+        pcmDataOffset = dataOffset;
+        pcmDataBytes = dataBytes;
+        totalFrames = declaredFrames > 0 ? declaredFrames : int64_t(dataBytes / expectedAlign);
+        loopFrame = scaledLoopFrame(loop44100, sampleRate);
+        if (loopFrame >= totalFrames) loopFrame = -1;
+        pcmCursor = 0;
+        kind = pcmKind;
+        return true;
+    }
+
+    bool openWave(const std::string& path, int64_t loop44100, std::string* error) {
+        if (!readFile(path, pcmBytes) || pcmBytes.size() < 12 ||
+            !hasFourCC(pcmBytes.data(), "RIFF") || !hasFourCC(pcmBytes.data() + 8, "WAVE")) {
+            if (error) *error = "not a readable RIFF/WAVE file";
+            return false;
+        }
+        const uint64_t riffEnd = uint64_t(read32(pcmBytes.data() + 4, true)) + 8u;
+        if (riffEnd < 12 || riffEnd > pcmBytes.size()) {
+            if (error) *error = "WAVE RIFF size exceeds the file";
+            return false;
+        }
+
+        bool haveFormat = false, haveData = false;
+        int format = 0, channels = 0, rate = 0, bits = 0;
+        uint32_t blockAlign = 0;
+        size_t dataOffset = 0, dataBytes = 0;
+        for (size_t pos = 12; pos + 8 <= riffEnd;) {
+            const uint8_t* header = pcmBytes.data() + pos;
+            const uint32_t chunkBytes = read32(header + 4, true);
+            const size_t payload = pos + 8;
+            if (uint64_t(chunkBytes) > riffEnd - payload) {
+                if (error) *error = "WAVE chunk extends beyond the RIFF container";
+                return false;
+            }
+            if (hasFourCC(header, "fmt ") && !haveFormat) {
+                if (chunkBytes < 16) {
+                    if (error) *error = "WAVE fmt chunk is too short";
+                    return false;
+                }
+                const uint8_t* fmt = pcmBytes.data() + payload;
+                format = read16(fmt, true);
+                channels = int(read16(fmt + 2, true));
+                rate = int(read32(fmt + 4, true));
+                blockAlign = read16(fmt + 12, true);
+                bits = int(read16(fmt + 14, true));
+                if (format == 0xfffe) { // WAVE_FORMAT_EXTENSIBLE
+                    static constexpr uint8_t pcmGuid[16] =
+                        {0x01,0x00,0x00,0x00,0x00,0x00,0x10,0x00,0x80,0x00,0x00,0xaa,0x00,0x38,0x9b,0x71};
+                    static constexpr uint8_t floatGuid[16] =
+                        {0x03,0x00,0x00,0x00,0x00,0x00,0x10,0x00,0x80,0x00,0x00,0xaa,0x00,0x38,0x9b,0x71};
+                    if (chunkBytes < 40 || read16(fmt + 16, true) < 22) {
+                        if (error) *error = "WAVE extensible fmt chunk is incomplete";
+                        return false;
+                    }
+                    const uint16_t validBits = read16(fmt + 18, true);
+                    if (validBits && validBits != bits) {
+                        if (error) *error = "WAVE extensible valid-bits packing is not supported";
+                        return false;
+                    }
+                    if (std::memcmp(fmt + 24, pcmGuid, sizeof(pcmGuid)) == 0) format = 1;
+                    else if (std::memcmp(fmt + 24, floatGuid, sizeof(floatGuid)) == 0) format = 3;
+                    else {
+                        if (error) *error = "WAVE extensible subformat is not PCM or IEEE float";
+                        return false;
+                    }
+                }
+                haveFormat = true;
+            } else if (hasFourCC(header, "data") && !haveData) {
+                dataOffset = payload;
+                dataBytes = chunkBytes;
+                haveData = true;
+            }
+            const uint64_t next = uint64_t(payload) + chunkBytes + (chunkBytes & 1u);
+            if (next > riffEnd) break;
+            pos = size_t(next);
+        }
+        if (!haveFormat || !haveData) {
+            if (error) *error = "WAVE is missing its fmt or data chunk";
+            return false;
+        }
+        const bool isFloat = format == 3;
+        if (format != 1 && !isFloat) {
+            if (error) *error = "WAVE encoding is not integer PCM or IEEE float";
+            return false;
+        }
+        const int bytesPerSample = (bits + 7) / 8;
+        if (blockAlign != uint32_t(channels * bytesPerSample)) {
+            if (error) *error = "WAVE block alignment does not match its channel count and sample width";
+            return false;
+        }
+        return finishPcmOpen(channels, rate, bits, isFloat, true,
+                             !isFloat && bits == 8, dataOffset, dataBytes, 0,
+                             loop44100, Kind::PcmWave, error);
+    }
+
+    bool openAiff(const std::string& path, int64_t loop44100, std::string* error) {
+        if (!readFile(path, pcmBytes) || pcmBytes.size() < 12 ||
+            !hasFourCC(pcmBytes.data(), "FORM")) {
+            if (error) *error = "not a readable AIFF/AIFF-C file";
+            return false;
+        }
+        const uint64_t formEnd = uint64_t(read32(pcmBytes.data() + 4, false)) + 8u;
+        const bool aifc = hasFourCC(pcmBytes.data() + 8, "AIFC");
+        if ((!aifc && !hasFourCC(pcmBytes.data() + 8, "AIFF")) ||
+            formEnd < 12 || formEnd > pcmBytes.size()) {
+            if (error) *error = "invalid AIFF FORM type or size";
+            return false;
+        }
+
+        bool haveComm = false, haveSound = false;
+        int channels = 0, bits = 0, rate = 0;
+        int64_t declaredFrames = 0;
+        bool littleEndian = false, isFloat = false, unsigned8 = false;
+        size_t dataOffset = 0, dataBytes = 0;
+        for (size_t pos = 12; pos + 8 <= formEnd;) {
+            const uint8_t* header = pcmBytes.data() + pos;
+            const uint32_t chunkBytes = read32(header + 4, false);
+            const size_t payload = pos + 8;
+            if (uint64_t(chunkBytes) > formEnd - payload) {
+                if (error) *error = "AIFF chunk extends beyond the FORM container";
+                return false;
+            }
+            if (hasFourCC(header, "COMM") && !haveComm) {
+                if (chunkBytes < (aifc ? 22u : 18u)) {
+                    if (error) *error = "AIFF COMM chunk is too short";
+                    return false;
+                }
+                const uint8_t* comm = pcmBytes.data() + payload;
+                channels = int(read16(comm, false));
+                declaredFrames = int64_t(read32(comm + 2, false));
+                bits = int(read16(comm + 6, false));
+                const double sampleRateValue = readExtended80(comm + 8);
+                if (!std::isfinite(sampleRateValue) || sampleRateValue < 1.0 ||
+                    sampleRateValue > double(std::numeric_limits<int>::max())) {
+                    if (error) *error = "AIFF sample rate is invalid";
+                    return false;
+                }
+                rate = int(std::lround(sampleRateValue));
+                if (aifc) {
+                    const uint8_t* compression = comm + 18;
+                    if (hasFourCC(compression, "NONE") || hasFourCC(compression, "twos") ||
+                        hasFourCC(compression, "in24") || hasFourCC(compression, "in32")) {
+                        littleEndian = false;
+                    } else if (hasFourCC(compression, "sowt")) {
+                        littleEndian = true;
+                    } else if (hasFourCC(compression, "raw ")) {
+                        unsigned8 = true;
+                    } else if (hasFourCC(compression, "fl32") || hasFourCC(compression, "FL32")) {
+                        isFloat = true;
+                        bits = 32;
+                    } else if (hasFourCC(compression, "fl64") || hasFourCC(compression, "FL64")) {
+                        isFloat = true;
+                        bits = 64;
+                    } else {
+                        if (error) *error = "AIFF-C compression is not uncompressed PCM or float";
+                        return false;
+                    }
+                }
+                haveComm = true;
+            } else if (hasFourCC(header, "SSND") && !haveSound) {
+                if (chunkBytes < 8) {
+                    if (error) *error = "AIFF SSND chunk is too short";
+                    return false;
+                }
+                const uint8_t* sound = pcmBytes.data() + payload;
+                const uint32_t offset = read32(sound, false);
+                if (uint64_t(offset) > uint64_t(chunkBytes) - 8u) {
+                    if (error) *error = "AIFF SSND offset exceeds its chunk";
+                    return false;
+                }
+                dataOffset = payload + 8u + size_t(offset);
+                dataBytes = size_t(chunkBytes) - 8u - size_t(offset);
+                haveSound = true;
+            }
+            const uint64_t next = uint64_t(payload) + chunkBytes + (chunkBytes & 1u);
+            if (next > formEnd) break;
+            pos = size_t(next);
+        }
+        if (!haveComm || !haveSound) {
+            if (error) *error = "AIFF is missing its COMM or SSND chunk";
+            return false;
+        }
+        if (!aifc) littleEndian = false;
+        return finishPcmOpen(channels, rate, bits, isFloat, littleEndian,
+                             unsigned8 || (!aifc && bits == 8 && false),
+                             dataOffset, dataBytes, declaredFrames,
+                             loop44100, Kind::PcmAiff, error);
+    }
+
+    int readPcm(int16_t* output, int maxFrames) {
+        const int bytesPerSample = (pcmBits + 7) / 8;
+        int total = 0;
+        while (total < maxFrames) {
+            if (pcmCursor >= totalFrames) {
+                if (loopFrame < 0 || loopFrame >= totalFrames) break;
+                pcmCursor = loopFrame;
+            }
+            const int take = int(std::min<int64_t>(totalFrames - pcmCursor, maxFrames - total));
+            for (int frame = 0; frame < take; ++frame) {
+                const uint8_t* in = pcmBytes.data() + pcmDataOffset +
+                    size_t(pcmCursor + frame) * pcmBlockAlign;
+                int16_t* out = output + size_t(total + frame) * size_t(channelCount);
+                for (int channel = 0; channel < channelCount; ++channel) {
+                    const uint8_t* p = in + size_t(channel) * bytesPerSample;
+                    if (pcmFloat) {
+                        double value = 0.0;
+                        if (pcmBits == 32) {
+                            const uint32_t raw = read32(p, pcmLittleEndian);
+                            float f = 0.0f;
+                            std::memcpy(&f, &raw, sizeof(f));
+                            value = f;
+                        } else {
+                            const uint64_t raw = read64(p, pcmLittleEndian);
+                            std::memcpy(&value, &raw, sizeof(value));
+                        }
+                        out[channel] = floatToS16(value);
+                    } else if (pcmBits == 8) {
+                        const int32_t value = pcmUnsigned8 ? int32_t(p[0]) - 128
+                                                           : int32_t(int8_t(p[0]));
+                        out[channel] = int16_t(value * 256);
+                    } else if (pcmBits == 16) {
+                        const uint16_t raw = read16(p, pcmLittleEndian);
+                        const int32_t value = raw < 0x8000u ? int32_t(raw) : int32_t(raw) - 65536;
+                        out[channel] = int16_t(value);
+                    } else if (pcmBits == 24) {
+                        const uint32_t raw = pcmLittleEndian
+                            ? uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16)
+                            : (uint32_t(p[0]) << 16) | (uint32_t(p[1]) << 8) | uint32_t(p[2]);
+                        const int64_t value = (raw & 0x800000u) ? int64_t(raw) - 0x1000000ll : int64_t(raw);
+                        out[channel] = signedToS16(value, 8);
+                    } else {
+                        const uint32_t raw = read32(p, pcmLittleEndian);
+                        const int64_t value = raw < 0x80000000u ? int64_t(raw)
+                                                                 : int64_t(raw) - 0x100000000ll;
+                        out[channel] = signedToS16(value, 16);
+                    }
+                }
+            }
+            pcmCursor += take;
+            total += take;
+            if (take == 0) break;
+        }
+        return total;
     }
 
     bool openFlac(const std::string& path, int64_t loop44100, std::string* error) {
@@ -445,6 +783,7 @@ struct ExternalMusic::Impl {
 
     int read(int16_t* output, int maxFrames) {
         if (!output || maxFrames <= 0) return 0;
+        if (kind == Kind::PcmWave || kind == Kind::PcmAiff) return readPcm(output, maxFrames);
         if (kind == Kind::Flac) {
             drflac_uint64 frames = drflac_read_pcm_frames_s16(flac, drflac_uint64(maxFrames), output);
             if (frames == 0 && loopFrame >= 0 && drflac_seek_to_pcm_frame(flac, drflac_uint64(loopFrame)))
@@ -523,27 +862,22 @@ ExternalMusic& ExternalMusic::operator=(ExternalMusic&&) noexcept = default;
 bool ExternalMusic::open(const std::string& path, int64_t loopSample, std::string* error) {
     if (!impl_) impl_ = std::make_unique<Impl>();
     impl_->close();
-    if (path.size() >= 5 && path.compare(path.size() - 5, 5, ".flac") == 0) {
-        if (impl_->openFlac(path, loopSample, error)) return true;
-        return false;
+    std::string extension;
+    const size_t dot = path.find_last_of('.');
+    if (dot != std::string::npos) {
+        extension = path.substr(dot);
+        for (char& c : extension) c = char(std::tolower(static_cast<unsigned char>(c)));
     }
-    if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".m4a") == 0) {
-        if (impl_->openMp4(path, loopSample, error)) return true;
-        return false;
-    }
-    if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".mp3") == 0) {
-        if (impl_->openMp3(path, loopSample, error)) return true;
-        return false;
-    }
-    if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".ogg") == 0) {
-        if (impl_->openVorbis(path, loopSample, error)) return true;
-        return false;
-    }
-    if (path.size() >= 5 && path.compare(path.size() - 5, 5, ".opus") == 0) {
-        if (impl_->openOpus(path, loopSample, error)) return true;
-        return false;
-    }
-    if (error) *error = "external music must be .flac, .m4a, .mp3, .ogg or .opus";
+    if (extension == ".flac") return impl_->openFlac(path, loopSample, error);
+    if (extension == ".wav" || extension == ".wave")
+        return impl_->openWave(path, loopSample, error);
+    if (extension == ".aif" || extension == ".aiff" || extension == ".aifc")
+        return impl_->openAiff(path, loopSample, error);
+    if (extension == ".m4a") return impl_->openMp4(path, loopSample, error);
+    if (extension == ".mp3") return impl_->openMp3(path, loopSample, error);
+    if (extension == ".ogg") return impl_->openVorbis(path, loopSample, error);
+    if (extension == ".opus") return impl_->openOpus(path, loopSample, error);
+    if (error) *error = "external music must be .flac, .wav, .aif/.aiff, .m4a, .mp3, .ogg or .opus";
     return false;
 }
 
