@@ -310,8 +310,9 @@ void MusicPlayer::command(uint32_t v) {
     std::string err;
     // A user replacement takes priority over Vita / Android / CAF data. Files are checked
     // only when a track is requested, never continuously in the audio callback.
+    // Prefer lossless sources first, then the common lossy formats.
     for (const std::string& root : gameFolders()) {
-        for (const char* extension : {".flac", ".m4a"}) {
+        for (const char* extension : {".flac", ".m4a", ".mp3", ".ogg", ".opus"}) {
             const std::string path = root + "music/" + kBgmFile[t] + extension;
             SDL_PathInfo pathInfo;
             if (!SDL_GetPathInfo(path.c_str(), &pathInfo) || pathInfo.type != SDL_PATHTYPE_FILE) continue;
