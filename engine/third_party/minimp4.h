@@ -663,7 +663,6 @@ enum
     BOX_ipir    = FOUR_CHAR_INT( 'i', 'p', 'i', 'r' ),//IPIReferenceAtomType
     BOX_mp4s    = FOUR_CHAR_INT( 'm', 'p', '4', 's' ),//MPEGSampleEntryAtomType
     BOX_mp4a    = FOUR_CHAR_INT( 'm', 'p', '4', 'a' ),//MPEGAudioSampleEntryAtomType
-    BOX_alac    = FOUR_CHAR_INT( 'a', 'l', 'a', 'c' ),//Apple Lossless AudioSampleEntry
     BOX_sowt    = FOUR_CHAR_INT( 's', 'o', 'w', 't' ),//QuickTime uncompressed 16-bit little-endian PCM sample entry
     BOX_chan    = FOUR_CHAR_INT( 'c', 'h', 'a', 'n' ),//QuickTime channel layout box (inside 'sowt')
     BOX_mp4v    = FOUR_CHAR_INT( 'm', 'p', '4', 'v' ),//MPEGVisualSampleEntryAtomType
@@ -3421,19 +3420,6 @@ broken_android_meta_hack:
 #endif
             break;
 
-        case BOX_alac:
-            if (!tr)
-                break;
-            tr->sample_entry = box_name;
-#if MP4D_INFO_SUPPORTED
-            SKIP(6*1+2/*Base SampleEntry*/  + 4*2);
-            tr->SampleDescription.audio.channelcount = READ(2);
-            SKIP(2/*samplesize*/ + 2 + 2);
-            tr->SampleDescription.audio.samplerate_hz = READ(4) >> 16;
-#else
-            SKIP(28);
-#endif
-            break;
 
 #if MP4D_AVC_SUPPORTED
         case BOX_hvc1:  // HEVCSampleEntry extends VisualSampleEntry (grouped with avc1)
