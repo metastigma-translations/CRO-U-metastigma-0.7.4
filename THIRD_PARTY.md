@@ -35,14 +35,16 @@ extracted them from the console's F00D processor years ago, and they are publish
 emulators and tools (Vita3K, VitaSharp, vitaslop, rom-converto and others). They are facts, used
 only to read a copy of the game its owner supplies; the port ships no game data.
 
-Built from source by CMake when the system has none (fetched at build time, not in the
-repository; in the CI artifacts):
+Built from source by CMake (fetched at build time, not in the repository; in the CI artifacts):
 
 | What | Licence |
 |---|---|
 | [SDL 3.4.20](https://github.com/libsdl-org/SDL) (linked in statically; on Windows its development branch at 59ccf612) | zlib |
 | [zlib 1.3.1](https://github.com/madler/zlib) (Windows, Android) | zlib |
 | [libarchive 3.8.11](https://github.com/libarchive/libarchive) (Windows, macOS, iOS, Android: the setup reads a Vita dump's .rar, .7z, .zip, .vpk) | BSD-2-Clause |
+| [libogg 1.3.6](https://github.com/xiph/ogg) (Ogg container for Vorbis/Opus files) | BSD-3-Clause (`engine/third_party/ogg/COPYING`) |
+| [libopus 1.5.2](https://github.com/xiph/opus) (Ogg Opus decoder) | BSD-3-Clause (`engine/third_party/opus/COPYING`) |
+| [libopusfile 0.12](https://github.com/xiph/opusfile) (Ogg Opus demuxing, seeking and decoding) | BSD-3-Clause (`engine/third_party/opusfile/COPYING`) |
 
 Carried by the macOS `.app` (Contents/Frameworks; their licence texts in Contents/Resources/licenses):
 the [Vulkan loader](https://github.com/KhronosGroup/Vulkan-Loader) from the LunarG Vulkan SDK and
