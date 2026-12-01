@@ -10,7 +10,12 @@
 
 #include "core/file.hpp"
 #include "dr_flac.h"
+#include "dr_mp3.h"
 #include "minimp4.h"
+
+#define STB_VORBIS_HEADER_ONLY
+#include "stb/stb_vorbis.c"
+#include <opusfile.h>
 
 #include "ALACAudioTypes.h"
 #include "ALACBitUtilities.h"
@@ -46,7 +51,7 @@ int64_t scaledLoopFrame(int64_t loop44100, int rate) {
 } // namespace
 
 struct ExternalMusic::Impl {
-    enum class Kind { None, Flac, Mp4Aac, Mp4Alac };
+    enum class Kind { None, Flac, Mp3, OggVorbis, OggOpus, Mp4Aac, Mp4Alac };
     struct Sample {
         size_t offset = 0;
         uint32_t size = 0;
@@ -61,6 +66,11 @@ struct ExternalMusic::Impl {
     int64_t totalFrames = 0;
 
     drflac* flac = nullptr;
+    drmp3 mp3{};
+    bool mp3Opened = false;
+    std::vector<uint8_t> oggBytes;
+    stb_vorbis* vorbis = nullptr;
+    OggOpusFile* opus = nullptr;
     std::vector<uint8_t> mp4Bytes;
     std::vector<Sample> samples;
     size_t packet = 0;
@@ -83,6 +93,13 @@ struct ExternalMusic::Impl {
     void close() {
         if (flac) drflac_close(flac);
         flac = nullptr;
+        if (mp3Opened) drmp3_uninit(&mp3);
+        mp3Opened = false;
+        if (vorbis) stb_vorbis_close(vorbis);
+        vorbis = nullptr;
+        if (opus) op_free(opus);
+        opus = nullptr;
+        oggBytes.clear();
 #ifdef CR_HAVE_FAAD2
         if (aac) NeAACDecClose(aac);
         aac = nullptr;
@@ -118,6 +135,86 @@ struct ExternalMusic::Impl {
         loopFrame = scaledLoopFrame(loop44100, sampleRate);
         if (loopFrame >= totalFrames) loopFrame = -1;
         kind = Kind::Flac;
+        return true;
+    }
+
+    bool openMp3(const std::string& path, int64_t loop44100, std::string* error) {
+        if (!drmp3_init_file(&mp3, path.c_str(), nullptr)) {
+            if (error) *error = "could not open MP3";
+            return false;
+        }
+        mp3Opened = true;
+        if (mp3.channels < 1 || mp3.channels > 2 || mp3.sampleRate == 0) {
+            if (error) *error = "MP3 must be mono or stereo with a valid sample rate";
+            close();
+            return false;
+        }
+        sampleRate = int(mp3.sampleRate);
+        channelCount = int(mp3.channels);
+        totalFrames = mp3.totalPCMFrameCount == DRMP3_UINT64_MAX
+            ? 0 : int64_t(mp3.totalPCMFrameCount);
+        loopFrame = scaledLoopFrame(loop44100, sampleRate);
+        if (totalFrames > 0 && loopFrame >= totalFrames) loopFrame = -1;
+        kind = Kind::Mp3;
+        return true;
+    }
+
+    bool openVorbis(const std::string& path, int64_t loop44100, std::string* error) {
+        if (!readFile(path, oggBytes) || oggBytes.empty() ||
+            oggBytes.size() > size_t(std::numeric_limits<int>::max())) {
+            if (error) *error = "could not read Ogg Vorbis file";
+            return false;
+        }
+        int decodeError = 0;
+        vorbis = stb_vorbis_open_memory(oggBytes.data(), int(oggBytes.size()),
+                                        &decodeError, nullptr);
+        if (!vorbis) {
+            if (error) *error = "not a supported Ogg Vorbis stream (stb_vorbis error " +
+                                std::to_string(decodeError) + ")";
+            return false;
+        }
+        const stb_vorbis_info info = stb_vorbis_get_info(vorbis);
+        const unsigned int frames = stb_vorbis_stream_length_in_samples(vorbis);
+        if (info.channels < 1 || info.channels > 2 || info.sample_rate == 0 || frames == 0) {
+            if (error) *error = "Ogg Vorbis must be mono or stereo with a known duration";
+            close();
+            return false;
+        }
+        sampleRate = int(info.sample_rate);
+        channelCount = int(info.channels);
+        totalFrames = int64_t(frames);
+        loopFrame = scaledLoopFrame(loop44100, sampleRate);
+        if (loopFrame >= totalFrames) loopFrame = -1;
+        kind = Kind::OggVorbis;
+        return true;
+    }
+
+    bool openOpus(const std::string& path, int64_t loop44100, std::string* error) {
+        if (!readFile(path, oggBytes) || oggBytes.empty()) {
+            if (error) *error = "could not read Ogg Opus file";
+            return false;
+        }
+        int openError = 0;
+        opus = op_open_memory(oggBytes.data(), oggBytes.size(), &openError);
+        if (!opus) {
+            if (error) *error = "not a supported Ogg Opus stream (opusfile error " +
+                                std::to_string(openError) + ")";
+            return false;
+        }
+        // opusfile always outputs at 48 kHz; op_read_stereo also downmixes
+        // multichannel links and keeps a stable interleaved stereo output.
+        sampleRate = 48000;
+        channelCount = 2;
+        const ogg_int64_t frames = op_pcm_total(opus, -1);
+        if (frames < 0) {
+            if (error) *error = "could not determine Ogg Opus duration";
+            close();
+            return false;
+        }
+        totalFrames = int64_t(frames);
+        loopFrame = scaledLoopFrame(loop44100, sampleRate);
+        if (loopFrame >= totalFrames) loopFrame = -1;
+        kind = Kind::OggOpus;
         return true;
     }
 
@@ -345,6 +442,48 @@ struct ExternalMusic::Impl {
                 frames = drflac_read_pcm_frames_s16(flac, drflac_uint64(maxFrames), output);
             return int(frames);
         }
+        if (kind == Kind::Mp3) {
+            int total = 0;
+            while (total < maxFrames) {
+                const drmp3_uint64 frames = drmp3_read_pcm_frames_s16(
+                    &mp3, drmp3_uint64(maxFrames - total),
+                    output + size_t(total) * size_t(channelCount));
+                if (frames > 0) {
+                    total += int(frames);
+                    continue;
+                }
+                if (loopFrame < 0 || !drmp3_seek_to_pcm_frame(&mp3, drmp3_uint64(loopFrame))) break;
+            }
+            return total;
+        }
+        if (kind == Kind::OggVorbis) {
+            int total = 0;
+            while (total < maxFrames) {
+                const int frames = stb_vorbis_get_samples_short_interleaved(
+                    vorbis, channelCount,
+                    output + size_t(total) * size_t(channelCount),
+                    (maxFrames - total) * channelCount);
+                if (frames > 0) {
+                    total += frames;
+                    continue;
+                }
+                if (loopFrame < 0 || !stb_vorbis_seek(vorbis, unsigned(loopFrame))) break;
+            }
+            return total;
+        }
+        if (kind == Kind::OggOpus) {
+            int total = 0;
+            while (total < maxFrames) {
+                const int frames = op_read_stereo(
+                    opus, output + size_t(total) * 2, (maxFrames - total) * 2);
+                if (frames > 0) {
+                    total += frames;
+                    continue;
+                }
+                if (frames < 0 || loopFrame < 0 || op_pcm_seek(opus, ogg_int64_t(loopFrame)) != 0) break;
+            }
+            return total;
+        }
         int total = 0;
         while (total < maxFrames) {
             const size_t availableSamples = pending.size() - pendingFrame * size_t(channelCount);
@@ -383,7 +522,19 @@ bool ExternalMusic::open(const std::string& path, int64_t loopSample, std::strin
         if (impl_->openMp4(path, loopSample, error)) return true;
         return false;
     }
-    if (error) *error = "external music must be .flac or .m4a";
+    if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".mp3") == 0) {
+        if (impl_->openMp3(path, loopSample, error)) return true;
+        return false;
+    }
+    if (path.size() >= 4 && path.compare(path.size() - 4, 4, ".ogg") == 0) {
+        if (impl_->openVorbis(path, loopSample, error)) return true;
+        return false;
+    }
+    if (path.size() >= 5 && path.compare(path.size() - 5, 5, ".opus") == 0) {
+        if (impl_->openOpus(path, loopSample, error)) return true;
+        return false;
+    }
+    if (error) *error = "external music must be .flac, .m4a, .mp3, .ogg or .opus";
     return false;
 }
 
