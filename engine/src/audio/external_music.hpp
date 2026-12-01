@@ -6,7 +6,7 @@
 
 namespace cr {
 
-// Optional user-supplied music from music/bgmNN.flac or music/bgmNN.m4a.
+// Optional user-supplied music from music/bgmNN.flac, .m4a, .mp3, .ogg or .opus.
 // Decodes to interleaved signed 16-bit PCM; loopSample is in 44.1 kHz source frames
 // (the original Android game's loop table), or -1 for a one-shot track.
 class ExternalMusic {
