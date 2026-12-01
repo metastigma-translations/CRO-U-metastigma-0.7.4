@@ -185,7 +185,7 @@ int main() {
     bool ok = true;
 
     Bytes wav16;
-    for (int16_t sample : {0x1234, -0x1234, int16_t(-32768), int16_t(32767), int16_t(0), int16_t(1)})
+    for (int16_t sample : {int16_t(0x1234), int16_t(-0x1234), int16_t(-32768), int16_t(32767), int16_t(0), int16_t(1)})
         le16(wav16, uint16_t(sample));
     ok &= check("WAV PCM16", dir / "pcm16.wav", makeWave(1, 2, 16, wav16),
                 {0x1234, -0x1234, -32768, 32767, 0, 1}, 2);
@@ -209,13 +209,13 @@ int main() {
                 {-32768, -16384, 0, 16384, 32767}, 1);
 
     Bytes aiff16;
-    for (int16_t sample : {0x1234, -0x1234, int16_t(-32768), int16_t(32767)})
+    for (int16_t sample : {int16_t(0x1234), int16_t(-0x1234), int16_t(-32768), int16_t(32767)})
         be16(aiff16, uint16_t(sample));
     ok &= check("AIFF PCM16", dir / "pcm16.aiff", makeAiff(false, aiff16),
                 {0x1234, -0x1234, -32768, 32767}, 2);
 
     Bytes aifc16;
-    for (int16_t sample : {-1000, 1000, int16_t(-32768), int16_t(32767)})
+    for (int16_t sample : {int16_t(-1000), int16_t(1000), int16_t(-32768), int16_t(32767)})
         le16(aifc16, uint16_t(sample));
     ok &= check("AIFC sowt PCM16", dir / "pcm16.aifc", makeAiff(true, aifc16),
                 {-1000, 1000, -32768, 32767}, 2);
