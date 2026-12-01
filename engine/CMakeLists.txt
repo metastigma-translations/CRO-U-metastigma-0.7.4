@@ -99,7 +99,6 @@ target_include_directories(crcore PRIVATE third_party third_party/hevag)
 target_link_libraries(crcore PUBLIC SDL3::SDL3)
 # The external music decoders are bundled source libraries; keep their legacy C warnings out of the game build.
 set(CR_EXTERNAL_AUDIO_SOURCES
-    src/audio/dr_flac_impl.c src/audio/dr_mp3_impl.c src/audio/minimp4_impl.c
     src/audio/dr_flac_impl.c src/audio/dr_mp3_impl.c src/audio/minimp4_impl.c)
 if(MSVC)
     set_source_files_properties(${CR_EXTERNAL_AUDIO_SOURCES} PROPERTIES COMPILE_OPTIONS /w)
