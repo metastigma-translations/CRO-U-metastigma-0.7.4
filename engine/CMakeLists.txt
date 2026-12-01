@@ -196,6 +196,7 @@ FetchContent_Declare(opus
     GIT_TAG v1.5.2
     GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(opus)
+set_target_properties(ogg opus PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # opusfile's CMakeLists uses find_package(Ogg/Opus), but the corresponding
 # targets already exist in this build. Supply tiny build-local package configs
