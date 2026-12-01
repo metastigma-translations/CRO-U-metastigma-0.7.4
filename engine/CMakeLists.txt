@@ -214,7 +214,25 @@ FetchContent_Declare(opusfile
     GIT_REPOSITORY https://github.com/xiph/opusfile.git
     GIT_TAG v0.12
     GIT_SHALLOW TRUE)
-FetchContent_MakeAvailable(opusfile)
+# opusfile v0.12 is an Autotools release and has no CMakeLists.txt. Build
+# its four core source files directly; no URL/HTTP component is needed.
+FetchContent_GetProperties(opusfile)
+if(NOT opusfile_POPULATED)
+    FetchContent_Populate(opusfile)
+endif()
+add_library(cr_opusfile STATIC
+    ${opusfile_SOURCE_DIR}/src/info.c
+    ${opusfile_SOURCE_DIR}/src/internal.c
+    ${opusfile_SOURCE_DIR}/src/opusfile.c
+    ${opusfile_SOURCE_DIR}/src/stream.c
+    ${opusfile_SOURCE_DIR}/src/internal.h
+)
+add_library(OpusFile::opusfile ALIAS cr_opusfile)
+target_include_directories(cr_opusfile
+    PUBLIC ${opusfile_SOURCE_DIR}/include
+    PRIVATE ${opusfile_SOURCE_DIR}/src)
+target_link_libraries(cr_opusfile PUBLIC Ogg::ogg Opus::opus)
+set_target_properties(cr_opusfile PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(crcore PUBLIC OpusFile::opusfile)
 if(_CR_RESTORE_BUILD_SHARED_LIBS)
     set(BUILD_SHARED_LIBS ${_CR_SAVED_BUILD_SHARED_LIBS})
