@@ -1,0 +1,1 @@
+dr_flac by David Reid. The complete upstream licence text is embedded at the end of engine/third_party/dr_flac.h. This project uses the MIT No Attribution (MIT-0) alternative, Copyright 2023 David Reid; the same header also offers the Unlicense alternative.

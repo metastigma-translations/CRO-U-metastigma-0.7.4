@@ -50,6 +50,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/ui_text_catalogs.cpp
 
 add_library(crcore STATIC
     src/platform/ui_text.cpp
+    src/platform/paths.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/ui_text_catalogs.cpp
     src/assets/vita_pfs.cpp
     src/crypto/crypto.cpp
@@ -77,7 +78,16 @@ add_library(crcore STATIC
     src/scene/smooth.cpp
     src/audio/sound.cpp
     src/audio/music.cpp
+    src/audio/external_music.cpp
+    src/audio/dr_flac_impl.c
+    src/audio/minimp4_impl.c
     src/audio/at9.cpp
+    third_party/alac/ALACDecoder.cpp
+    third_party/alac/ALACBitUtilities.c
+    third_party/alac/EndianPortable.c
+    third_party/alac/ag_dec.c
+    third_party/alac/dp_dec.c
+    third_party/alac/matrix_dec.c
     src/audio/scream.cpp
     src/assets/psarc.cpp
     src/assets/obb.cpp
@@ -90,8 +100,19 @@ target_include_directories(crcore PUBLIC src)
 if(APPLE) # (gfx/font.cpp - the game's, linking crcore -: the system's fonts by name from CoreText; iOS has none at fixed paths)
     target_link_libraries(crcore PUBLIC "-framework CoreText" "-framework CoreFoundation")
 endif()
-target_include_directories(crcore PRIVATE third_party/hevag) # the HE-VAG filter table (vgmstream's, ISC)
+target_include_directories(crcore PRIVATE third_party third_party/alac third_party/hevag)
 target_link_libraries(crcore PUBLIC SDL3::SDL3)
+# The external music decoders are bundled source libraries; keep their legacy C warnings out of the game build.
+set(CR_EXTERNAL_AUDIO_SOURCES
+    src/audio/dr_flac_impl.c src/audio/minimp4_impl.c
+    third_party/alac/ALACDecoder.cpp third_party/alac/ALACBitUtilities.c
+    third_party/alac/EndianPortable.c third_party/alac/ag_dec.c
+    third_party/alac/dp_dec.c third_party/alac/matrix_dec.c)
+if(MSVC)
+    set_source_files_properties(${CR_EXTERNAL_AUDIO_SOURCES} PROPERTIES COMPILE_OPTIONS /w)
+else()
+    set_source_files_properties(${CR_EXTERNAL_AUDIO_SOURCES} PROPERTIES COMPILE_OPTIONS -w)
+endif()
 # Music: AAC decoding through FAAD2 - the system's when pkg-config finds it, else the copy in
 # third_party/faad2 (FAAD2 2.11.1's libfaad, built here: macOS, Windows). CR_BUNDLED_FAAD2=ON forces
 # the bundled one.
@@ -217,7 +238,6 @@ set(GAME_SOURCES
     src/app/field_puzzle.cpp
     src/app/battle.cpp
     src/app/explore.cpp
-    src/platform/paths.cpp
     src/platform/setup.cpp
     src/gfx/gl.cpp
     src/gfx/renderer.cpp
@@ -481,8 +501,8 @@ if(NOT ANDROID AND NOT IOS)
     target_include_directories(vita-pfs-tests PRIVATE src)
     target_link_libraries(vita-pfs-tests PRIVATE crcore)
     add_test(NAME vita-pfs COMMAND vita-pfs-tests)
-    # (font.cpp and paths.cpp: the game's own sources)
-    add_executable(android-fonts-tests tools/android_fonts_test.cpp src/gfx/font.cpp src/platform/paths.cpp)
+    # (font.cpp: the game's own source; paths.cpp is part of crcore)
+    add_executable(android-fonts-tests tools/android_fonts_test.cpp src/gfx/font.cpp)
     target_include_directories(android-fonts-tests PRIVATE src third_party)
     target_link_libraries(android-fonts-tests PRIVATE crcore SDL3::SDL3)
     add_test(NAME android-fonts COMMAND android-fonts-tests)
