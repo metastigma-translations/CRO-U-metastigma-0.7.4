@@ -603,7 +603,8 @@ MenuPainter::Cached& MenuPainter::rasterise(const std::string& s, float size, bo
     const int pad = cleanOutline_ && outline_ ? std::max(1, int(std::ceil(kScale * K() * density))) : 0;
     const std::string key = s + '\x01' + std::to_string(int(size * 10)) + '\x02' + std::to_string(pad) +
                             (scenarioVerticalGradient ? "\x03s" : darkVerticalGradient ? "\x03d" : perGlyphVerticalGradient ? "\x03g" : "\x03p") +
-                            std::string("\x04") + std::to_string(int(std::lround(letterSpacing * 1000)));
+                            std::string("\x04") + std::to_string(int(std::lround(letterSpacing * 1000))) +
+                            "\x05" + std::to_string(reinterpret_cast<std::uintptr_t>(font_));
     Cached& c = text_[key];
     const int generation = font_ ? font_->generation() : -2;
     if (c.tex.id && c.density == density && c.generation == generation && (pad == 0 || c.edgeTex.id)) return c;
