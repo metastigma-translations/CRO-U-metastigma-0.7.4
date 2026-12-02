@@ -2121,7 +2121,13 @@ int campScrollKey(const App& app) {
 // The rows' offset now: 48 x the focus row, or on the way to it (MuScrList_Proc: eb6c0 steps d2a74 = 8 a
 // frame toward eb6c8; a jump - the ⬇ / ⬆ pills, SetListPosFromNo - sets both at once)
 float campScrollPx(const App& app) {
-    return app.camp.scrollKey == campScrollKey(app) ? app.camp.scroll : campui::kRowH * float(campFocus(app));
+    const App::Camp& c = app.camp;
+    const float target = campui::kRowH * float(campFocus(app));
+    if (c.scrollKey != campScrollKey(app)) return target;
+    // MuScrList moves 8 menu units per 20 Hz frame. Interpolate the next step so
+    // the scroll stays continuous at the display refresh rate.
+    const float next = std::clamp(target - c.scroll, -8.0f, 8.0f);
+    return c.scroll + next * campSubFrame(app);
 }
 void stepCampScroll(App& app) {
     App::Camp& c = app.camp;
@@ -4062,7 +4068,7 @@ void drawCamp(App& app) {
             r.setLayer(keep);
         };
         auto drawStatusPane = [&](int view, const std::vector<int>& rows, int cursor, float dx, float alpha,
-                                  bool board, float boardDx) {
+                                  bool board, float boardDx, float scroll) {
             if (view == 0 || board) {
                 right();
                 drawShopBoard(app, 308 + boardDx, 68, ch, 0, alpha, false, 0, true);
@@ -4072,7 +4078,7 @@ void drawCamp(App& app) {
                     const int it = rows[size_t(k)];
                     if (view == 2) drawGeneAbilityRow(app, m, x, y, it, ch, lit, alpha);
                     else drawCampRow(app, m, x, y, it, 0, lit, alpha);
-                }, alpha, kRowH * float(cursor), false);
+                }, alpha, scroll, false);
                 if (rows.empty()) m.text("-", kRowX + dx + 120, kFocusY, false, alpha, 15);
             }
         };
@@ -4082,9 +4088,11 @@ void drawCamp(App& app) {
                 const float p = statusPhaseProgress, a = 1 - p;
                 drawStatusPortrait(-140 * p, a);
                 if (c.statusPrevView == 0)
-                    drawStatusPane(0, c.goneList, c.goneCursor, 480 * p, a, true, 200 * p);
+                    drawStatusPane(0, c.goneList, c.goneCursor, 480 * p, a, true, 200 * p,
+                                   kRowH * float(c.goneCursor));
                 else
-                    drawStatusPane(c.statusPrevView, c.goneList, c.goneCursor, 480 * p, a, false, 0);
+                    drawStatusPane(c.statusPrevView, c.goneList, c.goneCursor, 480 * p, a, false, 0,
+                                   kRowH * float(c.goneCursor));
                 memberPlates(true, p);
             } else memberPlates(true, ease);
         } else {
@@ -4107,16 +4115,18 @@ void drawCamp(App& app) {
             if (turning && oldA > 0) {
                 if (c.statusPrevView == 0)
                     drawStatusPane(0, c.goneList, c.goneCursor, oldDx, oldA, true,
-                                   -200 * float(c.statusViewDir) * outP);
+                                   -200 * float(c.statusViewDir) * outP, kRowH * float(c.goneCursor));
                 else
-                    drawStatusPane(c.statusPrevView, c.goneList, c.goneCursor, oldDx, oldA, false, 0);
+                    drawStatusPane(c.statusPrevView, c.goneList, c.goneCursor, oldDx, oldA, false, 0,
+                                   kRowH * float(c.goneCursor));
             }
             if (c.statusView == 0)
                 drawStatusPane(0, c.list, c.listCursor, newDx, paneAlpha, true,
-                               200 * (1 - p) + (turning ? 200.0f * float(c.statusViewDir) * (1 - inP) : 0.0f));
+                               200 * (1 - p) + (turning ? 200.0f * float(c.statusViewDir) * (1 - inP) : 0.0f),
+                               campScrollPx(app));
             else
                 drawStatusPane(c.statusView, c.list, c.listCursor,
-                               480 * (1 - p) + newDx, paneAlpha, false, 0);
+                               480 * (1 - p) + newDx, paneAlpha, false, 0, campScrollPx(app));
         }
         break;
     }
