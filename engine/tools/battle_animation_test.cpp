@@ -1,5 +1,5 @@
-#include "assets/animation.hpp"
 #include "assets/battle_data.hpp"
+#include "scene/pose.hpp"
 
 #include <cmath>
 #include <cstdio>
