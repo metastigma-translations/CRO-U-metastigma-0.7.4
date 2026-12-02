@@ -65,6 +65,11 @@ void playSlot(App& app, App::Battle::Actor& a, int slot, int then) {
     a.then = then;
     a.loopFrom = a.loopTo = -1;
     a.castRest = false;
+    // The slot changes before stepBattle reaches this actor again (startTurn may change
+    // the commander's motion later in the same logic tick). Prime the 2-frame blend now,
+    // so the first rendered pose is already blended instead of showing one raw new frame.
+    if (a.action >= 0 && a.action != a.blend.lastAction)
+        a.blend.step(a.action, a.time, 0.0f, lm.actions);
 }
 
 float actorDuration(App& app, const App::Battle::Actor& a) {
