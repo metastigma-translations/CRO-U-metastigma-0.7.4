@@ -3971,30 +3971,64 @@ void drawCamp(App& app) {
         helpBoard(helpItem, helpE); // (MuScrList's HELP: with the list coming, gone at once with it going)
         break;
     }
-    case App::Camp::Genes:
-        if (c.phase == App::Camp::Entries) { // Genes 4-5: the chosen plate's picture and its known entries
-            drawGeneBoard(app, m, 14, 92, c.plate, ease, 2);
+    case App::Camp::Genes: {
+        // The Genes page uses the same opposing WinDispOff / WinDispOn movement as Equip:
+        // the plate rows leave left while the known abilities arrive from the right; Back reverses it.
+        const bool changing = c.phaseT < 100 && c.prevPhase != c.phase;
+        const float t = float(c.phaseT) + campSubFrame(app);
+        const bool entries = c.phase == App::Camp::Entries;
+        const bool wasEntries = c.prevPhase == App::Camp::Entries;
+        const float oldA = changing ? 1 - std::clamp(t / 4.0f, 0.0f, 1.0f) : 0.0f;
+        const float newA = changing ? std::clamp((t - 1.0f) / 4.0f, 0.0f, 1.0f) : ease;
+        const float oldDx = changing ? (wasEntries ? 480.0f : -480.0f) * std::clamp(t / 4.0f, 0.0f, 1.0f) : 0.0f;
+        const float newDx = changing ? (entries ? 480.0f : -480.0f) * (1 - newA) : 0.0f;
+        const int oldPlate = entries ? (c.goneList.empty() ? 0 : c.goneList[size_t(std::clamp(c.goneCursor, 0, int(c.goneList.size()) - 1))])
+                                     : c.gonePlate;
+        const int currentPlate = entries ? c.plate : item;
+        if (changing && oldA > 0) {
+            drawGeneBoard(app, m, 14 - 240 * std::clamp(t / 4.0f, 0.0f, 1.0f), 92, oldPlate, oldA,
+                          wasEntries ? 2 : 1);
             rightV();
-            scrollList(kRowX, int(c.list.size()), [&](int k, float x, float y, bool lit) {
-                drawGeneAbilityRow(app, m, x, y, c.list[size_t(k)], ch, lit, ease);
-            });
-            helpBoard(item, ease);
+            if (wasEntries) {
+                scrollList(kRowX + oldDx, int(c.goneList.size()), [&](int k, float x, float y, bool lit) {
+                    drawGeneAbilityRow(app, m, x, y, c.goneList[size_t(k)], ch, lit, oldA);
+                }, oldA, kRowH * float(c.goneCursor), false);
+                helpBoard(c.goneList.empty() ? 0 : c.goneList[size_t(std::clamp(c.goneCursor, 0, int(c.goneList.size()) - 1))], oldA);
+            } else {
+                if (c.goneList.empty()) m.text(tr("No gene plates."), kRowX + oldDx + 56, kFocusY + 16, false, oldA, 15);
+                scrollList(kRowX + oldDx, int(c.goneList.size()), [&](int k, float x, float y, bool lit) {
+                    const int it = c.goneList[size_t(k)];
+                    bool worn = false;
+                    for (int g = 0; g < campMembers(app); ++g) worn |= campWears(app, campCharacter(app, g), it);
+                    drawGeneRow(app, m, x, y, it, lit, worn, oldA);
+                }, oldA, kRowH * float(c.goneCursor), false);
+                helpBoard(oldPlate, oldA);
+            }
             left();
-            break;
         }
-        drawGeneBoard(app, m, 14, 92, item, ease, 1); // (browsing: the cursor's known entries by name)
-        rightV();
-        if (c.list.empty()) m.text(tr("No gene plates."), kRowX + 56, kFocusY + 16, false, ease, 15);
-        // (MuScrList_Draw type 0xb: yellow for a plate either member wears; its HELP the plate's own text -
-        // SetIdInfo(0xb, 0xe, .., 1, ..) - Part 5 1132 s "Gene Plate used to record / Dragon abilities")
-        scrollList(kRowX, int(c.list.size()), [&](int k, float x, float y, bool lit) {
-            const int it = c.list[size_t(k)];
-            bool worn = false;
-            for (int g = 0; g < campMembers(app); ++g) worn |= campWears(app, campCharacter(app, g), it);
-            drawGeneRow(app, m, x, y, it, lit, worn, ease);
-        });
-        helpBoard(item, ease);
+        if (newA > 0) {
+            drawGeneBoard(app, m, 14 + (changing ? (entries ? -240.0f : 240.0f) * (1 - newA) : 0.0f),
+                          92, currentPlate, newA, entries ? 2 : 1);
+            rightV();
+            if (entries) {
+                scrollList(kRowX + newDx, int(c.list.size()), [&](int k, float x, float y, bool lit) {
+                    drawGeneAbilityRow(app, m, x, y, c.list[size_t(k)], ch, lit, newA);
+                }, newA);
+                helpBoard(item, newA);
+            } else {
+                if (c.list.empty()) m.text(tr("No gene plates."), kRowX + newDx + 56, kFocusY + 16, false, newA, 15);
+                scrollList(kRowX + newDx, int(c.list.size()), [&](int k, float x, float y, bool lit) {
+                    const int it = c.list[size_t(k)];
+                    bool worn = false;
+                    for (int g = 0; g < campMembers(app); ++g) worn |= campWears(app, campCharacter(app, g), it);
+                    drawGeneRow(app, m, x, y, it, lit, worn, newA);
+                }, newA);
+                helpBoard(item, newA);
+            }
+            left();
+        }
         break;
+    }
     case App::Camp::Status:
         if (c.phase == App::Camp::Member) memberPlates(true, ease); // (the face boards; no state board)
         else { // CampMainPut case 3: the record's portrait (texture 8 / 9, group-1 picture 4) at (0, 64),
@@ -4015,16 +4049,42 @@ void drawCamp(App& app) {
                 outPicture(m, art, 4, 0 - 140 * (1 - ease), 64, ease);
                 r.setLayer(keep);
             }
-            right(); // (the Vita's board at 0x134 as 3.1.0's; its lists - the table's - 43 to the right)
-            if (c.statusView == 0) drawShopBoard(app, 308 + 200 * (1 - ease), 68, ch, 0, ease, false, 0, true); // Status screen: font digits
-            else { // (MuScrList mode 0 as the others - code reading only: no video shows the Status page)
-                rightV();
-                scrollList(kRowX, int(c.list.size()), [&](int k, float x, float y, bool lit) {
-                    const int it = c.list[size_t(k)];
-                    if (c.statusView == 2) drawGeneAbilityRow(app, m, x, y, it, ch, lit, ease);
-                    else drawCampRow(app, m, x, y, it, 0, lit, ease);
-                });
-                if (c.list.empty()) m.text("-", kRowX + 120, kFocusY + 16, false, ease, 15);
+            // The portrait is shared by the Status board and its two lists; only the right-hand pane turns.
+            const bool turning = c.statusViewT < 100 && c.statusPrevView != c.statusView;
+            const float st = float(c.statusViewT) + campSubFrame(app);
+            const float outP = turning ? std::clamp(st / 4.0f, 0.0f, 1.0f) : 0.0f;
+            const float inP = turning ? std::clamp((st - 1.0f) / 4.0f, 0.0f, 1.0f) : 1.0f;
+            const float oldDx = turning ? -480.0f * float(c.statusViewDir) * outP : 0.0f;
+            const float newDx = turning ? 480.0f * float(c.statusViewDir) * (1 - inP) : 0.0f;
+            const float oldA = turning ? 1 - outP : 0.0f;
+            const float newA = turning ? inP : 1.0f;
+            if (turning && oldA > 0) {
+                if (c.statusPrevView == 0) {
+                    right();
+                    drawShopBoard(app, 308 - 200 * float(c.statusViewDir) * outP, 68, ch, 0, oldA, false, 0, true);
+                } else {
+                    rightV();
+                    scrollList(kRowX + oldDx, int(c.goneList.size()), [&](int k, float x, float y, bool lit) {
+                        const int it = c.goneList[size_t(k)];
+                        if (c.statusPrevView == 2) drawGeneAbilityRow(app, m, x, y, it, ch, lit, oldA);
+                        else drawCampRow(app, m, x, y, it, 0, lit, oldA);
+                    }, oldA, kRowH * float(c.goneCursor), false);
+                }
+            }
+            if (newA > 0) {
+                if (c.statusView == 0) {
+                    right();
+                    drawShopBoard(app, 308 + (turning ? 200.0f * float(c.statusViewDir) * (1 - inP) : 0.0f),
+                                  68, ch, 0, ease * newA, false, 0, true);
+                } else {
+                    rightV();
+                    scrollList(kRowX + newDx, int(c.list.size()), [&](int k, float x, float y, bool lit) {
+                        const int it = c.list[size_t(k)];
+                        if (c.statusView == 2) drawGeneAbilityRow(app, m, x, y, it, ch, lit, newA);
+                        else drawCampRow(app, m, x, y, it, 0, lit, newA);
+                    }, newA);
+                    if (c.list.empty()) m.text("-", kRowX + newDx + 120, kFocusY, false, newA, 15);
+                }
             }
             left();
         }
