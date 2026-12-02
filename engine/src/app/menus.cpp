@@ -2295,7 +2295,8 @@ void campBack(App& app) {
     // No there: __ComUty_YesNoChoiceProc, 0x93 and the list again)
     if (c.page == App::Camp::Items && c.phase == App::Camp::Ask) { c.confirm = 1; campChoose(app); return; }
     if (c.page == App::Camp::Items && c.phase == App::Camp::Result) { campChoose(app); return; } // (any tap: CampMainPrc 9)
-    if (c.page == App::Camp::Status && c.phase == App::Camp::Slot && c.statusViewT < 100) return;
+    if (c.page == App::Camp::Status && c.phase == App::Camp::Slot &&
+        (c.statusViewT < 100 || c.phaseT < 6)) return;
     if (c.page != App::Camp::Main) menuSound(app, se::kBack); // (the main page's: 0x9a alone - FUN_81053c6c 5)
     c.message.clear();
     switch (c.page) {
@@ -4038,7 +4039,7 @@ void drawCamp(App& app) {
         }
         break;
     }
-    case App::Camp::Status:
+    case App::Camp::Status: {
         static const char* const kFaceImage[11] = {"j039_L01.mct", "j040_L01.mct", "j041_L01.mct", "j001_L01.mct",
                                                    "j002_L01.mct", "j003_L01.mct", "j004_L01.mct", "j005_L01.mct",
                                                    "j006_L01.mct", "j007_L01.mct", "j008_L01.mct"};
@@ -4112,6 +4113,7 @@ void drawCamp(App& app) {
                                480 * (1 - p) + newDx, paneAlpha, false, 0);
         }
         break;
+    }
     default: break;
     }
     centre();
