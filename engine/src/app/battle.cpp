@@ -3011,6 +3011,29 @@ void rollPartyNumbers(App::Battle& b) {
 // layout is a 720-tall phone's (Retina): 480, 120 a frame (Part 2 1248.76 s: the plate 240 px right)
 int battleSlideDistance(const App& app) { return app.renderer.androidScreen() ? 480 : 320; }
 
+// Battle menus run on the original 20 Hz simulation clock. Use its remainder when drawing so
+// the four-step slide and the left HUD travel continuously at the display refresh rate.
+float battleSubFrame(const App& app) {
+    return std::clamp(app.battle.clock * float(kFramesPerSecond), 0.0f, 1.0f);
+}
+
+float battleMenuSlide(const App& app) {
+    const App::Battle& b = app.battle;
+    const float distance = float(battleSlideDistance(app));
+    const float step = distance * 0.25f * battleSubFrame(app);
+    float slide = float(b.slide);
+    if (b.viewState == 1) slide -= step;       // incoming page
+    else if (b.viewState == 3) slide += step;  // outgoing page
+    return std::clamp(slide, 0.0f, distance);
+}
+
+float battleHudSlide(const App& app) {
+    const App::Battle& b = app.battle;
+    const bool goingOut = battletalk::on(app) || b.phase == App::Battle::Results;
+    const float step = 120.0f * battleSubFrame(app);
+    return std::clamp(float(b.hudSlide) + (goingOut ? step : -step), 0.0f, 480.0f);
+}
+
 // menub_mainPrc's slides: the page shown follows the logic's - it goes out (+80 a frame to 320),
 // is held out a while (Defend's 20 frames), and the next comes in (-80 a frame to 0: state 1's
 // sound 0x22 for the first page); with none to show (a talk, the round, Options) it stays out.
@@ -3651,9 +3674,26 @@ void drawBattle(App& app, float dt) {
             if (p0.model == a.model && p1.model == a.model && same(a.pos, p1.pos) && a.yaw == p1.yaw && a.time == p1.time &&
                 a.action == p1.action) {
                 const cr::Vec3 d = p1.pos - p0.pos;
-                if (cr::dot(d, d) < 40.0f * 40.0f) a.pos = lerp(p0.pos, p1.pos, bk), a.yaw = lerpAngle(p0.yaw, p1.yaw, bk);
+                // Fast approach / return windows can cover more than 40 units in one logic tick.
+                // Their endpoints stay fixed for the duration of a move, so interpolate the full
+                // authored movement window instead of treating a large step as a teleport.
+                const bool sameMove = p0.moveFrom == p1.moveFrom && p0.moveTo == p1.moveTo &&
+                                      p1.moveTo > p1.moveFrom && same(p0.from, p1.from) && same(p0.to, p1.to);
+                if (sameMove || cr::dot(d, d) < 40.0f * 40.0f)
+                    a.pos = lerp(p0.pos, p1.pos, bk), a.yaw = lerpAngle(p0.yaw, p1.yaw, bk);
                 if (a.alpha == p1.alpha) a.alpha = p0.alpha + (p1.alpha - p0.alpha) * bk;
-                if (p0.action == p1.action && p1.time >= p0.time && p1.time - p0.time <= 1.0f) a.time = p0.time + (p1.time - p0.time) * bk;
+                if (p0.action == p1.action && p1.time >= p0.time && p1.time - p0.time <= 1.0f)
+                    a.time = p0.time + (p1.time - p0.time) * bk;
+                // MotionBlend advances on the same 20 Hz clock as the action. Interpolate its
+                // cross-fade progress and the under-motion's clock too, otherwise a two-frame
+                // transition changes weight in visible 50% steps on 60/120 Hz displays.
+                if (p0.action == p1.action && p0.blend.from >= 0 && p0.blend.from == p1.blend.from &&
+                    p0.blend.lastAction == p1.blend.lastAction && p0.blend.length == p1.blend.length &&
+                    p1.blend.since > p0.blend.since && p1.blend.since - p0.blend.since <= 1.0f) {
+                    a.blend = p1.blend;
+                    a.blend.since = p0.blend.since + (p1.blend.since - p0.blend.since) * bk;
+                    a.blend.fromTime = p0.blend.fromTime + (p1.blend.fromTime - p0.blend.fromTime) * bk;
+                }
             }
         }
         if (a.alpha <= 0.001f || a.hidden) continue;
@@ -4056,12 +4096,13 @@ void drawBattleHud(App& app, float W, float H) {
     cr::MenuPainter& m = app.menu;
     // a talk: the portraits and the message box instead - the left HUD going out (+0x3c) first
     const bool talk = battletalk::on(app);
-    if (talk && b.hudSlide >= 480) return;
+    const float hudSlide = battleHudSlide(app);
+    if (talk && hudSlide >= 480) return;
     m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     if (b.phase == App::Battle::Results && !talk) {
         drawBattleResults(app, m, std::min(1.0f, float(b.phaseFrames + 1) / 8.0f));
         r.setOrigin(r.uiX());
-        if (b.hudSlide >= 480) return; // (the badge and the rows still on their way out)
+        if (hudSlide >= 480) return; // (the badge and the rows still on their way out)
     }
     if (b.phase == App::Battle::Lost && b.eventBattle && b.gameOver.id) { // the game over picture: tex2d (112, 32), 20 frames in
         r.setOrigin(r.uiX());
@@ -4175,7 +4216,7 @@ void drawBattleHud(App& app, float W, float H) {
 
     // Top left: the Break badge - the ring, a piece per point, the holder's name
     const int g = b.gaugeShown;
-    const float hud = -float(b.hudSlide); // (menub_mainPut: the badge and the rows at x - +0x3c)
+    const float hud = -hudSlide; // (menub_mainPut: the badge and the rows at x - +0x3c)
     r.setOrigin(edge);
     m.setOffset((phone ? 16.0f : 0.0f) + hud - ex, (phone ? 32.0f : 0.0f) - ey);
     m.piece(0, 0, 0, 120, 64, 64, a);
@@ -4249,11 +4290,12 @@ void drawBattleHud(App& app, float W, float H) {
     // drawn at the window's own x - vita decomp 62405)
     r.setOrigin(vitaRight(app));
     const App::Battle::MenuView& v = b.view;
-    if (v.page >= 0 && b.slide < battleSlideDistance(app)) {
+    const float menuSlide = battleMenuSlide(app);
+    if (v.page >= 0 && menuSlide < float(battleSlideDistance(app))) {
         const int keepMember = b.member; // (the lists' helpers read the member choosing)
         const bool keepPair = b.rules.pair;
         b.member = v.member, b.rules.pair = v.pair;
-        m.setOffset(float(b.slide), 0);
+        m.setOffset(menuSlide, 0);
         // the HELP board across the top (ComUty_HelpWindowDraw): the item's or gene's target and effect
         auto helpBoard = [&](int item) { drawHelpWindow(app, m, item, a, 16, 32); }; // (Part 3 877 s: the Camp's panel and place)
         // The lit plate: 3.1.0 is touch-only - __menub_mainPrc's state 2 clears +0x92 every frame, so a
