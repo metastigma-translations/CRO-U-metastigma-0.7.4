@@ -2072,7 +2072,7 @@ EquipWins equipWins(const App& app) {
         on(w.section, 0, -140), off(w.entries, 0, 480), on(w.list, 0, -480);
     } else settled(to);
     if (to == P::Slot && c.swapT < 100 && (t >= 100 || from == to)) { // L / R
-        t = c.swapT;
+        t = float(c.swapT) + campSubFrame(app);
         const float d = float(c.swapDir);
         w.swapOld = t < 5;
         if (w.swapOld) off(w.title, 0, -140), off(w.board, 0, 240 * d), off(w.slots, 0, 480 * d);
@@ -2189,7 +2189,7 @@ std::vector<int> campStatusItems(const App& app, int view) {
 // (0x96 either way; the lists keep where they were)
 void campStatusTurn(App& app, int dir) {
     App::Camp& c = app.camp;
-    if (c.statusViewT < 9) return;
+    if (c.statusViewT < 100) return;
     menuSound(app, se::kPage);
     c.statusPrevView = c.statusView;
     c.goneList = c.list, c.goneCursor = c.listCursor;
@@ -2295,7 +2295,7 @@ void campBack(App& app) {
     // No there: __ComUty_YesNoChoiceProc, 0x93 and the list again)
     if (c.page == App::Camp::Items && c.phase == App::Camp::Ask) { c.confirm = 1; campChoose(app); return; }
     if (c.page == App::Camp::Items && c.phase == App::Camp::Result) { campChoose(app); return; } // (any tap: CampMainPrc 9)
-    if (c.page == App::Camp::Status && c.phase == App::Camp::Slot && c.statusViewT < 9) return;
+    if (c.page == App::Camp::Status && c.phase == App::Camp::Slot && c.statusViewT < 100) return;
     if (c.page != App::Camp::Main) menuSound(app, se::kBack); // (the main page's: 0x9a alone - FUN_81053c6c 5)
     c.message.clear();
     switch (c.page) {
@@ -2594,7 +2594,7 @@ void campKey(App& app, SDL_Keycode key) {
     const int step = up ? -1 : down ? 1 : 0;
     if (c.page == App::Camp::Status && c.phase == App::Camp::Slot) { // the details: the arrows turn, the lists scroll
         if (left || right) campStatusTurn(app, right ? 1 : -1);
-        else if (step && c.statusView != 0 && c.statusViewT >= 9) campScrollBy(app, step);
+        else if (step && c.statusView != 0 && c.statusViewT >= 100) campScrollBy(app, step);
         return;
     }
     if (c.page == App::Camp::Equip && c.phase == App::Camp::Slot && (left || right)) { // CampMainPrc 1's 4 -> 7..10: the
@@ -3815,10 +3815,10 @@ void drawCamp(App& app) {
         }
         left();
     };
-    auto helpBoard = [&](int it, float e) { // HELP: the item's text across the top (as the shop's)
+    auto helpBoard = [&](int it, float e, float dx) { // HELP follows the list's own horizontal transition
         if (it <= 0) return;
         rightV();
-        drawHelpWindow(app, m, it, e, 480 * (1 - e)); // (MuScrList's: in from 480 to the right with the list)
+        drawHelpWindow(app, m, it, e, dx);
         left();
     };
     // MuScrList_Draw (mode 0): row k at (x, 150 + 48k - offset), cut to y 76..280 (its mask quads over 0..76
@@ -3850,7 +3850,7 @@ void drawCamp(App& app) {
             if (e <= 0) return;
             if (ph == App::Camp::List) {
                 // (MuScrList's HELP: gone at once when the list goes - Part 13 2945.52 s, 1182.04 s)
-                if (current && !c.pageOut) helpBoard(item, e);
+                if (current && !c.pageOut) helpBoard(item, e, 480 * (1 - e));
                 rightV();
 
                 // (MuScrList_Start / DispActive: WinDispOn / Off(.., 0x1e0) - in from 480 to the right and out to it)
@@ -3968,7 +3968,7 @@ void drawCamp(App& app) {
             drawCampScrollBar(m, c.phase == App::Camp::Member ? kRowH * float(c.slot) : campScrollPx(app), slots ? kEquipSlots : int(c.list.size()), ge);
         }
         left();
-        helpBoard(helpItem, helpE); // (MuScrList's HELP: with the list coming, gone at once with it going)
+        helpBoard(helpItem, helpE, 480 * (1 - helpE)); // (MuScrList's HELP: with the list coming, gone at once with it going)
         break;
     }
     case App::Camp::Genes: {
@@ -3993,7 +3993,7 @@ void drawCamp(App& app) {
                 scrollList(kRowX + oldDx, int(c.goneList.size()), [&](int k, float x, float y, bool lit) {
                     drawGeneAbilityRow(app, m, x, y, c.goneList[size_t(k)], ch, lit, oldA);
                 }, oldA, kRowH * float(c.goneCursor), false);
-                helpBoard(c.goneList.empty() ? 0 : c.goneList[size_t(std::clamp(c.goneCursor, 0, int(c.goneList.size()) - 1))], oldA);
+                helpBoard(c.goneList.empty() ? 0 : c.goneList[size_t(std::clamp(c.goneCursor, 0, int(c.goneList.size()) - 1))], oldA, oldDx);
             } else {
                 if (c.goneList.empty()) m.text(tr("No gene plates."), kRowX + oldDx + 56, kFocusY + 16, false, oldA, 15);
                 scrollList(kRowX + oldDx, int(c.goneList.size()), [&](int k, float x, float y, bool lit) {
@@ -4002,7 +4002,7 @@ void drawCamp(App& app) {
                     for (int g = 0; g < campMembers(app); ++g) worn |= campWears(app, campCharacter(app, g), it);
                     drawGeneRow(app, m, x, y, it, lit, worn, oldA);
                 }, oldA, kRowH * float(c.goneCursor), false);
-                helpBoard(oldPlate, oldA);
+                helpBoard(oldPlate, oldA, oldDx);
             }
             left();
         }
@@ -4014,7 +4014,7 @@ void drawCamp(App& app) {
                 scrollList(kRowX + newDx, int(c.list.size()), [&](int k, float x, float y, bool lit) {
                     drawGeneAbilityRow(app, m, x, y, c.list[size_t(k)], ch, lit, newA);
                 }, newA);
-                helpBoard(item, newA);
+                helpBoard(item, newA, newDx);
             } else {
                 if (c.list.empty()) m.text(tr("No gene plates."), kRowX + newDx + 56, kFocusY + 16, false, newA, 15);
                 scrollList(kRowX + newDx, int(c.list.size()), [&](int k, float x, float y, bool lit) {
@@ -4023,7 +4023,7 @@ void drawCamp(App& app) {
                     for (int g = 0; g < campMembers(app); ++g) worn |= campWears(app, campCharacter(app, g), it);
                     drawGeneRow(app, m, x, y, it, lit, worn, newA);
                 }, newA);
-                helpBoard(item, newA);
+                helpBoard(item, newA, newDx);
             }
             left();
         }
