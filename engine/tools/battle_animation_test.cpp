@@ -1,5 +1,6 @@
 #include "assets/battle_data.hpp"
 
+#include <cmath>
 #include <cstdio>
 
 int main() {
@@ -50,7 +51,9 @@ int main() {
         problems += std::fabs(blend.since - 1.0f) > 1e-5f;
         problems += blend.under(actions) != nullptr; // second sample: new action alone at frame 0
         problems += std::fabs(newTime) > 1e-5f;
-        problems += blend.step(1, newTime, 1.0f, actions);
+        const bool stillBlending = blend.step(1, newTime, 1.0f, actions);
+        if (!stillBlending) newTime += 1.0f; // battle's stepBattle advances the new clock after the fade
+        problems += stillBlending;
         problems += blend.from != -1 || std::fabs(newTime - 1.0f) > 1e-5f;
     }
 
