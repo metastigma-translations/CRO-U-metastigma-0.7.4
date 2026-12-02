@@ -224,7 +224,7 @@ void cameraForTarget(App& app, int target, bool group, bool cursor) {
     // The target chooser changes both framing and subject. Keep the shown camera alive
     // and ease it toward the selected fighter over several battle ticks; a hard snap here
     // made the first target and every subsequent cursor move visibly jump.
-    b.camEase = 5.0f;
+    b.camEase = 8.0f;
     if (target < 2) setBattleCamera(app, group ? 0x26 + (b.rules.pair ? 1 : 0) : b.rules.pair ? 30 : 28 + target, 0, true); // (_btlord_make_select: a party-wide scope's 0x26 + pair)
     else if (group) setBattleCamera(app, b.formation + 0x26, 2, true);
     else {
@@ -1332,7 +1332,7 @@ void battleBack(App& app) {
         // Returning from Targets used to restore the command page but leave the camera
         // snapped to the enemy (or cut straight back to the member). Reframe the chooser
         // with the same eased transition, including item/gene target lists.
-        b.camEase = 5.0f;
+        b.camEase = 8.0f;
         setBattleCamera(app, b.rules.pair ? 30 : 28 + b.member, 0, true);
         if (item) b.pendingItem = 0;
         if (gene) b.pendingGene = 0, b.picks = battleGeneList(app);
@@ -3725,7 +3725,7 @@ void drawBattle(App& app, float dt) {
                     const float timeDelta = p1.time - p0.time;
                     if (timeDelta >= 0.0f && timeDelta <= 1.0f)
                         a.time = p0.time + timeDelta * bk;
-                    else if (timeDelta < 0.0f && p1.then < 0) {
+                    else if (timeDelta < 0.0f && p1.then == -1) {
                         // A looping action wraps its clock at the loop end. Interpolate across
                         // that boundary rather than snapping from the last frame to the first.
                         const cr::BattleAnim an = app.battleData.anim(a.modelId, a.slot);
@@ -3766,7 +3766,9 @@ void drawBattle(App& app, float dt) {
         const cr::Model& m = lm.cpu;
         if (!m.skeleton.nodes.empty() && lm.meshes.size() == m.meshes.size()) { // skin this instance
             const cr::Action* act = a.action >= 0 && a.action < int(lm.actions.size()) ? &lm.actions[size_t(a.action)] : nullptr;
-            poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world);
+            float loopStart = -1.0f, loopEnd = -1.0f;
+            actorLoopRange(app, a, loopStart, loopEnd);
+            poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world, loopStart, loopEnd);
             for (size_t i = 0; i < m.meshes.size(); ++i) {
                 cr::skinMesh(m, m.meshes[i], lm.world, lm.skinned);
                 const bool spins = spinsTexture(m, i);

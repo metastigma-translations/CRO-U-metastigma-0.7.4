@@ -88,8 +88,14 @@ int main() {
     float sample[4] = {};
     bad += !cr::evaluateTrackLooped(move, 3.5f, 1.0f, 4.0f, sample) || !near(sample[0], 2.0f);
     bad += !cr::evaluateTrackLooped(move, 4.0f, 1.0f, 4.0f, sample) || !near(sample[0], 1.0f);
+    bad += !cr::evaluateTrackLooped(move, 4.5f, 1.0f, 4.0f, sample) || !near(sample[0], 1.5f);
     cr::computeLocalPoses(sk, &loop, 3.5f, p, 1.0f, 4.0f);
     bad += !near(p[0].t[0], 2.0f);
+    cr::computeLocalPoses(sk, &loop, 4.5f, p, 1.0f, 4.0f);
+    bad += !near(p[0].t[0], 1.5f);
+    // During a change, the incoming action's loop range is applied independently of the old pose.
+    cr::computeBlendedLocalPoses(sk, &loop, 3.5f, &loop, 4.5f, 0.5f, p, -1.0f, -1.0f, 1.0f, 4.0f);
+    bad += !near(p[0].t[0], 2.5f);
 
     std::printf("pose blend: weighted sum, slerp, sub-frame changes, loop boundary, empty tail; %d problems\n", bad);
     return bad ? 1 : 0;
