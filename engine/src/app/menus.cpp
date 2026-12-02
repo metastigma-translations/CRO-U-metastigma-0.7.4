@@ -3760,11 +3760,13 @@ void drawCamp(App& app) {
     m.headingStrip(8, 4, tr("Camp"), (1 - leave) * (1 - exitOff));
     // The main screen's pieces slide away on a page (CampMain 6), before the page's own come (campEase), and stay
     // away while the page's go on Back
-    const float out = main ? std::max(1 - ease, leave) : c.pageOut ? 1.0f : std::min(1.0f, float(c.anim) / 4.0f);
+    const float out = main ? std::max(1 - ease, leave) : c.pageOut ? 1.0f
+        : std::min(1.0f, (float(c.anim) + campSubFrame(app)) / 4.0f);
     // (a window going off is still whole the frame after - ClrWin's state 5 starts its fade at 0xff0 - while its
     // place moves a quarter: Part 13 1171.84 s, the plates a quarter out at full strength, the clock whole three
     // frames)
-    const float outA = main ? out : c.pageOut ? 1.0f : std::clamp(float(c.anim - 1) / 4.0f, 0.0f, 1.0f);
+    const float outA = main ? out : c.pageOut ? 1.0f
+        : std::clamp((float(c.anim - 1) + campSubFrame(app)) / 4.0f, 0.0f, 1.0f);
     // Status member/detail changes share the original four-frame window motion.
     const bool statusPhaseTurning = c.page == App::Camp::Status && c.phaseT < 100 && c.prevPhase != c.phase;
     const float statusPhaseProgress = statusPhaseTurning
@@ -4118,7 +4120,12 @@ void drawCamp(App& app) {
     // bar; none during the Items Yes / No, its board and the Emergency Exit
     // (window 4: CampMain 6 takes it off for Items - the list brings its own and takes it with it, Part 13
     // 1171.9-1172.1 s, 1182.1-1182.5 s -; Equip, Genes and Status keep the main page's)
-    const float barA = main ? std::min(1 - leave, c.barIn ? ease : 1.0f) : items ? std::min(ease, campPhaseEase(app, App::Camp::List)) : 1.0f;
+    const float statusBarA = c.page == App::Camp::Status && statusPhaseTurning && c.prevPhase == App::Camp::Member
+        ? statusPhaseProgress : c.page == App::Camp::Status && statusPhaseTurning && c.prevPhase == App::Camp::Slot
+            ? 1 - statusPhaseProgress : 1.0f;
+    const float barA = main ? std::min(1 - leave, c.barIn ? ease : 1.0f)
+        : items ? std::min(ease, campPhaseEase(app, App::Camp::List))
+        : c.page == App::Camp::Status && c.phase != App::Camp::Member ? statusBarA : 1.0f;
     r.setOrigin(r.uiX() + 2 * v43); // (the Vita's Back at 0xeb = 235: 43 to the right)
     if (campBackShown(app)) { // (lit while a touch holds it - the boxes campClick tests)
         const float ux = app.renderer.uiX() + 2 * v43, by = campBackY(app);
