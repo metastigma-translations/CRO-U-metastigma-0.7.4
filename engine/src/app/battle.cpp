@@ -3684,7 +3684,11 @@ void drawBattle(App& app, float dt) {
                 // authored movement window instead of treating a large step as a teleport.
                 const bool sameMove = p0.moveFrom == p1.moveFrom && p0.moveTo == p1.moveTo &&
                                       p1.moveTo > p1.moveFrom && same(p0.from, p1.from) && same(p0.to, p1.to);
-                if (sameMove || cr::dot(d, d) < 40.0f * 40.0f)
+                const bool moveStarts = p0.moveTo <= p0.moveFrom && p1.moveTo > p1.moveFrom &&
+                                        same(p1.from, p0.pos);
+                const bool moveEnds = p0.moveTo > p0.moveFrom && p1.moveTo <= p1.moveFrom &&
+                                      same(p0.to, p1.pos);
+                if (sameMove || moveStarts || moveEnds || cr::dot(d, d) < 40.0f * 40.0f)
                     a.pos = lerp(p0.pos, p1.pos, bk), a.yaw = lerpAngle(p0.yaw, p1.yaw, bk);
                 if (a.alpha == p1.alpha) a.alpha = p0.alpha + (p1.alpha - p0.alpha) * bk;
                 if (p0.action == p1.action) {
