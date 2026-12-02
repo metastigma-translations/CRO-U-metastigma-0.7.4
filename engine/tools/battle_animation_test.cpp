@@ -1,3 +1,4 @@
+#include "assets/animation.hpp"
 #include "assets/battle_data.hpp"
 
 #include <cmath>
