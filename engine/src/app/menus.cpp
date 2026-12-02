@@ -2593,6 +2593,7 @@ void campKey(App& app, SDL_Keycode key) {
     if (enter) { campChoose(app); return; }
     const int step = up ? -1 : down ? 1 : 0;
     if (c.page == App::Camp::Status && c.phase == App::Camp::Slot) { // the details: the arrows turn, the lists scroll
+        if (c.phaseT < 6) return;
         if (left || right) campStatusTurn(app, right ? 1 : -1);
         else if (step && c.statusView != 0 && c.statusViewT >= 100) campScrollBy(app, step);
         return;
@@ -3764,12 +3765,18 @@ void drawCamp(App& app) {
     // place moves a quarter: Part 13 1171.84 s, the plates a quarter out at full strength, the clock whole three
     // frames)
     const float outA = main ? out : c.pageOut ? 1.0f : std::clamp(float(c.anim - 1) / 4.0f, 0.0f, 1.0f);
-    // The face boards (window 2): the main screen's and every member choice's (CampMainPrc 0's 3,
-    // the Equip and Status pages keep them from the main screen); off once a member is chosen
+    // Status member/detail changes share the original four-frame window motion.
+    const bool statusPhaseTurning = c.page == App::Camp::Status && c.phaseT < 100 && c.prevPhase != c.phase;
+    const float statusPhaseProgress = statusPhaseTurning
+        ? std::clamp((float(c.phaseT) + campSubFrame(app)) / 4.0f, 0.0f, 1.0f) : 1.0f;
+    // The face boards leave left when details open and return from left when the member plates return.
     const float faceOut = main ? std::max(1 - ease, leave)
                           : items ? std::min(out, 1 - std::min(ease, campPhaseEase(app, App::Camp::Member)))
-                          : c.page == App::Camp::Equip ? 1 - equipWins(app).faces.e // (off as a member is chosen, on with Back)
-                          : c.phase == App::Camp::Member ? 0.0f : out;
+                          : c.page == App::Camp::Equip ? 1 - equipWins(app).faces.e
+                          : c.page == App::Camp::Status
+                                ? (c.phase == App::Camp::Member ? (statusPhaseTurning ? 1 - statusPhaseProgress : 0.0f)
+                                                               : (statusPhaseTurning ? statusPhaseProgress : 1.0f))
+                                : c.phase == App::Camp::Member ? 0.0f : out;
     for (int k = 0; k < campMembers(app); ++k) {
         const int ch = campCharacter(app, k);
         int hp, hpMax, mp, mpMax;
@@ -4030,63 +4037,68 @@ void drawCamp(App& app) {
         break;
     }
     case App::Camp::Status:
-        if (c.phase == App::Camp::Member) memberPlates(true, ease); // (the face boards; no state board)
-        else { // CampMainPut case 3: the record's portrait (texture 8 / 9, group-1 picture 4) at (0, 64),
-            // then its state board at (308, 68), the seven it wears (window 0xe) or its plates' known
-            // entries (0xd); the face boards and the members' plates are off (CampMainPrc 3's 2)
-            static const char* const kFaceImage[11] = {"j039_L01.mct", "j040_L01.mct", "j041_L01.mct", "j001_L01.mct",
-                                                       "j002_L01.mct", "j003_L01.mct", "j004_L01.mct", "j005_L01.mct",
-                                                       "j006_L01.mct", "j007_L01.mct", "j008_L01.mct"};
-            cr::Texture& art = c.statusArt[size_t(std::clamp(ch, 0, 10))];
-            if (!art.id) {
-                cr::Image img;
-                if (loadImage(app, kFaceImage[std::clamp(ch, 0, 10)], img)) art = app.renderer.upload(img);
-            }
+        static const char* const kFaceImage[11] = {"j039_L01.mct", "j040_L01.mct", "j041_L01.mct", "j001_L01.mct",
+                                                   "j002_L01.mct", "j003_L01.mct", "j004_L01.mct", "j005_L01.mct",
+                                                   "j006_L01.mct", "j007_L01.mct", "j008_L01.mct"};
+        cr::Texture& art = c.statusArt[size_t(std::clamp(ch, 0, 10))];
+        if (!art.id) {
+            cr::Image img;
+            if (loadImage(app, kFaceImage[std::clamp(ch, 0, 10)], img)) art = app.renderer.upload(img);
+        }
+        auto drawStatusPortrait = [&](float x, float alpha) {
             left();
-            { // (the Vita: j0nn_L01 read by _MuCom_MctTexRead - kind 3, full size: the pictures' layer)
-                const int keep = r.layer();
-                if (r.vitaScreen()) r.setLayer(3);
-                outPicture(m, art, 4, 0 - 140 * (1 - ease), 64, ease);
-                r.setLayer(keep);
+            const int keep = r.layer();
+            if (r.vitaScreen()) r.setLayer(3);
+            outPicture(m, art, 4, x, 64, alpha);
+            r.setLayer(keep);
+        };
+        auto drawStatusPane = [&](int view, const std::vector<int>& rows, int cursor, float dx, float alpha,
+                                  bool board, float boardDx) {
+            if (view == 0 || board) {
+                right();
+                drawShopBoard(app, 308 + boardDx, 68, ch, 0, alpha, false, 0, true);
+            } else {
+                rightV();
+                scrollList(kRowX + dx, int(rows.size()), [&](int k, float x, float y, bool lit) {
+                    const int it = rows[size_t(k)];
+                    if (view == 2) drawGeneAbilityRow(app, m, x, y, it, ch, lit, alpha);
+                    else drawCampRow(app, m, x, y, it, 0, lit, alpha);
+                }, alpha, kRowH * float(cursor), false);
+                if (rows.empty()) m.text("-", kRowX + dx + 120, kFocusY, false, alpha, 15);
             }
-            // The portrait is shared by the Status board and its two lists; only the right-hand pane turns.
-            const bool turning = c.statusViewT < 100 && c.statusPrevView != c.statusView;
-            const float st = float(c.statusViewT) + campSubFrame(app);
-            const float outP = turning ? std::clamp(st / 4.0f, 0.0f, 1.0f) : 0.0f;
-            const float inP = turning ? std::clamp((st - 1.0f) / 4.0f, 0.0f, 1.0f) : 1.0f;
-            const float oldDx = turning ? -480.0f * float(c.statusViewDir) * outP : 0.0f;
-            const float newDx = turning ? 480.0f * float(c.statusViewDir) * (1 - inP) : 0.0f;
-            const float oldA = turning ? 1 - outP : 0.0f;
-            const float newA = turning ? inP : 1.0f;
-            if (turning && oldA > 0) {
-                if (c.statusPrevView == 0) {
-                    right();
-                    drawShopBoard(app, 308 - 200 * float(c.statusViewDir) * outP, 68, ch, 0, oldA, false, 0, true);
-                } else {
-                    rightV();
-                    scrollList(kRowX + oldDx, int(c.goneList.size()), [&](int k, float x, float y, bool lit) {
-                        const int it = c.goneList[size_t(k)];
-                        if (c.statusPrevView == 2) drawGeneAbilityRow(app, m, x, y, it, ch, lit, oldA);
-                        else drawCampRow(app, m, x, y, it, 0, lit, oldA);
-                    }, oldA, kRowH * float(c.goneCursor), false);
-                }
+        };
+        if (c.phase == App::Camp::Member) {
+            // Back from Status: the details leave while the member plates and face cards return.
+            if (statusPhaseTurning && c.prevPhase == App::Camp::Slot) {
+                const float p = statusPhaseProgress, a = 1 - p;
+                drawStatusPortrait(-140 * p, a);
+                if (c.statusPrevView == 0)
+                    drawStatusPane(0, c.goneList, c.goneCursor, 480 * p, a, true, 200 * p);
+                else
+                    drawStatusPane(c.statusPrevView, c.goneList, c.goneCursor, 480 * p, a, false, 0);
+                memberPlates(true, p);
+            } else memberPlates(true, ease);
+        } else {
+            // Choosing a member: the choice plates and face cards leave as the portrait and Status board arrive.
+            const bool entering = statusPhaseTurning && c.prevPhase == App::Camp::Member;
+            const float p = entering ? std::clamp((float(c.phaseT) - 1.0f + campSubFrame(app)) / 4.0f, 0.0f, 1.0f) : 1.0f;
+            if (entering) memberPlates(false, 1 - statusPhaseProgress);
+            drawStatusPortrait(-140 * (1 - p), p);
+            if (c.statusView == 0) {
+                drawStatusPane(0, c.list, c.listCursor, 0, p, false, 200 * (1 - p));
+            } else {
+                // The selected Status sub-view is drawn below with its own left/right transition.
+                const bool turning = c.statusViewT < 100 && c.statusPrevView != c.statusView;
+                const float st = float(c.statusViewT) + campSubFrame(app);
+                const float outP = turning ? std::clamp(st / 4.0f, 0.0f, 1.0f) : 0.0f;
+                const float inP = turning ? std::clamp((st - 1.0f) / 4.0f, 0.0f, 1.0f) : 1.0f;
+                const float oldDx = turning ? -480.0f * float(c.statusViewDir) * outP : 0.0f;
+                const float newDx = turning ? 480.0f * float(c.statusViewDir) * (1 - inP) : 0.0f;
+                const float oldA = turning ? 1 - outP : 0.0f;
+                if (turning && oldA > 0 && c.statusPrevView != 0)
+                    drawStatusPane(c.statusPrevView, c.goneList, c.goneCursor, oldDx, oldA, false, 0);
+                drawStatusPane(c.statusView, c.list, c.listCursor, newDx, turning ? inP : 1.0f, false, 0);
             }
-            if (newA > 0) {
-                if (c.statusView == 0) {
-                    right();
-                    drawShopBoard(app, 308 + (turning ? 200.0f * float(c.statusViewDir) * (1 - inP) : 0.0f),
-                                  68, ch, 0, ease * newA, false, 0, true);
-                } else {
-                    rightV();
-                    scrollList(kRowX + newDx, int(c.list.size()), [&](int k, float x, float y, bool lit) {
-                        const int it = c.list[size_t(k)];
-                        if (c.statusView == 2) drawGeneAbilityRow(app, m, x, y, it, ch, lit, newA);
-                        else drawCampRow(app, m, x, y, it, 0, lit, newA);
-                    }, newA);
-                    if (c.list.empty()) m.text("-", kRowX + newDx + 120, kFocusY, false, newA, 15);
-                }
-            }
-            left();
         }
         break;
     default: break;
