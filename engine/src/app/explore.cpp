@@ -4931,7 +4931,9 @@ int runSelfTest(App& app) {
         chk(c.page != App::Camp::Status || c.phase != App::Camp::Slot || c.statusView != 0 || c.member != 0, "Escher's board");
         key(SDLK_RIGHT);                                      // -2: the equipment (58100), the seven worn
         chk(c.statusView != 1 || c.list.size() != 7 || c.list[0] != 202 || c.list[2] != 0x1c6 || lastSound() != se::kPage, "the equipment list");
-        for (int f = 0; f < 2; ++f) { app.lastTicks = 0; drawFrame(app, false); ++frames; }
+        chk(c.statusViewT != 0, "the Status equipment transition did not start");
+        for (int f = 0; f < 5; ++f) { stepCamp(app); ++frames; }
+        chk(c.statusViewT != 100, "the Status equipment transition did not finish in five frames");
         key(SDLK_RIGHT);                                      // the skills: the worn plates' known entries
         std::vector<int> known;
         for (int g : app.game.party[0].genes)
@@ -4939,13 +4941,16 @@ int runSelfTest(App& app) {
                 for (int e : cr::plateContents(g))
                     if (e > 0 && ownedCount(app, e) > 0 && std::find(known.begin(), known.end(), e) == known.end()) known.push_back(e);
         chk(c.statusView != 2 || c.list != known, "the skill list");
-        for (int f = 0; f < 2; ++f) { app.lastTicks = 0; drawFrame(app, false); ++frames; }
+        for (int f = 0; f < 5; ++f) { stepCamp(app); ++frames; }
         key(SDLK_RIGHT);                                      // ... and the board again
         chk(c.statusView != 0, "the board after the skills");
+        for (int f = 0; f < 5; ++f) { stepCamp(app); ++frames; }
         key(SDLK_LEFT);                                       // -3 the other way: the skills
         chk(c.statusView != 2, "-3 from the board");
+        for (int f = 0; f < 5; ++f) { stepCamp(app); ++frames; }
         key(SDLK_ESCAPE);                                     // Back: the member choice
         chk(c.phase != App::Camp::Member || c.statusView != 0, "Back to the member choice");
+        for (int f = 0; f < 5; ++f) { stepCamp(app); ++frames; }
         key(SDLK_RIGHT), key(SDLK_RETURN);                    // Musiea's
         chk(c.page != App::Camp::Status || c.member != 1 || c.phase != App::Camp::Slot, "Musiea's board");
         for (int f = 0; f < 3; ++f) { app.lastTicks = 0; drawFrame(app, false); ++frames; }
