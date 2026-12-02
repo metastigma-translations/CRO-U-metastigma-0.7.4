@@ -3687,17 +3687,43 @@ void drawBattle(App& app, float dt) {
                 if (sameMove || cr::dot(d, d) < 40.0f * 40.0f)
                     a.pos = lerp(p0.pos, p1.pos, bk), a.yaw = lerpAngle(p0.yaw, p1.yaw, bk);
                 if (a.alpha == p1.alpha) a.alpha = p0.alpha + (p1.alpha - p0.alpha) * bk;
-                if (p0.action == p1.action && p1.time >= p0.time && p1.time - p0.time <= 1.0f)
-                    a.time = p0.time + (p1.time - p0.time) * bk;
-                // MotionBlend advances on the same 20 Hz clock as the action. Interpolate its
-                // cross-fade progress and the under-motion's clock too, otherwise a two-frame
-                // transition changes weight in visible 50% steps on 60/120 Hz displays.
-                if (p0.action == p1.action && p0.blend.from >= 0 && p0.blend.from == p1.blend.from &&
-                    p0.blend.lastAction == p1.blend.lastAction && p0.blend.length == p1.blend.length &&
-                    p1.blend.since > p0.blend.since && p1.blend.since - p0.blend.since <= 1.0f) {
+                if (p0.action == p1.action) {
+                    const float timeDelta = p1.time - p0.time;
+                    if (timeDelta >= 0.0f && timeDelta <= 1.0f)
+                        a.time = p0.time + timeDelta * bk;
+                    else if (timeDelta < 0.0f && p1.then < 0) {
+                        // A looping action wraps its clock at the loop end. Interpolate across
+                        // that boundary rather than snapping from the last frame to the first.
+                        const cr::BattleAnim an = app.battleData.anim(a.modelId, a.slot);
+                        const float loopStart = p1.loopTo > p1.loopFrom ? float(p1.loopFrom) : float(an.loopStart);
+                        const float loopEnd = p1.loopTo > p1.loopFrom ? float(p1.loopTo)
+                            : an.loopEnd > an.loopStart ? float(an.loopEnd) : actorDuration(app, a);
+                        const float wrapped = (loopEnd - p0.time) + (p1.time - loopStart);
+                        if (loopEnd > loopStart && wrapped >= 0.0f && wrapped <= 1.0f) {
+                            float t = p0.time + wrapped * bk;
+                            if (t >= loopEnd) t = loopStart + (t - loopEnd);
+                            a.time = t;
+                        }
+                    }
+                    // MotionBlend advances on the same 20 Hz clock as the action. Interpolate its
+                    // cross-fade progress and the under-motion's clock too, otherwise a two-frame
+                    // transition changes weight in visible 50% steps on 60/120 Hz displays.
+                    if (p0.blend.from >= 0 && p0.blend.from == p1.blend.from &&
+                        p0.blend.lastAction == p1.blend.lastAction && p0.blend.length == p1.blend.length &&
+                        p1.blend.since > p0.blend.since && p1.blend.since - p0.blend.since <= 1.0f) {
+                        a.blend = p1.blend;
+                        a.blend.since = p0.blend.since + (p1.blend.since - p0.blend.since) * bk;
+                        a.blend.fromTime = p0.blend.fromTime + (p1.blend.fromTime - p0.blend.fromTime) * bk;
+                    }
+                } else if (p1.action >= 0 && p1.blend.from == p0.action &&
+                           p1.blend.lastAction == p1.action && p1.blend.since <= 1e-4f && p1.blend.length > 0) {
+                    // The slot changed during this logic step. Start from the old pose (weight 0)
+                    // and reach the original half/half sample at the next 20 Hz boundary.
                     a.blend = p1.blend;
-                    a.blend.since = p0.blend.since + (p1.blend.since - p0.blend.since) * bk;
-                    a.blend.fromTime = p0.blend.fromTime + (p1.blend.fromTime - p0.blend.fromTime) * bk;
+                    a.blend.since = -1.0f + bk;
+                    const float fromDelta = p1.blend.fromTime - p0.time;
+                    if (fromDelta >= 0.0f && fromDelta <= 1.0f)
+                        a.blend.fromTime = p0.time + fromDelta * bk;
                 }
             }
         }
