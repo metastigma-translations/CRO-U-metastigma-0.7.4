@@ -1941,6 +1941,12 @@ bool campUsable(const App& app, int item) {
     app.camp.messageFrames = text.empty() ? 0 : 90;
 }
 
+// Camp's 20 Hz simulation clock leaves a fractional frame for rendering between menu ticks.
+// Interpolating with this remainder keeps the original four-frame timing without 20 Hz visual stepping.
+float campSubFrame(const App& app) {
+    return std::clamp(app.campClock * float(kFramesPerSecond), 0.0f, 1.0f);
+}
+
 // A page's windows (0 out .. 1 in). The windows' moves - ComUty_WinDispOn / Off - are linear over four frames
 // (Part 3 393.52-393.68 s, the face boards 180, 120, 60, 0 units short of their place a frame apart, fading in
 // with them). A page's windows come after the main page's have gone: CampMain 6 takes the main page's off, 7
@@ -1951,9 +1957,10 @@ bool campUsable(const App& app, int item) {
 // quarter in, half, three quarters, in. Back: the page's windows go first (campPageOutFrames)
 float campEase(const App& app) {
     const App::Camp& c = app.camp;
-    if (c.pageOut) return 1 - std::min(1.0f, float(c.pageOut - 1) / 4.0f);
+    const float sub = campSubFrame(app);
+    if (c.pageOut) return 1 - std::min(1.0f, (float(c.pageOut - 1) + sub) / 4.0f);
     const int on = c.page == App::Camp::Items ? 3 : c.page == App::Camp::Genes ? 4 : 0;
-    return std::clamp(float(c.anim - on) / 4.0f, 0.0f, 1.0f);
+    return std::clamp((float(c.anim - on) + sub) / 4.0f, 0.0f, 1.0f);
 }
 // Back from a page: the frame the main page's windows go on, counted from the page's going off - the Items
 // list's 0xf - 0x11 (WinDispOff, five frames' wait, done), Equip's 0x20 - 0x22 and Status's 0xd - 0xf the same,
@@ -1967,11 +1974,12 @@ int campPageOutFrames(const App& app) { return app.camp.page == App::Camp::Genes
 // out to the right over four frames, the Yes / No in from the right and the question's board up from below
 float campPhaseEase(const App& app, App::Camp::Phase ph) {
     const App::Camp& c = app.camp;
+    const float t = float(c.phaseT) + campSubFrame(app);
     const bool fromAsk = c.prevPhase == App::Camp::Ask || c.prevPhase == App::Camp::Result;
     const int offAt = fromAsk ? 1 : 0;
     const int onAt = c.prevPhase == App::Camp::Ask && c.phase == App::Camp::Result ? 1 : offAt + 1;
-    if (ph == c.phase) return c.phaseT >= 100 ? 1.0f : std::clamp(float(c.phaseT - onAt) / 4.0f, 0.0f, 1.0f);
-    if (ph == c.prevPhase && c.phaseT < 100) return 1 - std::clamp(float(c.phaseT - offAt) / 4.0f, 0.0f, 1.0f);
+    if (ph == c.phase) return c.phaseT >= 100 ? 1.0f : std::clamp((t - float(onAt)) / 4.0f, 0.0f, 1.0f);
+    if (ph == c.prevPhase && c.phaseT < 100) return 1 - std::clamp((t - float(offAt)) / 4.0f, 0.0f, 1.0f);
     return 0;
 }
 // Equip's windows between its states (__menuu_CampMainPrc 1): each goes off (ComUty_WinDispOff / MuScrList_DispOff:
@@ -2004,7 +2012,7 @@ EquipWins equipWins(const App& app) {
     using P = App::Camp::Phase;
     const App::Camp& c = app.camp;
     EquipWins w;
-    int t = c.phaseT;
+    float t = float(c.phaseT) + campSubFrame(app);
     auto shown = [](CampWin& x) { x.e = 1, x.dx = 0; };
     auto on = [&t](CampWin& x, int f, float from) {
         const float e = std::clamp(float(t - f) / 4.0f, 0.0f, 1.0f);
@@ -2181,7 +2189,12 @@ std::vector<int> campStatusItems(const App& app, int view) {
 // (0x96 either way; the lists keep where they were)
 void campStatusTurn(App& app, int dir) {
     App::Camp& c = app.camp;
+    if (c.statusViewT < 9) return;
     menuSound(app, se::kPage);
+    c.statusPrevView = c.statusView;
+    c.goneList = c.list, c.goneCursor = c.listCursor;
+    c.statusViewDir = dir;
+    c.statusViewT = 0;
     c.viewTop[c.statusView] = c.listCursor;
     c.statusView = (c.statusView + dir + 3) % 3;
     c.list = campStatusItems(app, c.statusView);
@@ -2216,6 +2229,7 @@ void campNextCategory(App& app, int dir) {
 void campOpenEntries(App& app, int plate) {
     App::Camp& c = app.camp;
     c.plate = plate;
+    c.gonePlate = 0;
     c.plateCursor = c.listCursor, c.plateTop = c.listTop;
     c.goneList = c.list, c.goneCursor = c.listCursor; // (the plate list, going as the entries come)
     c.phase = App::Camp::Entries;
@@ -2224,6 +2238,7 @@ void campOpenEntries(App& app, int plate) {
 }
 void campCloseEntries(App& app) {
     App::Camp& c = app.camp;
+    c.gonePlate = c.plate;
     c.plate = 0;
     c.goneList = c.list, c.goneCursor = c.listCursor; // (the entries, going as the plate list comes)
     c.phase = App::Camp::List;
@@ -2242,6 +2257,12 @@ void campOpenPage(App& app, int i, bool sound) {
     c.anim = 0;
     c.member = 0;
     c.statusView = 0;
+    c.statusPrevView = 0;
+    c.statusViewT = 100;
+    c.statusViewDir = 1;
+    c.goneList.clear();
+    c.goneCursor = 0;
+    c.gonePlate = 0;
     c.message.clear();
     switch (i) {
     case 0:
@@ -2274,6 +2295,7 @@ void campBack(App& app) {
     // No there: __ComUty_YesNoChoiceProc, 0x93 and the list again)
     if (c.page == App::Camp::Items && c.phase == App::Camp::Ask) { c.confirm = 1; campChoose(app); return; }
     if (c.page == App::Camp::Items && c.phase == App::Camp::Result) { campChoose(app); return; } // (any tap: CampMainPrc 9)
+    if (c.page == App::Camp::Status && c.phase == App::Camp::Slot && c.statusViewT < 9) return;
     if (c.page != App::Camp::Main) menuSound(app, se::kBack); // (the main page's: 0x9a alone - FUN_81053c6c 5)
     c.message.clear();
     switch (c.page) {
@@ -2293,8 +2315,11 @@ void campBack(App& app) {
         return;
     case App::Camp::Status:
         if (c.phase == App::Camp::Slot) { // Slot = the details: any view's -1 is the member choice (__MuState_ReturnCharChoice)
+            c.goneList = c.list, c.goneCursor = c.listCursor;
+            c.statusPrevView = c.statusView;
             c.phase = App::Camp::Member;
             c.statusView = 0;
+            c.statusViewT = 100;
             return;
         }
         c.pageOut = 1;
@@ -2450,6 +2475,11 @@ void campChoose(App& app) {
             menuSound(app, se::kChoose);
             c.phase = App::Camp::Slot;
             c.statusView = 0;
+            c.statusPrevView = 0;
+            c.statusViewT = 100;
+            c.statusViewDir = 1;
+            c.goneList.clear();
+            c.goneCursor = 0;
             c.viewTop[0] = c.viewTop[1] = c.viewTop[2] = 0;
             c.list.clear();
             c.listCursor = c.listTop = 0;
@@ -2510,6 +2540,7 @@ void stepCamp(App& app) {
     ++c.anim; // (a game frame: the windows' moves)
     campTrackPhase(c);
     if (c.phaseT < 100) ++c.phaseT;
+    if (c.statusViewT < 100) ++c.statusViewT;
     if (c.swapT < 100) ++c.swapT;
     if (c.leaving) { stepCampLeaving(app); return; } // (Scenarios chosen: the windows going)
     if (c.pageOut && ++c.pageOut - 1 >= campPageOutFrames(app)) { // the page's windows gone: the main page's on (CampMain 9)
@@ -2563,7 +2594,7 @@ void campKey(App& app, SDL_Keycode key) {
     const int step = up ? -1 : down ? 1 : 0;
     if (c.page == App::Camp::Status && c.phase == App::Camp::Slot) { // the details: the arrows turn, the lists scroll
         if (left || right) campStatusTurn(app, right ? 1 : -1);
-        else if (step && c.statusView != 0) campScrollBy(app, step);
+        else if (step && c.statusView != 0 && c.statusViewT >= 9) campScrollBy(app, step);
         return;
     }
     if (c.page == App::Camp::Equip && c.phase == App::Camp::Slot && (left || right)) { // CampMainPrc 1's 4 -> 7..10: the
