@@ -606,6 +606,9 @@ struct App {
         int resultItem = 0, resultCount = 0; // Result: the item used and how many (DAT_000ec6ac / ec6c4)
         int exitT = 0;                     // Exit: frames since Yes
         int statusView = 0;                // Status details: 0 the board, 1 the equipment, 2 the skills (CampMainPrc 3's 5 / 8 / 0xb)
+        int statusPrevView = 0;            // the Status pane being replaced while its window slides away
+        int statusViewT = 100;             // frames in the board / equipment / skills transition
+        int statusViewDir = 1;              // +1: next pane enters from the right; -1: from the left
         int viewTop[3] = {0, 0, 0};        // ... each list's first row
         int notice = 0;                    // a once-only message up over the Camp (MsgUty: 56010 / 56016), 0 none
         std::string message;
@@ -634,6 +637,7 @@ struct App {
         // L / R member change (7 -> 10): frames since, its way (+1 the windows go right, -1 left), who was shown
         std::vector<int> goneList;
         int goneCursor = 0;
+        int gonePlate = 0;                 // the plate whose gene board is leaving with the Entries pane
         int equipHow = 0;
         int swapT = 100, swapDir = 0, swapFrom = 0;
         bool barIn = true;                 // the main page's Back bar (window 4) coming on with it: at the Camp's
