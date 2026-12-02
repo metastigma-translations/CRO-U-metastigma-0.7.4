@@ -2548,11 +2548,11 @@ void stepCamp(App& app) {
     campTrackPhase(c);
     if (c.phaseT < 100) {
         ++c.phaseT;
-        if (c.page == App::Camp::Status && c.phaseT >= 5) c.phaseT = 100;
+        if (c.page == App::Camp::Status && c.phaseT >= 6) c.phaseT = 100;
     }
     if (c.statusViewT < 100) {
         ++c.statusViewT;
-        if (c.statusViewT >= 5) c.statusViewT = 100;
+        if (c.statusViewT >= 6) c.statusViewT = 100;
     }
     if (c.swapT < 100) ++c.swapT;
     if (c.leaving) { stepCampLeaving(app); return; } // (Scenarios chosen: the windows going)
