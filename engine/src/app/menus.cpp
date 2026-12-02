@@ -2540,8 +2540,14 @@ void stepCamp(App& app) {
     if (!app.campOpen) return;
     ++c.anim; // (a game frame: the windows' moves)
     campTrackPhase(c);
-    if (c.phaseT < 100) ++c.phaseT;
-    if (c.statusViewT < 100) ++c.statusViewT;
+    if (c.phaseT < 100) {
+        ++c.phaseT;
+        if (c.page == App::Camp::Status && c.phaseT >= 5) c.phaseT = 100;
+    }
+    if (c.statusViewT < 100) {
+        ++c.statusViewT;
+        if (c.statusViewT >= 5) c.statusViewT = 100;
+    }
     if (c.swapT < 100) ++c.swapT;
     if (c.leaving) { stepCampLeaving(app); return; } // (Scenarios chosen: the windows going)
     if (c.pageOut && ++c.pageOut - 1 >= campPageOutFrames(app)) { // the page's windows gone: the main page's on (CampMain 9)
