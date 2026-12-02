@@ -4084,21 +4084,30 @@ void drawCamp(App& app) {
             const float p = entering ? std::clamp((float(c.phaseT) - 1.0f + campSubFrame(app)) / 4.0f, 0.0f, 1.0f) : 1.0f;
             if (entering) memberPlates(false, 1 - statusPhaseProgress);
             drawStatusPortrait(-140 * (1 - p), p);
-            if (c.statusView == 0) {
-                drawStatusPane(0, c.list, c.listCursor, 0, p, false, 200 * (1 - p));
-            } else {
-                // The selected Status sub-view is drawn below with its own left/right transition.
-                const bool turning = c.statusViewT < 100 && c.statusPrevView != c.statusView;
-                const float st = float(c.statusViewT) + campSubFrame(app);
-                const float outP = turning ? std::clamp(st / 4.0f, 0.0f, 1.0f) : 0.0f;
-                const float inP = turning ? std::clamp((st - 1.0f) / 4.0f, 0.0f, 1.0f) : 1.0f;
-                const float oldDx = turning ? -480.0f * float(c.statusViewDir) * outP : 0.0f;
-                const float newDx = turning ? 480.0f * float(c.statusViewDir) * (1 - inP) : 0.0f;
-                const float oldA = turning ? 1 - outP : 0.0f;
-                if (turning && oldA > 0 && c.statusPrevView != 0)
+            // The board, equipment and skills are all panes of the same horizontal carousel.
+            // Keep the outgoing pane visible until its four-frame slide completes, including when
+            // returning to the board (view 0); the incoming pane always starts on the opposite side.
+            const bool turning = c.statusViewT < 100 && c.statusPrevView != c.statusView;
+            const float st = float(c.statusViewT) + campSubFrame(app);
+            const float outP = turning ? std::clamp(st / 4.0f, 0.0f, 1.0f) : 0.0f;
+            const float inP = turning ? std::clamp((st - 1.0f) / 4.0f, 0.0f, 1.0f) : 1.0f;
+            const float oldDx = turning ? -480.0f * float(c.statusViewDir) * outP : 0.0f;
+            const float newDx = turning ? 480.0f * float(c.statusViewDir) * (1 - inP) : 0.0f;
+            const float oldA = turning ? 1 - outP : 0.0f;
+            const float paneAlpha = p * (turning ? inP : 1.0f);
+            if (turning && oldA > 0) {
+                if (c.statusPrevView == 0)
+                    drawStatusPane(0, c.goneList, c.goneCursor, oldDx, oldA, true,
+                                   -200 * float(c.statusViewDir) * outP);
+                else
                     drawStatusPane(c.statusPrevView, c.goneList, c.goneCursor, oldDx, oldA, false, 0);
-                drawStatusPane(c.statusView, c.list, c.listCursor, newDx, turning ? inP : 1.0f, false, 0);
             }
+            if (c.statusView == 0)
+                drawStatusPane(0, c.list, c.listCursor, newDx, paneAlpha, true,
+                               200 * (1 - p) + (turning ? 200.0f * float(c.statusViewDir) * (1 - inP) : 0.0f));
+            else
+                drawStatusPane(c.statusView, c.list, c.listCursor,
+                               480 * (1 - p) + newDx, paneAlpha, false, 0);
         }
         break;
     default: break;
@@ -4132,10 +4141,16 @@ void drawCamp(App& app) {
     // (__MuEquip_CategoryChoiceInit, CampMainPrc 3's 2): none on their member choice (Part 3 395.5 s)
     const float itemsTitle = items ? std::min(ease, campPhaseEase(app, App::Camp::List)) : 0.0f;
     const bool equip = c.page == App::Camp::Equip;
+    const bool statusTitleLeaving = c.page == App::Camp::Status && statusPhaseTurning &&
+                                    c.phase == App::Camp::Member && c.prevPhase == App::Camp::Slot;
+    const float statusTitleAlpha = statusTitleLeaving ? 1 - statusPhaseProgress
+        : c.page == App::Camp::Status && statusPhaseTurning && c.prevPhase == App::Camp::Member
+            ? std::clamp((float(c.phaseT) - 1.0f + campSubFrame(app)) / 4.0f, 0.0f, 1.0f)
+            : ease;
     const EquipWins ew = equip ? equipWins(app) : EquipWins(); // (Equip's: windows 9 and 0x10 with its states)
-    if (!main && (items ? itemsTitle > 0 : equip ? ew.title.e > 0 : c.phase != App::Camp::Member)) {
+    if (!main && (items ? itemsTitle > 0 : equip ? ew.title.e > 0 : c.phase != App::Camp::Member || statusTitleLeaving)) {
         static const int kTitle[5] = {0, 58070, 58059, 58087, 58077};
-        const float pa = items ? itemsTitle : equip ? std::min(ease, ew.title.e) : ease;
+        const float pa = items ? itemsTitle : equip ? std::min(ease, ew.title.e) : statusTitleAlpha;
         const App::Camp::Phase sp = equip && ew.sectionPrev ? c.prevPhase : c.phase; // (the line going: the state left's)
         const float sa = equip ? ew.section.e : pa;
         m.picture(15, 0 - 140 * (1 - pa), 56, pa);
