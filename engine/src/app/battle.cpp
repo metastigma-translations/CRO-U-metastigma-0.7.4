@@ -77,6 +77,24 @@ float actorDuration(App& app, const App::Battle::Actor& a) {
     return a.action >= 0 && a.action < int(lm.actions.size()) ? lm.actions[size_t(a.action)].duration : 0.0f;
 }
 
+// The actor's effective loop range, shared by drawing and bone-attached camera/effect points.
+// A -1 continuation loops; -2/-3 are deliberate held poses and must never wrap.
+void actorLoopRange(App& app, const App::Battle::Actor& a, float& start, float& end) {
+    start = end = -1.0f;
+    if (a.then != -1) return;
+    if (a.loopTo > a.loopFrom) {
+        start = float(a.loopFrom), end = float(a.loopTo);
+        return;
+    }
+    const cr::BattleAnim anim = app.battleData.anim(a.modelId, a.slot);
+    if (anim.loopEnd > anim.loopStart) {
+        start = float(anim.loopStart), end = float(anim.loopEnd);
+        return;
+    }
+    const float duration = actorDuration(app, a);
+    if (duration > 0.0f) start = 0.0f, end = duration;
+}
+
 
 cr::Vec3 actorHead(App& app, const App::Battle::Actor& a) {
     // __dmg_set: btlcamera_getpos(actor, 0x44e) - the model's node 1102 (else G+0xc0, the origin)
@@ -203,13 +221,17 @@ int enemyCameraSlot(const App& app, int fighter) {
 // (`cursor`: __menub_mainPrc's cursor move - the shown camera 1/2 of the way a frame, btlcamera_set(.., 1))
 void cameraForTarget(App& app, int target, bool group, bool cursor) {
     App::Battle& b = app.battle;
-    if (cursor) b.camEase = 2;
-    if (target < 2) setBattleCamera(app, group ? 0x26 + (b.rules.pair ? 1 : 0) : b.rules.pair ? 30 : 28 + target, 0, cursor); // (_btlord_make_select: a party-wide scope's 0x26 + pair)
-    else if (group) setBattleCamera(app, b.formation + 0x26, 2, cursor);
+    // The target chooser changes both framing and subject. Keep the shown camera alive
+    // and ease it toward the selected fighter over several battle ticks; a hard snap here
+    // made the first target and every subsequent cursor move visibly jump.
+    b.camEase = 5.0f;
+    if (target < 2) setBattleCamera(app, group ? 0x26 + (b.rules.pair ? 1 : 0) : b.rules.pair ? 30 : 28 + target, 0, true); // (_btlord_make_select: a party-wide scope's 0x26 + pair)
+    else if (group) setBattleCamera(app, b.formation + 0x26, 2, true);
     else {
         const int size = monsterSize(app, target);
-        setBattleCamera(app, size == 1 ? target + 0x1d : size + 0x20, target, cursor);
+        setBattleCamera(app, size == 1 ? target + 0x1d : size + 0x20, target, true);
     }
+    (void)cursor; // both the initial page and cursor changes use the same smooth transition
 }
 
 
@@ -370,7 +392,9 @@ cr::Vec3 actorPoint(App& app, const App::Battle::Actor& a, int user, bool* found
                     if (obj == t.id) node = n;
     if (node < 0 || m.skeleton.nodes.empty()) return a.pos;
     const cr::Action* act = a.action >= 0 && a.action < int(lm.actions.size()) ? &lm.actions[size_t(a.action)] : nullptr;
-    poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world);
+    float loopStart, loopEnd;
+    actorLoopRange(app, a, loopStart, loopEnd);
+    poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world, loopStart, loopEnd);
     if (node >= int(lm.world.size())) return a.pos;
     if (found) *found = true;
     const float* w = lm.world[size_t(node)].m;
@@ -1296,7 +1320,8 @@ void battleBack(App& app) {
             b.member = 0;
             b.cursor = b.cmdCursor[0]; // (the first member's own cursor)
             ++b.page;
-            setBattleCamera(app, 28);
+            b.camEase = 5.0f;
+            setBattleCamera(app, 28, 0, true);
         } else
             battleMenu(app, App::Battle::Top);
         break;
@@ -1304,6 +1329,11 @@ void battleBack(App& app) {
         const bool item = b.pendingItem != 0, gene = b.pendingGene != 0;
         const int chosen = item ? b.pendingItem : b.pendingGene;
         battleMenu(app, item ? App::Battle::Items : gene ? App::Battle::Genes : App::Battle::Commands);
+        // Returning from Targets used to restore the command page but leave the camera
+        // snapped to the enemy (or cut straight back to the member). Reframe the chooser
+        // with the same eased transition, including item/gene target lists.
+        b.camEase = 5.0f;
+        setBattleCamera(app, b.rules.pair ? 30 : 28 + b.member, 0, true);
         if (item) b.pendingItem = 0;
         if (gene) b.pendingGene = 0, b.picks = battleGeneList(app);
         if (item) {
