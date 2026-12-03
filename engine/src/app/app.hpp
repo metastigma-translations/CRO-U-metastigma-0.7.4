@@ -927,7 +927,7 @@ struct App {
         int cam = -1, camActor = 0, camFrame = 0; // btlcamera_set: the camera (+0xa96), its actor (+0xa94), its count (+0xa90)
         int camDur = 0, camHold = 25;      // +0xa92 its frames; +0xae8 as its 10000..10002 read it
         bool camLive = false;              // +0xa88 set: btlcamera_prc still runs it
-        bool camHeld = false;              // +0xa98: set by a target cursor (its 1/2 easing left alone)
+        bool camHeld = false;              // +0xa98: target cursor camera mode; menu travel has its own linear timer
         bool camSnapped = true;            // flag 0x800 this frame: the shown camera cut to the wanted
         float camEase = 1;                 // +0xfc / +0x100: legacy camera chase for non-menu shots
         int camMoveFrame = 0, camMoveFrames = 0; // constant-speed linear target-menu camera travel

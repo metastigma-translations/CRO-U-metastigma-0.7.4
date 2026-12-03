@@ -148,7 +148,8 @@ void beginTargetCameraMove(App& app, int frames = 8) {
 // 3 nearer); the count goes up before it's used. A camera ends when its count is over (a still one at
 // once) but 10001 / 10002 hold and 0x48 turns on for ever. Unless set `held` (a target cursor's: 1/2),
 // the shown eye and target chase the wanted by a fifth a frame for the formation (< 0x0e), victory
-// (0x45..0x47), cast (0x49..0x5c) and 0x21b cameras once their count passes 1, and cut for the rest
+// (0x45..0x47), cast (0x49..0x5c) and 0x21b cameras once their count passes 1, and cut for the rest.
+// Target-menu camera travel is handled separately below as a fixed-duration linear interpolation.
 void stepBattleCamera(App& app) {
     App::Battle& b = app.battle;
     b.camSnapped = false;
