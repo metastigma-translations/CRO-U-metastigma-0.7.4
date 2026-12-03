@@ -2113,31 +2113,33 @@ int battleMaxFrame(App& app, int fighter, int slot) {
     return i >= 0 ? int(lm.actions[size_t(i)].duration) - 1 : 0;
 }
 
+// Keep these raw zero-based indices aligned across battleAction(), BattleData::anim() and
+// the model's _btlanmtbl slots: index 8 is built-in 9 (the moving fallback), index 9 is built-in 10.
 int attackSlot(App& app, const cr::BattleTurn& t, int k, int cls, bool& inPlace) {
     App::Battle& b = app.battle;
     const App::Battle::Actor* u = battleActor(app, t.actors[k]);
     inPlace = false;
-    if (!u) return cr::battleSlotIndex(8);
+    if (!u) return 8;
     const bool pair = b.rules.pair || b.rules.enemyPair;
     const int model = u->modelId, fighter = t.actors[k];
     if (k == 1) {
         inPlace = fighter < 2 ? model == 7 : model >= 0xa0 && model <= 0xa2;
-        return cr::battleSlotIndex(inPlace ? 13 : 8);
+        return (inPlace ? 13 : 8);
     }
     const LoadedModel& lm = b.models[u->model];
-    const int nine = battleAction(lm, cr::battleSlotIndex(9));
+    const int nine = battleAction(lm, 9);
     if (nine >= 0 && lm.actions[size_t(nine)].duration - 1 > 3) {
         inPlace = true;
-        return cr::battleSlotIndex(9);
+        return 9;
     }
     const int character = fighter >= 0 && fighter < 5 ? b.rules.f[size_t(fighter)].character : -1;
     const bool ten = fighter < 2 ? character == 0x21 || cls == 10
                                  : (model >= 0xa0 && model <= 0xa2) || ((cls == 10 || model == 0x4f) && model >= 0x4c && model <= 0x4f);
     if (ten) {
         inPlace = true;
-        return cr::battleSlotIndex(10);
+        return 10;
     }
-    return cr::battleSlotIndex(model >= 0x9d && model <= 0x9f && pair ? 13 : 8);
+    return (model >= 0x9d && model <= 0x9f && pair ? 13 : 8);
 }
 
 // _btlact_attack_init's counts for _btlact_attack (3.1.0 decomp 12375-12702; the states 12862-13241): when
@@ -2168,19 +2170,19 @@ void attackCounts(App& app, const cr::BattleTurn& t) {
     const int slot = attackSlot(app, t, 0, a ? a->cls : 0, inPlace), model = u->modelId;
     const cr::BattleAnim an = app.battleData.anim(model, slot);
     if (an.hit > 0) b.hitFrame = an.hit;
-    if (slot == cr::battleSlotIndex(9) && inPlace) { // 0x76c (12375-12405; 13164-13241)
+    if (slot == 9 && inPlace) { // 0x76c (12375-12405; 13164-13241)
         b.attackFxAt[0] = an.hit2;
-        b.attackEndAt = battleMaxFrame(app, user, cr::battleSlotIndex(9)) + 10 + 10;
+        b.attackEndAt = battleMaxFrame(app, user, 9) + 10 + 10;
         return;
     }
-    if (slot == cr::battleSlotIndex(10) && inPlace) { // 0x6a4 / 0x708 (12413-12447, 12687-12702; 13018-13162)
+    if (slot == 10 && inPlace) { // 0x6a4 / 0x708 (12413-12447, 12687-12702; 13018-13162)
         const bool ball = user >= 2 && model >= 0x4c && model <= 0x4f;
         b.shot.effect = ball ? 3 : 2;
         b.shot.steps = ball ? 5 : 2;
         b.shot.at = an.hit - b.shot.steps;
         b.shot.from = ball ? 1210 : 1204;
         b.shot.target = firstTarget(t);
-        b.attackEndAt = battleMaxFrame(app, user, cr::battleSlotIndex(10)) + 1 + 10;
+        b.attackEndAt = battleMaxFrame(app, user, 10) + 1 + 10;
         return;
     }
     b.attackFxAt[0] = an.hit2; // (12465-12471)
@@ -2190,20 +2192,20 @@ void attackCounts(App& app, const cr::BattleTurn& t) {
     if (!v || !(members ? b.rules.pair : b.rules.enemyPair)) return;
     const int vm = v->modelId;
     if (members ? vm == 7 : vm >= 0xa0 && vm <= 0xa2) { // (12551-12570 / 12617-12636)
-        const cr::BattleAnim first = app.battleData.anim(model, cr::battleSlotIndex(13));
-        const int hit = app.battleData.anim(vm, cr::battleSlotIndex(13)).hit;
+        const cr::BattleAnim first = app.battleData.anim(model, 13);
+        const int hit = app.battleData.anim(vm, 13).hit;
         if (hit > 0) b.attackBackAt = b.hitFrame = hit;
         b.attackFxAt[0] = first.hit, b.attackFxAt[1] = first.hit2;
         b.partnerStands = true;
         return;
     }
-    const cr::BattleAnim second = app.battleData.anim(vm, cr::battleSlotIndex(8));
+    const cr::BattleAnim second = app.battleData.anim(vm, 8);
     b.attackFxAt[1] = second.hit; // (12581 / 12644)
     if (members) b.attackCam2At = second.moveEnd; // (12572: que +0x10, the second's)
     if (members ? vm == 1 : vm >= 0x8e && vm <= 0x90) { // (12597-12606 / 12669-12682)
-        b.attackBackAt = battleMaxFrame(app, t.actors[1], cr::battleSlotIndex(8));
+        b.attackBackAt = battleMaxFrame(app, t.actors[1], 8);
         if (second.hit > 0) b.hitFrame = second.hit;
-        b.attackFxAt[0] = app.battleData.anim(model, cr::battleSlotIndex(8)).hit;
+        b.attackFxAt[0] = app.battleData.anim(model, 8).hit;
     }
 }
 
@@ -2336,7 +2338,7 @@ void startTurn(App& app) {
                 std::printf("cast: fighter %d (model %d %s) class slot %d -> slot %d, loop %d..%d, clip %.2f\n", t.actors[k], u->modelId,
                             u->model.c_str(), slot, u->slot, an.loopStart, an.loopEnd, actorDuration(app, *u));
         } else {
-            const bool directNext = t.kind == cr::kCmdAttack && slot == cr::battleSlotIndex(9) && inPlace;
+            const bool directNext = t.kind == cr::kCmdAttack && slot == 9 && inPlace;
             playSlot(app, *u, slot, approach ? btlui::kSlotReturn : btlui::kSlotIdle, directNext);
         }
         // (_btlact_gene_init / _btlact_item_init: the hit at the cast slot's loop start + 30)
