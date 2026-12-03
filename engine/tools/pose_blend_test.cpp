@@ -58,6 +58,23 @@ int main() {
            direct.changed || !near(direct.lag(), 0.0f);
     direct.begin(1, 0.0f, acts);
     bad += direct.from != 0 || direct.lastAction != 1 || !near(direct.weight(), 0.5f) || direct.under(acts) != &acts[0];
+    // Returning after a one-shot must hold the outgoing terminal frame: do not fmod 34 + 1 back to 0.
+    std::vector<cr::Action> returnActions = acts;
+    returnActions[0].duration = 35.0f;
+    cr::MotionBlend returning;
+    returning.lastAction = 0;
+    returning.begin(1, 35.0f, returnActions);
+    returning.holdFromAtEnd(returnActions);
+    bad += !returning.holdFromEnd || !near(returning.fromTime, 34.0f);
+    float returningTime = 0.0f;
+    bad += !returning.step(1, returningTime, 1.0f, returnActions) || !near(returning.fromTime, 34.0f) ||
+           !returning.holdFromEnd;
+    cr::MotionBlend wrapping;
+    wrapping.lastAction = 0;
+    wrapping.begin(1, 34.0f, returnActions);
+    wrapping.step(1, returningTime, 1.0f, returnActions);
+    bad += !near(wrapping.fromTime, 0.0f); // normal looping cross-fades retain their wrap behavior
+
     // the step sequence: change -> one frame blended (time held at 0), one frame of the new at 0, then on
     cr::MotionBlend mb;
     float time = 3;
