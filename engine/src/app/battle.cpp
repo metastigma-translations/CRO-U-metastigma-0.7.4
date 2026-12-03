@@ -2115,7 +2115,7 @@ int battleMaxFrame(App& app, int fighter, int slot) {
 
 // Keep these raw zero-based indices aligned across battleAction(), BattleData::anim() and
 // the model's _btlanmtbl slots: index 8 is built-in 9 (the moving fallback), index 9 is built-in 10.
-int attackSlot(App& app, const cr::BattleTurn& t, int k, int motion, bool& inPlace) {
+int attackSlot(App& app, const cr::BattleTurn& t, int k, int cls, bool& inPlace) {
     App::Battle& b = app.battle;
     const App::Battle::Actor* u = battleActor(app, t.actors[k]);
     inPlace = false;
@@ -2133,8 +2133,8 @@ int attackSlot(App& app, const cr::BattleTurn& t, int k, int motion, bool& inPla
         return 9;
     }
     const int character = fighter >= 0 && fighter < 5 ? b.rules.f[size_t(fighter)].character : -1;
-    const bool ten = fighter < 2 ? character == 0x21 || motion == 10
-                                 : (model >= 0xa0 && model <= 0xa2) || ((motion == 10 || model == 0x4f) && model >= 0x4c && model <= 0x4f);
+    const bool ten = fighter < 2 ? character == 0x21 || cls == 10
+                                 : (model >= 0xa0 && model <= 0xa2) || ((cls == 10 || model == 0x4f) && model >= 0x4c && model <= 0x4f);
     if (ten) {
         inPlace = true;
         return 10;
@@ -2167,7 +2167,7 @@ void attackCounts(App& app, const cr::BattleTurn& t) {
     if (!u) return;
     const cr::BattleActionDef* a = app.battleActions.get(t.action);
     bool inPlace = false;
-    const int slot = attackSlot(app, t, 0, a ? a->motion : 0, inPlace), model = u->modelId;
+    const int slot = attackSlot(app, t, 0, a ? a->cls : 0, inPlace), model = u->modelId;
     const cr::BattleAnim an = app.battleData.anim(model, slot);
     if (an.hit > 0) b.hitFrame = an.hit;
     if (slot == 9 && inPlace) { // 0x76c (12375-12405; 13164-13241)
@@ -2315,7 +2315,7 @@ void startTurn(App& app) {
         if (!u) continue;
         int slot = a && a->cls >= 8 && a->cls < cr::kBattleAnimSlots ? a->cls : 8;
         bool inPlace = false;
-        if (t.kind == cr::kCmdAttack) slot = attackSlot(app, t, k, a ? a->motion : 0, inPlace);
+        if (t.kind == cr::kCmdAttack) slot = attackSlot(app, t, k, a ? a->cls : 0, inPlace);
         if (t.kind == cr::kCmdAttack && SDL_getenv("CR_BATTLE_DEBUG"))
             std::printf("attack: fighter %d (model %d %s) slot %d%s, cls %d\n", t.actors[k], u->modelId, u->model.c_str(), slot,
                         inPlace ? " in place" : "", a ? a->cls : -1);
