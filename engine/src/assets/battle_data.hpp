@@ -54,6 +54,9 @@ struct EncounterTable {
     std::vector<EncounterGroup> groups;
 };
 
+// Native BattleAnim slot IDs are one-based; loaded actions / _btlanmtbl columns are zero-based.
+constexpr int battleSlotIndex(int nativeSlot) { return nativeSlot - 1; }
+
 // One of a battle model's 13 action slots (sys.evt section 13, 18 bytes; btlanm_get_*): slot k
 // plays the package's action k + 1. Frames: loop range (0, 0 = the whole action), when the
 // actor moves, when hits land.

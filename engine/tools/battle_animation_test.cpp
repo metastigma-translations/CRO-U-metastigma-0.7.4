@@ -33,6 +33,13 @@ int main() {
     problems += cr::battleApproachEnabled(1, true, invalidWindow);
     problems += !cr::battleApproachEnabled(1, true, delayedWindow);
 
+    // sys.evt / Vita use one-based native slot IDs, while loaded actions and _btlanmtbl
+    // use zero-based indices: native 9 is J010's built-in 9 at index 8.
+    problems += cr::battleSlotIndex(8) != 7;
+    problems += cr::battleSlotIndex(9) != 8;
+    problems += cr::battleSlotIndex(10) != 9;
+    problems += cr::battleSlotIndex(13) != 12;
+
     // Motion changes are primed at the slot change, before the next 20 Hz actor update.
     // The cross-fade must begin half old / half new, reach the new first frame on its
     // second sample, and only then advance the new action's clock.
