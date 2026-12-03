@@ -2323,7 +2323,7 @@ void startTurn(App& app) {
         const cr::BattleAnim an = app.battleData.anim(u->modelId, slot);
         // btlact_attack_init: btlmove_setpos_angy with the model's own move_cnt / start / end for the
         // slot - a model with no window acts in place, as do slots 9 and 10 (no btlmove at all)
-        const bool approach = !inPlace && cr::battleApproachEnabled(opposingTarget, an);
+        const bool approach = !inPlace && cr::battleApproachEnabled(a ? a->motion : 0, opposingTarget, an);
         u->turnHome = false, u->approached = false;
         if ((t.kind == cr::kCmdGene || t.kind == cr::kCmdItem) && !approach) {
             // _btlact_gene_init / _btlact_item_init (42018 / 42756): _mdl_set_act_motion_loop(slot, 2,

@@ -535,13 +535,15 @@ Native frame semantics отличаются ещё и на один счётчи
 
 ## 11. Реализованный fix в PR #12
 
-- Добавлен `cr::battleSlotIndex(nativeSlot) = nativeSlot - 1`.
-- В `attackSlot()` native slot 9 теперь проверяется по C++ index 8; для J010 это разрешённая `_btlanmtbl` запись `built-in 9`, и `inPlace` становится true.
-- В `attackCounts()` и парных hit/back lookups native slots 8/9/10/13 также переводятся в C++ indices 7/8/9/12, чтобы проигрываемый клип и рассчитанные hit/return frames совпадали.
-- `Actor::thenDirect` и `playSlotDirect()` отделяют native DirectNext от обычного explicit blend. `MotionBlend::setDirect()` очищает старый under-source, но сохраняет новый `lastAction` для следующего cross-fade.
-- `battle_animation_test.cpp` проверяет slot conversion; `pose_blend_test.cpp` проверяет `setDirect()` и немедленный следующий explicit blend.
+- Проверка нативного слота 9 остаётся `battleAction(lm, 9)`: `battleAction` принимает уже нулевой индекс и ищет `built-in 10`. Не вычитать единицу из этого индекса.
+- Если слот 9 имеет длительность больше трёх кадров, нативная ветка выбирает in-place атаку (режим `0x76C), как у J010. Если условие не выполняется, стандартная атака использует слот 8 (`built-in 9)) и его `moveStart/moveEnd` для сближения.
+- Для специальных атак через слот 10 условие использует поле класса действия `cls` (+0x17), не поле `motion`.
+- `attackSlot()` получает `cls`; общая проверка подхода отдельно учитывает `motion`, сторону цели и наличие окна перемещения выбранного слота.
+- `Actor::thenDirect` / `playSlotDirect()` остаются узко применены к подтверждённому J010 DirectNext; обычные возвраты сохраняют blend.
 
-**Проверено на кодовом HEAD `93925d19dbe4a725811ddb75d986139f36d1c84b`:** Linux, Linux-DLSS, Windows-DLSS и Android прошли; обычный Windows Build + CTest ещё выполнялся на момент записи. Визуальный runtime-тест на реальном J010 пока не выполнен.
+**Коррекция предыдущей заметки:** утверждение, что native slot 9 переводится в C++ index 8, было неверным. В порте `battleAction(lm, 9)` уже означает девятый индекс и ищет built-in 10; именно его отдельно проверяет Vita. Слот 8 — стандартный подход к цели. Предыдущая проверка через `battleSlotIndex()` удалена.
+
+Визуальная runtime-проверка после этой коррекции ещё не выполнена; кодовый diff и CI не следует считать заменой проверки атаки в бою.
 ## 10. Источники в репозитории
 
 - `engine/src/app/battle.cpp`: `playSlot`, `attackSlot`, `startTurn`, `stepBattle`, `drawBattle`, `startAttackReturn` (проверены call sites и раздельный путь automatic completion).
