@@ -45,6 +45,19 @@ int main() {
     switched.lastTime = 3.0f;
     switched.begin(1, 4.0f, acts);
     bad += switched.from != 0 || !near(switched.fromTime, 4.0f) || switched.lastAction != 1;
+    // Native DF4 >= 0x2710 direct-next: discard the old under-motion, but keep the new
+    // current action as the source for any immediately following explicit motion change.
+    cr::MotionBlend direct;
+    direct.lastAction = 1;
+    direct.lastTime = 9.0f;
+    direct.from = 0;
+    direct.fromTime = 4.0f;
+    direct.since = 0.5f;
+    direct.setDirect(0);
+    bad += direct.from != -1 || direct.under(acts) || direct.lastAction != 0 || !near(direct.lastTime, 0.0f) ||
+           direct.changed || !near(direct.lag(), 0.0f);
+    direct.begin(1, 0.0f, acts);
+    bad += direct.from != 0 || direct.lastAction != 1 || !near(direct.weight(), 0.5f) || direct.under(acts) != &acts[0];
     // the step sequence: change -> one frame blended (time held at 0), one frame of the new at 0, then on
     cr::MotionBlend mb;
     float time = 3;
