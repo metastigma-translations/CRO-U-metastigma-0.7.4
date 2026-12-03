@@ -278,17 +278,21 @@ void skinMesh(const Model& model, const Mesh& mesh, const std::vector<Mat4>& wor
     const int attach = mesh.attachNode;
     const bool haveAttach = attach >= 0 && attach < int(world.size());
     const Mat4 attachAnim = haveAttach ? world[attach] : Mat4{};
+    // Unpaired fallback meshes have no Figure / NodeDeformer attach node. Their bind
+    // positions are in model-root space, so skin them against the identity root rather
+    // than silently dropping their bone influences.
+    const Mat4 attachRest = haveAttach && attach < int(skel.restWorld.size()) ? skel.restWorld[size_t(attach)] : Mat4{};
 
     // Per-position deformed positions first, then expand to render vertices
     const size_t nPos = mesh.bindPositions.size() / 3;
     std::vector<float> deformed(nPos * 3);
-    if (mesh.skinned && haveAttach) {
+    if (mesh.skinned) {
         // skin(node) = W_anim[node] * W_rest[node]^-1 * W_rest[attach]
         std::vector<Mat4> palette(mesh.boneNodes.size());
         for (size_t b = 0; b < palette.size(); ++b) {
             const int node = mesh.boneNodes[b];
-            palette[b] = (node >= 0 && node < int(world.size()))
-                             ? world[node] * skel.restWorldInverse[node] * skel.restWorld[attach]
+            palette[b] = (node >= 0 && node < int(world.size()) && node < int(skel.restWorldInverse.size()))
+                             ? world[node] * skel.restWorldInverse[node] * attachRest
                              : attachAnim;
         }
         for (size_t p = 0; p < nPos; ++p) {

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <set>
 
 #include "core/lzw.hpp"
 #include "scene/pose.hpp"
@@ -578,6 +579,16 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
         for (const auto& a : attachments) if (a.objectId == objectId) return a.visible;
         return true;
     };
+    auto skinFitsBuffer = [](const Skin& skin, const VertexBuffer& vb) {
+        const size_t nPos = vb.pos.size() / 3;
+        if (size_t(skin.nPositions) != nPos || skin.dup.size() != nPos || skin.count.size() != nPos ||
+            skin.bone.size() != nPos * 4 || skin.weight.size() != nPos * 4)
+            return false;
+        size_t renderCount = 0;
+        for (uint8_t duplicates : skin.dup) renderCount += duplicates;
+        return renderCount == size_t(vb.maxCount);
+    };
+    std::set<int> pairedSkins;
 
     auto buildMesh = [&](const IndexBuffer& ib, const VertexBuffer& vb, const Skin* sk, int attach, bool visible) {
         if (ib.primType != kPrimStrips && ib.primType != kPrimTriangles) {
@@ -585,7 +596,7 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
             return;
         }
         const size_t nPos = vb.pos.size() / 3;
-        if (sk && (size_t(sk->nPositions) != nPos)) sk = nullptr; // mismatched skin: draw rigidly
+        if (sk && !skinFitsBuffer(*sk, vb)) sk = nullptr; // mismatched position / duplicate map: draw rigidly
         Mesh m;
         m.skinned = sk != nullptr;
         m.visible = visible;
@@ -657,7 +668,10 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
                 if (ibs[i].id != ibId || ibUsed[i]) continue;
                 ibUsed[i] = true;
                 ++out.stats.figureBound;
-                buildMesh(ibs[i], *vb, findSkin(fig.boneDeformerId), attachOf(fig.id), visibleOf(fig.id));
+                const Skin* skin = findSkin(fig.boneDeformerId);
+                if (skin && skinFitsBuffer(*skin, *vb)) pairedSkins.insert(skin->id);
+                buildMesh(ibs[i], *vb, skin && skinFitsBuffer(*skin, *vb) ? skin : nullptr,
+                          attachOf(fig.id), visibleOf(fig.id));
             }
         }
     }
@@ -670,13 +684,17 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
         for (uint16_t x : ibs[i].indices) maxIdx = std::max(maxIdx, int(x));
         if (maxIdx >= vbs[v].maxCount && v + 1 < vbs.size()) ++v;
         const Skin* sk = nullptr;
-        for (const auto& s : skins) {
-            int sum = 0;
-            for (uint8_t d : s.dup) sum += d;
-            if (size_t(s.nPositions) == vbs[v].pos.size() / 3 && sum == vbs[v].maxCount) sk = &s;
-        }
+        int skinMatches = 0;
+        for (const auto& candidate : skins)
+            if (skinFitsBuffer(candidate, vbs[v])) sk = &candidate, ++skinMatches;
+        // A count-only fallback is safe only when it identifies one skin. Choosing the last
+        // of several equal-sized deformers can bind a weapon / limb mesh to another part's bones.
+        if (skinMatches == 1) pairedSkins.insert(sk->id);
+        else sk = nullptr;
         buildMesh(ibs[i], vbs[v], sk, -1, true);
     }
+    for (const Skin& skin : skins)
+        if (!pairedSkins.count(skin.id)) ++out.stats.unpairedSkins;
 
     // Rest-pose positions in skeleton space (used for bounds and static display)
     for (Mesh& m : out.meshes) skinMesh(out, m, skel.restWorld, m.positions);

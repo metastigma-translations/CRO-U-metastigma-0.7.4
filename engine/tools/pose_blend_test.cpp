@@ -97,6 +97,46 @@ int main() {
     cr::computeBlendedLocalPoses(sk, &loop, 3.5f, &loop, 4.5f, 0.5f, p, -1.0f, -1.0f, 1.0f, 4.0f);
     bad += !near(p[0].t[0], 2.5f);
 
+    // A skinned mesh without a Figure attachment uses model-root space (identity), not a rigid pose.
+    cr::Skeleton rootSkin;
+    rootSkin.nodes.resize(2);
+    rootSkin.nodes[1].parent = 0;
+    rootSkin.nodes[1].translation[0] = 1.0f;
+    rootSkin.restWorld.resize(2);
+    rootSkin.restWorld[1].m[12] = 1.0f;
+    rootSkin.restWorldInverse.resize(2);
+    rootSkin.restWorldInverse[1].m[12] = -1.0f;
+    cr::Action boneMove;
+    boneMove.duration = 3;
+    boneMove.segments.resize(2);
+    cr::Track boneTranslation;
+    boneTranslation.type = 1, boneTranslation.comps = 3;
+    for (float f : {0.0f, 2.0f}) {
+        cr::Key key;
+        key.time = f, key.mode = 1, key.n = 1;
+        key.v[0] = f + 1.0f;
+        boneTranslation.keys.push_back(key);
+    }
+    boneMove.segments[1].push_back(boneTranslation);
+    cr::Mesh rootSkinnedMesh;
+    rootSkinnedMesh.skinned = true;
+    rootSkinnedMesh.posOf = {0};
+    rootSkinnedMesh.bindPositions = {0, 0, 0};
+    rootSkinnedMesh.boneNodes = {1};
+    rootSkinnedMesh.influenceCount = {1};
+    rootSkinnedMesh.influenceBone = {0, 0, 0, 0};
+    rootSkinnedMesh.influenceWeight = {1, 0, 0, 0};
+    cr::Model rootSkinModel;
+    rootSkinModel.skeleton = rootSkin;
+    std::vector<cr::Mat4> rootWorld;
+    std::vector<float> rootPose;
+    cr::computeWorld(rootSkin, &boneMove, 0.0f, rootWorld);
+    cr::skinMesh(rootSkinModel, rootSkinnedMesh, rootWorld, rootPose);
+    bad += rootPose.size() != 3 || !near(rootPose[0], 0.0f);
+    cr::computeWorld(rootSkin, &boneMove, 2.0f, rootWorld);
+    cr::skinMesh(rootSkinModel, rootSkinnedMesh, rootWorld, rootPose);
+    bad += rootPose.size() != 3 || !near(rootPose[0], 1.0f);
+
     std::printf("pose blend: weighted sum, slerp, sub-frame changes, loop boundary, empty tail; %d problems\n", bad);
     return bad ? 1 : 0;
 }
