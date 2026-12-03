@@ -11,7 +11,7 @@
 - Рабочая ветка PR: `fix/camp-menu-transitions`
 - PR: [#12 — Restore smooth Camp and battle menu animations](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/pull/12)
 - Проверенный C++-снимок PR #12: `cb48339d4a264009c33931aa5c7b9e6fb407f8fd`. По этому снимку сверялись `battle.cpp`, `pose.cpp` и тесты; в ходе этого расследования C++-файлы не менялись.
-- Текущий HEAD ветки журнала на момент обновления: `265770f836cfe3ed8b9b4dca1c8ebfccfb79f854` (последние коммиты добавляли только этот MD).
+- Последний подтверждённый docs HEAD перед этим обновлением: `68093804a718283e8249327429d967b8e37f68b8` (предыдущие изменения ветки содержали только этот MD).
 - PR #12 остаётся открыт, Draft.
 - Этот документ — отдельный журнал расследования. Его обновления не означают, что исправление в движке уже внесено.
 
@@ -368,7 +368,38 @@ Native frame semantics отличаются ещё и на один счётчи
 
 Следовательно, source-time 35→1 проходит через весь путь до `computeBlendedWorld()` и `skinMesh()`. Это подтверждает, что ошибка не ограничена bookkeeping: значение реально используется при расчёте позы, пока `under()` ещё возвращает старый action.
 
-### 6.5. Существующие тесты не ловят этот случай
+### 6.5. В порте смешаны два разных native transition mode
+
+В проверенном C++ снимке PR #12 одна функция скрывает два разных по смыслу native перехода:
+
+- `playSlot()` (battle.cpp:55–81) всегда вызывает `a.blend.begin(...)`, когда меняется action.
+- `stepBattle()` (battle.cpp:3253–3258) при завершении one-shot и `then >= 0` вызывает тот же `playSlot()`, за исключением return-слота, который проходит через `startAttackReturn()`.
+- `startAttackReturn()` (battle.cpp:2082–2093) действительно должен сохранять явный двухконтроллерный transition: native return state вызывает blend setter `sub_6D5A(slot3, blend2)`.
+- Но для J010 automatic continuation marker `0x2710` native вызывает direct setter `sub_6978(actor, 0)`, который освобождает прежние controllers и не создаёт новый old/new pair.
+- В `app.hpp:765–796` Actor хранит один `MotionBlend`; поля `lastAction/lastTime/from/fromTime/since` не кодируют, каким native setter-путём был вызван переход.
+- В `pose.hpp:23–25` коммент `MotionBlend` описывает `_mdl_set_act_motion` cross-fade; в `app.hpp:786` тот же объект описан как `mdl_set_act_motion_nextanm` cross-fade. Это слишком широкая/неоднозначная документация: анализ оригинальных setter paths показывает, что automatic marker-next не всегда равен explicit blend setter.
+
+**Важный предел вывода:** не отключать blend для всех вызовов `playSlot()` и не переписывать все `then` переходы одним махом. Вызовы обслуживают разные native situations. Для J010 доказана только конкретная automatic continuation ветка после built-in 9 / marker `0x2710`.
+
+### 6.6. Предлагаемое разделение API (код пока не изменён)
+
+Сделать тип перехода явным, чтобы одна функция не подменяла разные native setters. Например:
+
+- **ExplicitBlend** — сохранить текущее `MotionBlend::begin()` для явно запускаемых transitions, включая initial attack и return slot.
+- **DirectNext** — для action завершившегося по continuation marker: очистить старый `from`/under-source, установить следующий action на time 0, синхронизировать `lastAction/lastTime`, не запускать двухкадровый cross-fade.
+
+Для J010 direct-next должен быть применён к marker-пути built-in 9 → built-in 1. В render interpolation при direct-next `p1.blend.from` должен быть пустым, чтобы `drawBattle()` не подхватывал старую атаку между snapshot-ами. При этом explicit return slot3 должен остаться blend-переходом.
+
+Перед применением режима ко всем прочим `then` случаям нужно отдельно классифицировать их native setter path: часть `playSlot()` call sites — явная смена action, часть — автоматический next, часть — действия специальных состояний (hit/down/rise/staged/cast). Их нельзя объявлять эквивалентными только потому, что C++ передаёт одинаковый `then`.
+
+Минимальный набор регрессионных проверок:
+
+1. **J010 direct-next:** action9 duration35, current time достигает one-shot boundary, marker-next выбирает built-in1. После switch `blend.from == -1`, `under() == nullptr`, `time == 0`; ни первый, ни второй render interval не содержит старый attack как under-source.
+2. **Explicit attack blend:** обычный переход на slot9 продолжает создавать source/action pair и проходит существующие 2-frame blend assertions.
+3. **Explicit return blend:** slot3/built-in4 сохраняет двухшаговый blend с конечной позой предыдущей атаки; не зацикливает source назад.
+4. **Immediate second switch:** если ещё до следующего actor tick после DirectNext приходит новый explicit action, новый переход должен увидеть idle как текущий `lastAction` и корректно начать новый blend, а не терять его из-за `lastAction == -1`.
+
+### 6.7. Существующие тесты не ловят этот случай
 
 `engine/tools/battle_animation_test.cpp` проверяет примирование blend и базовую sequence blend с маленькими временами; там нет проверки завершения one-shot с terminal time, последующего auto-next и render interpolation между snapshots.
 
@@ -391,7 +422,8 @@ Native frame semantics отличаются ещё и на один счётчи
 - [x] Основной frame path: `sub_4560` → `sub_1BE96`; внутри сначала `sub_19394` (state/event processing), затем `sub_778C`/`sub_7188` (actor controller update).
 - [x] Vita `sub_6978` не создаёт новый двухконтроллерный blend: очищает прежние blend controllers, сбрасывает action descriptor и ставит следующий action через `sub_D83B6`.
 - [x] Порт выбирает J010 slot9 как in-place action; `then` задан как idle, не return.
-- [x] Порт для automatic next-action вызывает `playSlot()` и создаёт cross-fade, которого нет в найденной native marker ветке.
+- [x] Порт для automatic next-action J010 вызывает `playSlot()` и создаёт cross-fade, которого нет в найденной native marker ветке.
+- [x] В порте единый `playSlot()` смешивает explicit blend и automatic next-action; требуется разделение, но область DirectNext для прочих call sites ещё не классифицирована.
 - [x] Порт интерполирует в первом render interval source frame34→35, затем оборачивает source time 35→1 и интерполирует его при падающем, но ненулевом старом весе.
 - [x] Attack9 terminal frame35 и idle1 frame0 почти идентичны по Figure76/Figure123 skin matrices.
 - [x] Обратный source проход terminal frame35→frame1 резко меняет Figure76/Figure123 pose.
@@ -400,11 +432,13 @@ Native frame semantics отличаются ещё и на один счётчи
 
 ## 8. Что ещё не доказано / следующий порядок работы
 
-1. Подготовить отдельный direct-next путь для automatic next-action marker `0x2710`, синхронизировать `a.time`/`blend.lastAction`/`lastTime` так, чтобы старый action не оставался under-source. Не менять explicit two-frame transition `startAttackReturn()` и другие native blend setter paths.
-2. Добавить regression test на J010-like цепочку: slot9 duration35, `then=idle`, terminal `a.time=34`; проверить отсутствие старого source в обоих render intervals и сохранение attack terminal pose → idle frame0.
-3. Отдельным тестом сохранить двухшаговый blend для явного return slot3/`sub_6D5A(..., blend=2)`.
-4. Проверить матрицы Figure76/Figure123 в тесте (особенно совпадение attack frame35 и idle frame0); текущие числа получены статической реконструкцией.
-5. После одобренной правки выполнить подходящие автоматические тесты; для пользовательской проверки использовать Windows и Android. iOS-only портирование/проверки не добавлять.
+1. Добавить явный native transition mode в actor/action setter path: DirectNext для marker `0x2710`; ExplicitBlend для проверенных вызовов `sub_6D5A`/двухконтроллерных transitions. Не менять C++ до подтверждения границ применения.
+2. Для DirectNext синхронизировать `a.time`, `blend.lastAction` и `lastTime`, очистить under-source и обеспечить корректный следующий explicit switch до очередного actor tick.
+3. Добавить J010 regression test на slot9 duration35 → built-in1 direct-next: проверить `blend.from == -1`, отсутствие `under()` в обоих render intervals и terminal attack pose → idle frame0.
+4. Отдельными тестами сохранить explicit attack blend и explicit return slot3/built-in4 двухшаговым; return source не должен зацикливаться.
+5. Классифицировать оставшиеся `then`/`playSlot` call sites до массового применения режима: staged/cast/hit/down/rise/guard могут иметь разные native transition paths.
+6. Проверить матрицы Figure76/Figure123 в тесте (особенно совпадение attack frame35 и idle frame0); текущие числа получены статической реконструкцией.
+7. После одобренной правки выполнить подходящие автоматические тесты; для пользовательской проверки использовать Windows и Android. iOS-only портирование/проверки не добавлять.
 
 ## 9. Запреты на повторные ложные заходы
 
@@ -418,7 +452,7 @@ Native frame semantics отличаются ещё и на один счётчи
 
 ## 10. Источники в репозитории
 
-- `engine/src/app/battle.cpp`: `playSlot`, `attackSlot`, `startTurn`, `stepBattle`, `drawBattle`, `startAttackReturn`.
+- `engine/src/app/battle.cpp`: `playSlot`, `attackSlot`, `startTurn`, `stepBattle`, `drawBattle`, `startAttackReturn` (проверены call sites и раздельный путь automatic completion).
 - `engine/src/scene/pose.cpp`: `MotionBlend::step`, `computeLocalPoses`, `skinMesh`.
 - Vita `eboot.txt`: `sub_4560`, `sub_1BE96`, `sub_19394`, `sub_778C`, `sub_7BFA`, `sub_7188`, `sub_6978`.
 - iOS `ChaosRingsOmegaHDeng` (Mach-O ARMv7): attack caller около `0x19495`, blend setter `0x17BAC`, updater `0x17FA8`, direct setter `0x17874`; функции сопоставлены по controller state offsets и control flow, так как локальные имена stripped.
