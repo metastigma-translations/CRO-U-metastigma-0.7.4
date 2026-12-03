@@ -52,7 +52,13 @@ int realSlot(const LoadedModel& lm, int slot) {
     return slot;
 }
 
-void playSlot(App& app, App::Battle::Actor& a, int slot, int then) {
+void actorLoopRange(App& app, const App::Battle::Actor& a, float& start, float& end);
+
+void setSlot(App& app, App::Battle::Actor& a, int slot, int then, bool blendChange, bool directNext) {
+    const float outgoingTime = a.time;
+    const int outgoingAction = a.action, outgoingNextSlot = a.then;
+    float outgoingLoopStart = -1.0f, outgoingLoopEnd = -1.0f;
+    actorLoopRange(app, a, outgoingLoopStart, outgoingLoopEnd);
     const LoadedModel& lm = app.battle.models[a.model];
     slot = realSlot(lm, slot);
     a.slot = slot;
@@ -63,13 +69,55 @@ void playSlot(App& app, App::Battle::Actor& a, int slot, int then) {
     }
     a.time = 0;
     a.then = then;
+    a.thenDirect = directNext;
     a.loopFrom = a.loopTo = -1;
     a.castRest = false;
+    if (blendChange && a.action >= 0 && a.action != a.blend.lastAction) {
+        // The slot changes before stepBattle reaches this actor again (startTurn may change
+        // the commander's motion later in the same logic tick). Prime the 2-frame blend now,
+        // so the first rendered pose is already blended instead of showing one raw new frame.
+        a.blend.begin(a.action, outgoingTime, lm.actions, outgoingLoopStart, outgoingLoopEnd);
+        // The attack has played once. During the return-slot cross-fade, keep its final
+        // authored pose instead of letting MotionBlend::step wrap it to frame zero.
+        const float outgoingDuration = outgoingAction >= 0 && outgoingAction < int(lm.actions.size())
+                                           ? lm.actions[size_t(outgoingAction)].duration : 0.0f;
+        if (a.slot == btlui::kSlotReturn ||
+            cr::battleHoldFinishedOneShotForIdle(outgoingNextSlot, btlui::kSlotIdle, outgoingTime, outgoingDuration))
+            a.blend.holdFromAtEnd(lm.actions);
+    } else if (!blendChange && a.action >= 0) {
+        a.blend.setDirect(a.action);
+    }
+}
+
+void playSlot(App& app, App::Battle::Actor& a, int slot, int then, bool directNext) {
+    setSlot(app, a, slot, then, true, directNext);
+}
+
+void playSlotDirect(App& app, App::Battle::Actor& a, int slot, int then) {
+    setSlot(app, a, slot, then, false, false);
 }
 
 float actorDuration(App& app, const App::Battle::Actor& a) {
     const LoadedModel& lm = app.battle.models[a.model];
     return a.action >= 0 && a.action < int(lm.actions.size()) ? lm.actions[size_t(a.action)].duration : 0.0f;
+}
+
+// The actor's effective loop range, shared by drawing and bone-attached camera/effect points.
+// A -1 continuation loops; -2/-3 are deliberate held poses and must never wrap.
+void actorLoopRange(App& app, const App::Battle::Actor& a, float& start, float& end) {
+    start = end = -1.0f;
+    if (a.then != -1) return;
+    if (a.loopTo > a.loopFrom) {
+        start = float(a.loopFrom), end = float(a.loopTo);
+        return;
+    }
+    const cr::BattleAnim anim = app.battleData.anim(a.modelId, a.slot);
+    if (anim.loopEnd > anim.loopStart) {
+        start = float(anim.loopStart), end = float(anim.loopEnd);
+        return;
+    }
+    const float duration = actorDuration(app, a);
+    if (duration > 0.0f) start = 0.0f, end = duration;
 }
 
 
@@ -93,6 +141,8 @@ void setBattleCamera(App& app, int id, int actor, bool held) {
     b.cam = id;
     b.camActor = actor;
     b.camHeld = held;
+    b.camMoveFrame = b.camMoveFrames = 0; // a new camera command cancels any in-flight menu travel
+    b.camMoveOrbit = false;
     b.camLive = true;
     ++b.camSets;
     if ((r[7] != 0 || r[14] != 0) && (actor >= 0 || actor < -98)) {
@@ -106,6 +156,28 @@ void setBattleCamera(App& app, int id, int actor, bool held) {
     }
 }
 
+// Move between adjacent Solo member command framings over 12 simulation frames.
+// Solo / Pair and target-selection transitions use the spherical orbit below.
+void beginBattleCameraLinearMove(App& app, int frames = 12) {
+    App::Battle& b = app.battle;
+    b.camMoveFromEye = b.camEye;
+    b.camMoveFromTarget = b.camTarget;
+    b.camMoveFrame = 0;
+    b.camMoveFrames = std::max(1, frames);
+    b.camMoveOrbit = false;
+}
+
+// Use a 15-tick eased spherical orbit for Solo / Pair framing and target selection.
+// The same path is used in reverse when returning to the previous menu framing.
+void beginBattleCameraOrbit(App& app, int frames = 15) {
+    App::Battle& b = app.battle;
+    b.camMoveFromEye = b.camEye;
+    b.camMoveFromTarget = b.camTarget;
+    b.camMoveFrame = 0;
+    b.camMoveFrames = std::max(1, frames);
+    b.camMoveOrbit = true;
+}
+
 
 // btlcamera_prc (end of btl_main), then btl_prc's eye and FUN_0000c56c / c614: the wanted eye and
 // target - still (once; any negative actor), turning raw[14] degrees about the target over the
@@ -114,7 +186,9 @@ void setBattleCamera(App& app, int id, int actor, bool held) {
 // 3 nearer); the count goes up before it's used. A camera ends when its count is over (a still one at
 // once) but 10001 / 10002 hold and 0x48 turns on for ever. Unless set `held` (a target cursor's: 1/2),
 // the shown eye and target chase the wanted by a fifth a frame for the formation (< 0x0e), victory
-// (0x45..0x47), cast (0x49..0x5c) and 0x21b cameras once their count passes 1, and cut for the rest
+// (0x45..0x47), cast (0x49..0x5c) and 0x21b cameras once their count passes 1, and cut for the rest.
+// Menu camera travel is handled separately below: an eased radial orbit, or the
+// short linear hand-off between Solo members' command framings.
 void stepBattleCamera(App& app) {
     App::Battle& b = app.battle;
     b.camSnapped = false;
@@ -166,9 +240,43 @@ void stepBattleCamera(App& app) {
             else b.camSnapped = true; // (_Clr_evcv: flag 0x800, cleared after the frame)
         }
     }
-    if (b.camSnapped) b.camEye = b.camWantEye, b.camTarget = b.camWantTarget;
-    b.camEye = b.camEye + (b.camWantEye - b.camEye) * (1.0f / b.camEase);
-    b.camTarget = b.camTarget + (b.camWantTarget - b.camTarget) * (1.0f / b.camEase);
+    if (b.camMoveFrames > 0) {
+        // Latch the destination once, then use a smooth 15-tick orbit. Solo / Pair and
+        // target selection orbit; only the member-to-member command hand-off is linear.
+        if (b.camMoveFrame == 0) {
+            b.camMoveToEye = b.camWantEye;
+            b.camMoveToTarget = b.camWantTarget;
+        }
+        ++b.camMoveFrame;
+        const float t = cr::targetCameraProgress(b.camMoveFrame, b.camMoveFrames);
+        if (b.camMoveOrbit) {
+            const std::array<float, 3> fromEye{b.camMoveFromEye.x, b.camMoveFromEye.y, b.camMoveFromEye.z};
+            const std::array<float, 3> fromTarget{b.camMoveFromTarget.x, b.camMoveFromTarget.y, b.camMoveFromTarget.z};
+            const std::array<float, 3> toEye{b.camMoveToEye.x, b.camMoveToEye.y, b.camMoveToEye.z};
+            const std::array<float, 3> toTarget{b.camMoveToTarget.x, b.camMoveToTarget.y, b.camMoveToTarget.z};
+            std::array<float, 3> eye{}, target{};
+            cr::orbitBattleCamera(fromEye, fromTarget, toEye, toTarget, t, eye, target);
+            b.camEye = {eye[0], eye[1], eye[2]};
+            b.camTarget = {target[0], target[1], target[2]};
+        } else {
+            b.camEye = b.camMoveFromEye + (b.camMoveToEye - b.camMoveFromEye) * t;
+            b.camTarget = b.camMoveFromTarget + (b.camMoveToTarget - b.camMoveFromTarget) * t;
+        }
+        if (b.camMoveFrame >= b.camMoveFrames) {
+            b.camEye = b.camMoveToEye;
+            b.camTarget = b.camMoveToTarget;
+            b.camMoveFrame = b.camMoveFrames = 0;
+            b.camMoveOrbit = false;
+        }
+    } else if (b.camHeld) {
+        // A held target-menu camera tracks its selected actor directly after the transition.
+        b.camEye = b.camWantEye;
+        b.camTarget = b.camWantTarget;
+    } else {
+        if (b.camSnapped) b.camEye = b.camWantEye, b.camTarget = b.camWantTarget;
+        b.camEye = b.camEye + (b.camWantEye - b.camEye) * (1.0f / b.camEase);
+        b.camTarget = b.camTarget + (b.camWantTarget - b.camTarget) * (1.0f / b.camEase);
+    }
 }
 
 // The camera shown this frame: the eased eye and target, and the roll (degrees about the view)
@@ -198,13 +306,17 @@ int enemyCameraSlot(const App& app, int fighter) {
 // (`cursor`: __menub_mainPrc's cursor move - the shown camera 1/2 of the way a frame, btlcamera_set(.., 1))
 void cameraForTarget(App& app, int target, bool group, bool cursor) {
     App::Battle& b = app.battle;
-    if (cursor) b.camEase = 2;
-    if (target < 2) setBattleCamera(app, group ? 0x26 + (b.rules.pair ? 1 : 0) : b.rules.pair ? 30 : 28 + target, 0, cursor); // (_btlord_make_select: a party-wide scope's 0x26 + pair)
-    else if (group) setBattleCamera(app, b.formation + 0x26, 2, cursor);
+    // The target chooser changes both framing and subject. Keep the shown camera alive
+    // and orbit it toward the selected fighter over 12 battle ticks; a hard snap here
+    // made the first target and every subsequent cursor move visibly jump.
+    if (target < 2) setBattleCamera(app, group ? 0x26 + (b.rules.pair ? 1 : 0) : b.rules.pair ? 30 : 28 + target, 0, true); // (_btlord_make_select: a party-wide scope's 0x26 + pair)
+    else if (group) setBattleCamera(app, b.formation + 0x26, 2, true);
     else {
         const int size = monsterSize(app, target);
-        setBattleCamera(app, size == 1 ? target + 0x1d : size + 0x20, target, cursor);
+        setBattleCamera(app, size == 1 ? target + 0x1d : size + 0x20, target, true);
     }
+    beginBattleCameraOrbit(app);
+    (void)cursor; // first target and cursor changes use the same 15-tick radial orbit
 }
 
 
@@ -365,7 +477,9 @@ cr::Vec3 actorPoint(App& app, const App::Battle::Actor& a, int user, bool* found
                     if (obj == t.id) node = n;
     if (node < 0 || m.skeleton.nodes.empty()) return a.pos;
     const cr::Action* act = a.action >= 0 && a.action < int(lm.actions.size()) ? &lm.actions[size_t(a.action)] : nullptr;
-    poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world);
+    float loopStart, loopEnd;
+    actorLoopRange(app, a, loopStart, loopEnd);
+    poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world, loopStart, loopEnd);
     if (node >= int(lm.world.size())) return a.pos;
     if (found) *found = true;
     const float* w = lm.world[size_t(node)].m;
@@ -1031,6 +1145,7 @@ void setBanner(App& app, const std::string& text, int frames = btlui::kBannerFra
 
 void battleMenu(App& app, App::Battle::Menu menu) {
     App::Battle& b = app.battle;
+    const App::Battle::Menu previousMenu = b.menu;
     b.menu = menu;
     ++b.page;
     b.cursor = 0;
@@ -1043,9 +1158,13 @@ void battleMenu(App& app, App::Battle::Menu menu) {
     // until "Run from battle?" replaces it)
     if (menu != App::Battle::Targets && b.bannerFrames > (1 << 19)) setBanner(app, "");
     // the camera: the field of battle for the first menu, the member (or the pair) choosing
-    if (menu == App::Battle::Top || menu == App::Battle::EscapeAsk) setBattleCamera(app, b.formation + 12);
-    else if (menu == App::Battle::Commands) {
+    if (menu == App::Battle::Top || menu == App::Battle::EscapeAsk) {
+        setBattleCamera(app, b.formation + 12);
+        // Returning from Solo / Pair reverses the same orbit back to the wide formation view.
+        if (menu == App::Battle::Top && previousMenu == App::Battle::Commands) beginBattleCameraOrbit(app);
+    } else if (menu == App::Battle::Commands) {
         setBattleCamera(app, b.rules.pair ? 30 : 28 + b.member);
+        if (previousMenu == App::Battle::Top) beginBattleCameraOrbit(app);
         btlvoice::command(app, b.rules.pair ? 0 : b.member); // __menub_mainPrc: the member's line
     }
 }
@@ -1291,7 +1410,8 @@ void battleBack(App& app) {
             b.member = 0;
             b.cursor = b.cmdCursor[0]; // (the first member's own cursor)
             ++b.page;
-            setBattleCamera(app, 28);
+            setBattleCamera(app, 28, 0, true);
+            beginBattleCameraLinearMove(app);
         } else
             battleMenu(app, App::Battle::Top);
         break;
@@ -1299,6 +1419,10 @@ void battleBack(App& app) {
         const bool item = b.pendingItem != 0, gene = b.pendingGene != 0;
         const int chosen = item ? b.pendingItem : b.pendingGene;
         battleMenu(app, item ? App::Battle::Items : gene ? App::Battle::Genes : App::Battle::Commands);
+        // Returning from Targets restores the command framing along the reverse radial arc,
+        // including item/gene target lists.
+        setBattleCamera(app, b.rules.pair ? 30 : 28 + b.member, 0, true);
+        beginBattleCameraOrbit(app);
         if (item) b.pendingItem = 0;
         if (gene) b.pendingGene = 0, b.picks = battleGeneList(app);
         if (item) {
@@ -2025,6 +2149,8 @@ int battleMaxFrame(App& app, int fighter, int slot) {
     return i >= 0 ? int(lm.actions[size_t(i)].duration) - 1 : 0;
 }
 
+// Keep these raw zero-based indices aligned across battleAction(), BattleData::anim() and
+// the model's _btlanmtbl slots: index 8 is built-in 9 (the moving fallback), index 9 is built-in 10.
 int attackSlot(App& app, const cr::BattleTurn& t, int k, int cls, bool& inPlace) {
     App::Battle& b = app.battle;
     const App::Battle::Actor* u = battleActor(app, t.actors[k]);
@@ -2034,7 +2160,7 @@ int attackSlot(App& app, const cr::BattleTurn& t, int k, int cls, bool& inPlace)
     const int model = u->modelId, fighter = t.actors[k];
     if (k == 1) {
         inPlace = fighter < 2 ? model == 7 : model >= 0xa0 && model <= 0xa2;
-        return inPlace ? 13 : 8;
+        return (inPlace ? 13 : 8);
     }
     const LoadedModel& lm = b.models[u->model];
     const int nine = battleAction(lm, 9);
@@ -2049,7 +2175,7 @@ int attackSlot(App& app, const cr::BattleTurn& t, int k, int cls, bool& inPlace)
         inPlace = true;
         return 10;
     }
-    return model >= 0x9d && model <= 0x9f && pair ? 13 : 8;
+    return (model >= 0x9d && model <= 0x9f && pair ? 13 : 8);
 }
 
 // _btlact_attack_init's counts for _btlact_attack (3.1.0 decomp 12375-12702; the states 12862-13241): when
@@ -2233,7 +2359,7 @@ void startTurn(App& app) {
         const cr::BattleAnim an = app.battleData.anim(u->modelId, slot);
         // btlact_attack_init: btlmove_setpos_angy with the model's own move_cnt / start / end for the
         // slot - a model with no window acts in place, as do slots 9 and 10 (no btlmove at all)
-        const bool approach = !inPlace && cr::battleApproachEnabled(a ? a->motion : 0, opposingTarget, an);
+        const bool approach = !inPlace && cr::battleApproachEnabled(opposingTarget, an);
         u->turnHome = false, u->approached = false;
         if ((t.kind == cr::kCmdGene || t.kind == cr::kCmdItem) && !approach) {
             // _btlact_gene_init / _btlact_item_init (42018 / 42756): _mdl_set_act_motion_loop(slot, 2,
@@ -2247,8 +2373,10 @@ void startTurn(App& app) {
             if (SDL_getenv("CR_BATTLE_DEBUG"))
                 std::printf("cast: fighter %d (model %d %s) class slot %d -> slot %d, loop %d..%d, clip %.2f\n", t.actors[k], u->modelId,
                             u->model.c_str(), slot, u->slot, an.loopStart, an.loopEnd, actorDuration(app, *u));
-        } else
-            playSlot(app, *u, slot, approach ? btlui::kSlotReturn : btlui::kSlotIdle);
+        } else {
+            const bool directNext = t.kind == cr::kCmdAttack && slot == 9 && inPlace;
+            playSlot(app, *u, slot, approach ? btlui::kSlotReturn : btlui::kSlotIdle, directNext);
+        }
         // (_btlact_gene_init / _btlact_item_init: the hit at the cast slot's loop start + 30)
         if (k == 0) b.hitFrame = t.kind == cr::kCmdGene || t.kind == cr::kCmdItem ? an.loopStart + 30 : an.hit > 0 ? an.hit : t.kind == cr::kCmdAttack ? 18 : 30;
         u->moveFrom = u->moveTo = 0;
@@ -3011,6 +3139,29 @@ void rollPartyNumbers(App::Battle& b) {
 // layout is a 720-tall phone's (Retina): 480, 120 a frame (Part 2 1248.76 s: the plate 240 px right)
 int battleSlideDistance(const App& app) { return app.renderer.androidScreen() ? 480 : 320; }
 
+// Battle menus run on the original 20 Hz simulation clock. Use its remainder when drawing so
+// the four-step slide and the left HUD travel continuously at the display refresh rate.
+float battleSubFrame(const App& app) {
+    return std::clamp(app.battle.clock * float(kFramesPerSecond), 0.0f, 1.0f);
+}
+
+float battleMenuSlide(const App& app) {
+    const App::Battle& b = app.battle;
+    const float distance = float(battleSlideDistance(app));
+    const float step = distance * 0.25f * battleSubFrame(app);
+    float slide = float(b.slide);
+    if (b.viewState == 1) slide -= step;       // incoming page
+    else if (b.viewState == 3) slide += step;  // outgoing page
+    return std::clamp(slide, 0.0f, distance);
+}
+
+float battleHudSlide(const App& app) {
+    const App::Battle& b = app.battle;
+    const bool goingOut = battletalk::on(app) || b.phase == App::Battle::Results;
+    const float step = 120.0f * battleSubFrame(app);
+    return std::clamp(float(b.hudSlide) + (goingOut ? step : -step), 0.0f, 480.0f);
+}
+
 // menub_mainPrc's slides: the page shown follows the logic's - it goes out (+80 a frame to 320),
 // is held out a while (Defend's 20 frames), and the next comes in (-80 a frame to 0: state 1's
 // sound 0x22 for the first page); with none to show (a talk, the round, Options) it stays out.
@@ -3145,7 +3296,9 @@ void stepBattle(App& app) {
             if (a.time >= std::max(dur, 1.0f)) {
                 const int next = a.then;
                 const bool back = next == btlui::kSlotReturn;
+                const bool directNext = a.thenDirect;
                 if (back) startAttackReturn(app, a); // and walks back to its place meanwhile (a blow not on _btlact_attack's count)
+                else if (directNext) playSlotDirect(app, a, next, -1);
                 else playSlot(app, a, next, -1);
                 if (!back && next == btlui::kSlotIdle) { // (the yaw is left: the attack's end turns it home)
                     a.pos = a.home;
@@ -3651,9 +3804,66 @@ void drawBattle(App& app, float dt) {
             if (p0.model == a.model && p1.model == a.model && same(a.pos, p1.pos) && a.yaw == p1.yaw && a.time == p1.time &&
                 a.action == p1.action) {
                 const cr::Vec3 d = p1.pos - p0.pos;
-                if (cr::dot(d, d) < 40.0f * 40.0f) a.pos = lerp(p0.pos, p1.pos, bk), a.yaw = lerpAngle(p0.yaw, p1.yaw, bk);
+                // Fast approach / return windows can cover more than 40 units in one logic tick.
+                // Their endpoints stay fixed for the duration of a move, so interpolate the full
+                // authored movement window instead of treating a large step as a teleport.
+                const bool sameMove = p0.moveFrom == p1.moveFrom && p0.moveTo == p1.moveTo &&
+                                      p1.moveTo > p1.moveFrom && same(p0.from, p1.from) && same(p0.to, p1.to);
+                const bool moveStarts = p0.moveTo <= p0.moveFrom && p1.moveTo > p1.moveFrom &&
+                                        same(p1.from, p0.pos);
+                const bool moveEnds = p0.moveTo > p0.moveFrom && p1.moveTo <= p1.moveFrom &&
+                                      same(p0.to, p1.pos);
+                if (sameMove || moveStarts || moveEnds || cr::dot(d, d) < 40.0f * 40.0f)
+                    a.pos = lerp(p0.pos, p1.pos, bk), a.yaw = lerpAngle(p0.yaw, p1.yaw, bk);
                 if (a.alpha == p1.alpha) a.alpha = p0.alpha + (p1.alpha - p0.alpha) * bk;
-                if (p0.action == p1.action && p1.time >= p0.time && p1.time - p0.time <= 1.0f) a.time = p0.time + (p1.time - p0.time) * bk;
+                if (p0.action == p1.action) {
+                    const float timeDelta = p1.time - p0.time;
+                    if (timeDelta >= 0.0f && timeDelta <= 1.0f)
+                        a.time = p0.time + timeDelta * bk;
+                    else if (timeDelta < 0.0f && p1.then == -1) {
+                        // A looping action wraps its clock at the loop end. Interpolate across
+                        // that boundary rather than snapping from the last frame to the first.
+                        const cr::BattleAnim an = app.battleData.anim(a.modelId, a.slot);
+                        const float loopStart = p1.loopTo > p1.loopFrom ? float(p1.loopFrom) : float(an.loopStart);
+                        const float loopEnd = p1.loopTo > p1.loopFrom ? float(p1.loopTo)
+                            : an.loopEnd > an.loopStart ? float(an.loopEnd) : actorDuration(app, a);
+                        const float wrapped = (loopEnd - p0.time) + (p1.time - loopStart);
+                        if (loopEnd > loopStart && wrapped >= 0.0f && wrapped <= 1.0f) {
+                            float t = p0.time + wrapped * bk;
+                            if (t >= loopEnd) t = loopStart + (t - loopEnd);
+                            a.time = t;
+                        }
+                    }
+                    // MotionBlend advances on the same 20 Hz clock as the action. Interpolate its
+                    // cross-fade progress and the under-motion's clock too, otherwise a two-frame
+                    // transition changes weight in visible 50% steps on 60/120 Hz displays.
+                    if (p0.blend.from >= 0 && p0.blend.from == p1.blend.from &&
+                        p0.blend.lastAction == p1.blend.lastAction && p0.blend.length == p1.blend.length &&
+                        p0.blend.fromLoopStart == p1.blend.fromLoopStart && p0.blend.fromLoopEnd == p1.blend.fromLoopEnd &&
+                        p0.blend.holdFromEnd == p1.blend.holdFromEnd && p1.blend.since > p0.blend.since &&
+                        p1.blend.since - p0.blend.since <= 1.0f) {
+                        a.blend = p1.blend;
+                        a.blend.since = p0.blend.since + (p1.blend.since - p0.blend.since) * bk;
+                        a.blend.fromTime = cr::interpolateLoopedTime(p0.blend.fromTime, p1.blend.fromTime, bk,
+                                                                     p1.blend.fromLoopStart, p1.blend.fromLoopEnd);
+                    }
+                } else if (p1.action >= 0 && p1.blend.from == p0.action &&
+                           p1.blend.lastAction == p1.action && p1.blend.since <= 1e-4f && p1.blend.length > 0) {
+                    // The slot changed during this logic step. Start from the old pose (weight 0)
+                    // and reach the original half/half sample at the next 20 Hz boundary.
+                    a.blend = p1.blend;
+                    a.blend.since = -1.0f + bk;
+                    const float fromDelta = p1.blend.fromTime - p0.time;
+                    if (fromDelta >= 0.0f && fromDelta <= 1.0f)
+                        a.blend.fromTime = p0.time + fromDelta * bk;
+                    else if (fromDelta < 0.0f && p1.blend.fromLoopEnd > p1.blend.fromLoopStart) {
+                        const float wrapped = (p1.blend.fromLoopEnd - p0.time) +
+                                              (p1.blend.fromTime - p1.blend.fromLoopStart);
+                        if (wrapped >= 0.0f && wrapped <= 1.0f)
+                            a.blend.fromTime = cr::interpolateLoopedTime(p0.time, p1.blend.fromTime, bk,
+                                                                         p1.blend.fromLoopStart, p1.blend.fromLoopEnd);
+                    }
+                }
             }
         }
         if (a.alpha <= 0.001f || a.hidden) continue;
@@ -3661,7 +3871,9 @@ void drawBattle(App& app, float dt) {
         const cr::Model& m = lm.cpu;
         if (!m.skeleton.nodes.empty() && lm.meshes.size() == m.meshes.size()) { // skin this instance
             const cr::Action* act = a.action >= 0 && a.action < int(lm.actions.size()) ? &lm.actions[size_t(a.action)] : nullptr;
-            poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world);
+            float loopStart = -1.0f, loopEnd = -1.0f;
+            actorLoopRange(app, a, loopStart, loopEnd);
+            poseWorld(m.skeleton, lm.actions, act, a.time, a.blend, lm.world, loopStart, loopEnd);
             for (size_t i = 0; i < m.meshes.size(); ++i) {
                 cr::skinMesh(m, m.meshes[i], lm.world, lm.skinned);
                 const bool spins = spinsTexture(m, i);
@@ -4056,12 +4268,13 @@ void drawBattleHud(App& app, float W, float H) {
     cr::MenuPainter& m = app.menu;
     // a talk: the portraits and the message box instead - the left HUD going out (+0x3c) first
     const bool talk = battletalk::on(app);
-    if (talk && b.hudSlide >= 480) return;
+    const float hudSlide = battleHudSlide(app);
+    if (talk && hudSlide >= 480) return;
     m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
     if (b.phase == App::Battle::Results && !talk) {
         drawBattleResults(app, m, std::min(1.0f, float(b.phaseFrames + 1) / 8.0f));
         r.setOrigin(r.uiX());
-        if (b.hudSlide >= 480) return; // (the badge and the rows still on their way out)
+        if (hudSlide >= 480) return; // (the badge and the rows still on their way out)
     }
     if (b.phase == App::Battle::Lost && b.eventBattle && b.gameOver.id) { // the game over picture: tex2d (112, 32), 20 frames in
         r.setOrigin(r.uiX());
@@ -4175,7 +4388,7 @@ void drawBattleHud(App& app, float W, float H) {
 
     // Top left: the Break badge - the ring, a piece per point, the holder's name
     const int g = b.gaugeShown;
-    const float hud = -float(b.hudSlide); // (menub_mainPut: the badge and the rows at x - +0x3c)
+    const float hud = -hudSlide; // (menub_mainPut: the badge and the rows at x - +0x3c)
     r.setOrigin(edge);
     m.setOffset((phone ? 16.0f : 0.0f) + hud - ex, (phone ? 32.0f : 0.0f) - ey);
     m.piece(0, 0, 0, 120, 64, 64, a);
@@ -4249,11 +4462,12 @@ void drawBattleHud(App& app, float W, float H) {
     // drawn at the window's own x - vita decomp 62405)
     r.setOrigin(vitaRight(app));
     const App::Battle::MenuView& v = b.view;
-    if (v.page >= 0 && b.slide < battleSlideDistance(app)) {
+    const float menuSlide = battleMenuSlide(app);
+    if (v.page >= 0 && menuSlide < float(battleSlideDistance(app))) {
         const int keepMember = b.member; // (the lists' helpers read the member choosing)
         const bool keepPair = b.rules.pair;
         b.member = v.member, b.rules.pair = v.pair;
-        m.setOffset(float(b.slide), 0);
+        m.setOffset(menuSlide, 0);
         // the HELP board across the top (ComUty_HelpWindowDraw): the item's or gene's target and effect
         auto helpBoard = [&](int item) { drawHelpWindow(app, m, item, a, 16, 32); }; // (Part 3 877 s: the Camp's panel and place)
         // The lit plate: 3.1.0 is touch-only - __menub_mainPrc's state 2 clears +0x92 every frame, so a

@@ -1,5 +1,6 @@
 #include "scene/pose.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -135,7 +136,8 @@ bool actionNearlyFits(const Skeleton& skel, const Action& action) {
     return true;
 }
 
-void computeLocalPoses(const Skeleton& skel, const Action* action, float time, std::vector<NodePose>& out) {
+void computeLocalPoses(const Skeleton& skel, const Action* action, float time, std::vector<NodePose>& out,
+                       float loopStart, float loopEnd) {
     const size_t n = skel.nodes.size();
     out.resize(n);
     // An action animates the first nodes in order (13 effects carry one or a few nodes more than
@@ -151,7 +153,9 @@ void computeLocalPoses(const Skeleton& skel, const Action* action, float time, s
         if (animate && i < action->segments.size()) {
             for (const Track& tr : action->segments[i]) {
                 float v[4];
-                if (tr.comps != 3 || !evaluateTrack(tr, time, v)) continue;
+                const bool evaluated = loopEnd > loopStart ? evaluateTrackLooped(tr, time, loopStart, loopEnd, v)
+                                                             : evaluateTrack(tr, time, v);
+                if (tr.comps != 3 || !evaluated) continue;
                 if (tr.type == 1) std::memcpy(p.t, v, sizeof p.t);
                 else if (tr.type >= 5 && tr.type <= 10) euler(tr.type, v, p.cols);
                 else if (tr.type == 11) std::memcpy(p.s, v, sizeof p.s);
@@ -165,11 +169,13 @@ void computeLocalPoses(const Skeleton& skel, const Action* action, float time, s
 // the rotations as quaternions, the first action's taken and each later one slerped in by its weight;
 // whatever no action keys stays at rest
 void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fromTime, const Action* to, float toTime,
-                              float toWeight, std::vector<NodePose>& out) {
+                              float toWeight, std::vector<NodePose>& out, float fromLoopStart, float fromLoopEnd,
+                              float toLoopStart, float toLoopEnd) {
     const size_t n = skel.nodes.size();
     out.resize(n);
     const Action* acts[2] = {from, to};
     const float times[2] = {fromTime, toTime}, weights[2] = {1 - toWeight, toWeight};
+    const float loopStarts[2] = {fromLoopStart, toLoopStart}, loopEnds[2] = {fromLoopEnd, toLoopEnd};
     for (size_t i = 0; i < n; ++i) {
         const SkeletonNode& node = skel.nodes[i];
         NodePose& p = out[i];
@@ -186,7 +192,10 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
             used[a] = true;
             for (const Track& tr : act->segments[i]) {
                 float v[4];
-                if (tr.comps != 3 || !evaluateTrack(tr, times[a], v)) continue;
+                const bool evaluated = loopEnds[a] > loopStarts[a]
+                                           ? evaluateTrackLooped(tr, times[a], loopStarts[a], loopEnds[a], v)
+                                           : evaluateTrack(tr, times[a], v);
+                if (tr.comps != 3 || !evaluated) continue;
                 if (tr.type == 1) {
                     for (int c = 0; c < 3; ++c) t[c] += weights[a] * v[c];
                     anyT = true;
@@ -216,9 +225,10 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
 }
 
 void computeBlendedWorld(const Skeleton& skel, const Action* from, float fromTime, const Action* to, float toTime, float toWeight,
-                         std::vector<Mat4>& world) {
+                         std::vector<Mat4>& world, float fromLoopStart, float fromLoopEnd, float toLoopStart, float toLoopEnd) {
     std::vector<NodePose> poses;
-    computeBlendedLocalPoses(skel, from, fromTime, to, toTime, toWeight, poses);
+    computeBlendedLocalPoses(skel, from, fromTime, to, toTime, toWeight, poses,
+                              fromLoopStart, fromLoopEnd, toLoopStart, toLoopEnd);
     std::vector<Mat4> local(poses.size());
     for (size_t i = 0; i < poses.size(); ++i) local[i] = localMatrix(poses[i].cols, poses[i].t, poses[i].s);
     resolveWorld(skel, local, world);
@@ -228,7 +238,8 @@ bool MotionBlend::step(int action, float& time, float frames, const std::vector<
     if (action != lastAction) {
         const bool blend = lastAction >= 0 && lastAction < int(actions.size()) && action >= 0 && action < int(actions.size());
         from = blend ? lastAction : -1, fromTime = lastTime, since = blend ? 0 : kFrames, changed = blend;
-        length = kFrames, holdTime = 0;
+        length = kFrames, holdTime = 0, holdFromEnd = false;
+        fromLoopStart = fromLoopEnd = -1.0f;
         lastAction = action;
         if (blend) time = 0;
         lastTime = time;
@@ -241,11 +252,24 @@ bool MotionBlend::step(int action, float& time, float frames, const std::vector<
     // mdl_actctl_prc: the change's frame (k = 1) the old motion under the new, which holds its first
     // frame; the next (k = length) the new alone, still at its first frame; then it runs
     const float d = from >= 0 && from < int(actions.size()) ? actions[size_t(from)].duration : 0;
-    fromTime += frames;
-    if (d > 0 && fromTime >= d) fromTime = std::fmod(fromTime, d);
+    if (holdFromEnd) {
+        // A one-shot that has just finished must not wrap from duration - 1 to frame zero
+        // while the render thread interpolates the outgoing side of this cross-fade.
+        if (d > 0) fromTime = std::min(fromTime, std::max(d - 1.0f, 0.0f));
+    } else {
+        fromTime += frames;
+        if (fromLoopEnd > fromLoopStart) {
+            const float length = fromLoopEnd - fromLoopStart;
+            if (fromTime >= fromLoopEnd) fromTime = fromLoopStart + std::fmod(fromTime - fromLoopStart, length);
+        } else if (d > 0 && fromTime >= d) {
+            fromTime = std::fmod(fromTime, d);
+        }
+    }
     since += frames;
     if (since >= length) {
         from = -1;
+        holdFromEnd = false;
+        fromLoopStart = fromLoopEnd = -1.0f;
         lastTime = time;
         return false;
     }
@@ -254,9 +278,21 @@ bool MotionBlend::step(int action, float& time, float frames, const std::vector<
     return true;
 }
 
-void computeWorld(const Skeleton& skel, const Action* action, float time, std::vector<Mat4>& world) {
+float interpolateLoopedTime(float from, float to, float alpha, float loopStart, float loopEnd) {
+    if (loopEnd > loopStart && to < from) {
+        const float wrapped = (loopEnd - from) + (to - loopStart);
+        if (wrapped >= 0.0f && wrapped <= 1.0f) {
+            float t = from + wrapped * std::clamp(alpha, 0.0f, 1.0f);
+            if (t >= loopEnd) t = loopStart + (t - loopEnd);
+            return t;
+        }
+    }
+    return from + (to - from) * alpha;
+}
+
+void computeWorld(const Skeleton& skel, const Action* action, float time, std::vector<Mat4>& world, float loopStart, float loopEnd) {
     std::vector<NodePose> poses;
-    computeLocalPoses(skel, action, time, poses);
+    computeLocalPoses(skel, action, time, poses, loopStart, loopEnd);
     std::vector<Mat4> local(poses.size());
     for (size_t i = 0; i < poses.size(); ++i) local[i] = localMatrix(poses[i].cols, poses[i].t, poses[i].s);
     resolveWorld(skel, local, world);
@@ -269,17 +305,22 @@ void skinMesh(const Model& model, const Mesh& mesh, const std::vector<Mat4>& wor
     const int attach = mesh.attachNode;
     const bool haveAttach = attach >= 0 && attach < int(world.size());
     const Mat4 attachAnim = haveAttach ? world[attach] : Mat4{};
+    // Unpaired fallback meshes have no Figure / NodeDeformer attach node. Their bind
+    // positions are in model-root space, so skin them against the identity root rather
+    // than silently dropping their bone influences.
+    const Mat4 attachRest = haveAttach && attach < int(skel.restWorld.size()) ? skel.restWorld[size_t(attach)] : Mat4{};
 
     // Per-position deformed positions first, then expand to render vertices
     const size_t nPos = mesh.bindPositions.size() / 3;
     std::vector<float> deformed(nPos * 3);
-    if (mesh.skinned && haveAttach) {
+    if (mesh.skinned) {
         // skin(node) = W_anim[node] * W_rest[node]^-1 * W_rest[attach]
         std::vector<Mat4> palette(mesh.boneNodes.size());
         for (size_t b = 0; b < palette.size(); ++b) {
             const int node = mesh.boneNodes[b];
-            palette[b] = (node >= 0 && node < int(world.size()))
-                             ? world[node] * skel.restWorldInverse[node] * skel.restWorld[attach]
+            palette[b] = (node >= 0 && node < int(world.size()) && node < int(skel.restWorld.size()) &&
+                             node < int(skel.restWorldInverse.size()))
+                             ? world[node] * skel.restWorldInverse[node] * attachRest
                              : attachAnim;
         }
         for (size_t p = 0; p < nPos; ++p) {

@@ -606,6 +606,9 @@ struct App {
         int resultItem = 0, resultCount = 0; // Result: the item used and how many (DAT_000ec6ac / ec6c4)
         int exitT = 0;                     // Exit: frames since Yes
         int statusView = 0;                // Status details: 0 the board, 1 the equipment, 2 the skills (CampMainPrc 3's 5 / 8 / 0xb)
+        int statusPrevView = 0;            // the Status pane being replaced while its window slides away
+        int statusViewT = 100;             // frames in the board / equipment / skills transition
+        int statusViewDir = 1;              // +1: next pane enters from the right; -1: from the left
         int viewTop[3] = {0, 0, 0};        // ... each list's first row
         int notice = 0;                    // a once-only message up over the Camp (MsgUty: 56010 / 56016), 0 none
         std::string message;
@@ -634,6 +637,7 @@ struct App {
         // L / R member change (7 -> 10): frames since, its way (+1 the windows go right, -1 left), who was shown
         std::vector<int> goneList;
         int goneCursor = 0;
+        int gonePlate = 0;                 // the plate whose gene board is leaving with the Entries pane
         int equipHow = 0;
         int swapT = 100, swapDir = 0, swapFrom = 0;
         bool barIn = true;                 // the main page's Back bar (window 4) coming on with it: at the Camp's
@@ -779,6 +783,7 @@ struct App {
             float scale = 1, scaleY = 1;   // +0xfa0..: the monster row's +0x46 / +0x48 (read_btlcpl); +0xf98 is the yaw in turns
             int fighter = -1;              // BattleRules::f index: 0, 1 the pair, 2..4 the enemies
             int then = -1;                 // the slot after this one ends (-1 loop, -2 hold the last frame)
+            bool thenDirect = false;         // native DF4 >= 0x2710: install the next slot without a blend
             cr::MotionBlend blend;         // mdl_set_act_motion_nextanm's 2-frame cross-fade into a new slot
             cr::Vec3 home, from, to;       // its place; a move (btlmove_setpos) from -> to
             float homeYaw = 0;
@@ -923,9 +928,13 @@ struct App {
         int cam = -1, camActor = 0, camFrame = 0; // btlcamera_set: the camera (+0xa96), its actor (+0xa94), its count (+0xa90)
         int camDur = 0, camHold = 25;      // +0xa92 its frames; +0xae8 as its 10000..10002 read it
         bool camLive = false;              // +0xa88 set: btlcamera_prc still runs it
-        bool camHeld = false;              // +0xa98: set by a target cursor (its 1/2 easing left alone)
+        bool camHeld = false;              // +0xa98: target cursor camera mode; menu travel has its own linear timer
         bool camSnapped = true;            // flag 0x800 this frame: the shown camera cut to the wanted
-        float camEase = 1;                 // +0xfc / +0x100: the shown camera's 1/k a frame
+        float camEase = 1;                 // +0xfc / +0x100: legacy camera chase for non-menu shots
+        int camMoveFrame = 0, camMoveFrames = 0; // 12-tick menu camera travel
+        bool camMoveOrbit = false;             // spherical travel when switching Solo / Pair framing
+        cr::Vec3 camMoveFromEye{488, 12, 555}, camMoveFromTarget{500, 4, 498};
+        cr::Vec3 camMoveToEye{488, 12, 555}, camMoveToTarget{500, 4, 498};
         float camRoll = 0;                 // +0xf8: degrees about the view (gluLookAt under flag 0x100)
         int camSets = 0;                   // btlcamera_set calls (the frames between steps: a cut)
         int attackVariant = -1;            // que +0xc: _btlact_attack_init's random(3) for the camera
@@ -2036,7 +2045,8 @@ void answerWorldChoice(App& app, int pos, bool skip = false);
 void openItemWindow(App& app, int item);
 void showMessages(App& app, const std::vector<int>& ids);
 bool checkTriggers(App& app, bool instant = false);
-void poseWorld(const cr::Skeleton& skel, const std::vector<cr::Action>& actions, const cr::Action* act, float time, const cr::MotionBlend& blend, std::vector<cr::Mat4>& world);
+void poseWorld(const cr::Skeleton& skel, const std::vector<cr::Action>& actions, const cr::Action* act, float time,
+               const cr::MotionBlend& blend, std::vector<cr::Mat4>& world, float loopStart = -1.0f, float loopEnd = -1.0f);
 void animate(App& app, LoadedModel& lm, float dt);
 void animateModel(App& app, float dt);
 void placePlayer(App& app);
@@ -2358,7 +2368,7 @@ std::string menuWordText(int word);
 int battleAction(const LoadedModel& lm, int slot);
 App::Battle::Actor* battleActor(App& app, int fighter);
 int realSlot(const LoadedModel& lm, int slot);
-void playSlot(App& app, App::Battle::Actor& a, int slot, int then = -1);
+void playSlot(App& app, App::Battle::Actor& a, int slot, int then = -1, bool directNext = false);
 float actorDuration(App& app, const App::Battle::Actor& a);
 cr::Vec3 actorHead(App& app, const App::Battle::Actor& a);
 void setBattleCamera(App& app, int id, int actor = 0, bool held = false);

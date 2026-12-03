@@ -1941,6 +1941,12 @@ bool campUsable(const App& app, int item) {
     app.camp.messageFrames = text.empty() ? 0 : 90;
 }
 
+// Camp's 20 Hz simulation clock leaves a fractional frame for rendering between menu ticks.
+// Interpolating with this remainder keeps the original four-frame timing without 20 Hz visual stepping.
+float campSubFrame(const App& app) {
+    return std::clamp(app.campClock * float(kFramesPerSecond), 0.0f, 1.0f);
+}
+
 // A page's windows (0 out .. 1 in). The windows' moves - ComUty_WinDispOn / Off - are linear over four frames
 // (Part 3 393.52-393.68 s, the face boards 180, 120, 60, 0 units short of their place a frame apart, fading in
 // with them). A page's windows come after the main page's have gone: CampMain 6 takes the main page's off, 7
@@ -1951,9 +1957,10 @@ bool campUsable(const App& app, int item) {
 // quarter in, half, three quarters, in. Back: the page's windows go first (campPageOutFrames)
 float campEase(const App& app) {
     const App::Camp& c = app.camp;
-    if (c.pageOut) return 1 - std::min(1.0f, float(c.pageOut - 1) / 4.0f);
+    const float sub = campSubFrame(app);
+    if (c.pageOut) return 1 - std::min(1.0f, (float(c.pageOut - 1) + sub) / 4.0f);
     const int on = c.page == App::Camp::Items ? 3 : c.page == App::Camp::Genes ? 4 : 0;
-    return std::clamp(float(c.anim - on) / 4.0f, 0.0f, 1.0f);
+    return std::clamp((float(c.anim - on) + sub) / 4.0f, 0.0f, 1.0f);
 }
 // Back from a page: the frame the main page's windows go on, counted from the page's going off - the Items
 // list's 0xf - 0x11 (WinDispOff, five frames' wait, done), Equip's 0x20 - 0x22 and Status's 0xd - 0xf the same,
@@ -1967,11 +1974,12 @@ int campPageOutFrames(const App& app) { return app.camp.page == App::Camp::Genes
 // out to the right over four frames, the Yes / No in from the right and the question's board up from below
 float campPhaseEase(const App& app, App::Camp::Phase ph) {
     const App::Camp& c = app.camp;
+    const float t = float(c.phaseT) + campSubFrame(app);
     const bool fromAsk = c.prevPhase == App::Camp::Ask || c.prevPhase == App::Camp::Result;
     const int offAt = fromAsk ? 1 : 0;
     const int onAt = c.prevPhase == App::Camp::Ask && c.phase == App::Camp::Result ? 1 : offAt + 1;
-    if (ph == c.phase) return c.phaseT >= 100 ? 1.0f : std::clamp(float(c.phaseT - onAt) / 4.0f, 0.0f, 1.0f);
-    if (ph == c.prevPhase && c.phaseT < 100) return 1 - std::clamp(float(c.phaseT - offAt) / 4.0f, 0.0f, 1.0f);
+    if (ph == c.phase) return c.phaseT >= 100 ? 1.0f : std::clamp((t - float(onAt)) / 4.0f, 0.0f, 1.0f);
+    if (ph == c.prevPhase && c.phaseT < 100) return 1 - std::clamp((t - float(offAt)) / 4.0f, 0.0f, 1.0f);
     return 0;
 }
 // Equip's windows between its states (__menuu_CampMainPrc 1): each goes off (ComUty_WinDispOff / MuScrList_DispOff:
@@ -2004,7 +2012,7 @@ EquipWins equipWins(const App& app) {
     using P = App::Camp::Phase;
     const App::Camp& c = app.camp;
     EquipWins w;
-    int t = c.phaseT;
+    float t = float(c.phaseT) + campSubFrame(app);
     auto shown = [](CampWin& x) { x.e = 1, x.dx = 0; };
     auto on = [&t](CampWin& x, int f, float from) {
         const float e = std::clamp(float(t - f) / 4.0f, 0.0f, 1.0f);
@@ -2064,7 +2072,7 @@ EquipWins equipWins(const App& app) {
         on(w.section, 0, -140), off(w.entries, 0, 480), on(w.list, 0, -480);
     } else settled(to);
     if (to == P::Slot && c.swapT < 100 && (t >= 100 || from == to)) { // L / R
-        t = c.swapT;
+        t = float(c.swapT) + campSubFrame(app);
         const float d = float(c.swapDir);
         w.swapOld = t < 5;
         if (w.swapOld) off(w.title, 0, -140), off(w.board, 0, 240 * d), off(w.slots, 0, 480 * d);
@@ -2113,7 +2121,13 @@ int campScrollKey(const App& app) {
 // The rows' offset now: 48 x the focus row, or on the way to it (MuScrList_Proc: eb6c0 steps d2a74 = 8 a
 // frame toward eb6c8; a jump - the ⬇ / ⬆ pills, SetListPosFromNo - sets both at once)
 float campScrollPx(const App& app) {
-    return app.camp.scrollKey == campScrollKey(app) ? app.camp.scroll : campui::kRowH * float(campFocus(app));
+    const App::Camp& c = app.camp;
+    const float target = campui::kRowH * float(campFocus(app));
+    if (c.scrollKey != campScrollKey(app)) return target;
+    // MuScrList moves 8 menu units per 20 Hz frame. Interpolate the next step so
+    // the scroll stays continuous at the display refresh rate.
+    const float next = std::clamp(target - c.scroll, -8.0f, 8.0f);
+    return c.scroll + next * campSubFrame(app);
 }
 void stepCampScroll(App& app) {
     App::Camp& c = app.camp;
@@ -2181,7 +2195,12 @@ std::vector<int> campStatusItems(const App& app, int view) {
 // (0x96 either way; the lists keep where they were)
 void campStatusTurn(App& app, int dir) {
     App::Camp& c = app.camp;
+    if (c.statusViewT < 100) return;
     menuSound(app, se::kPage);
+    c.statusPrevView = c.statusView;
+    c.goneList = c.list, c.goneCursor = c.listCursor;
+    c.statusViewDir = dir;
+    c.statusViewT = 0;
     c.viewTop[c.statusView] = c.listCursor;
     c.statusView = (c.statusView + dir + 3) % 3;
     c.list = campStatusItems(app, c.statusView);
@@ -2216,6 +2235,7 @@ void campNextCategory(App& app, int dir) {
 void campOpenEntries(App& app, int plate) {
     App::Camp& c = app.camp;
     c.plate = plate;
+    c.gonePlate = 0;
     c.plateCursor = c.listCursor, c.plateTop = c.listTop;
     c.goneList = c.list, c.goneCursor = c.listCursor; // (the plate list, going as the entries come)
     c.phase = App::Camp::Entries;
@@ -2224,6 +2244,7 @@ void campOpenEntries(App& app, int plate) {
 }
 void campCloseEntries(App& app) {
     App::Camp& c = app.camp;
+    c.gonePlate = c.plate;
     c.plate = 0;
     c.goneList = c.list, c.goneCursor = c.listCursor; // (the entries, going as the plate list comes)
     c.phase = App::Camp::List;
@@ -2242,6 +2263,12 @@ void campOpenPage(App& app, int i, bool sound) {
     c.anim = 0;
     c.member = 0;
     c.statusView = 0;
+    c.statusPrevView = 0;
+    c.statusViewT = 100;
+    c.statusViewDir = 1;
+    c.goneList.clear();
+    c.goneCursor = 0;
+    c.gonePlate = 0;
     c.message.clear();
     switch (i) {
     case 0:
@@ -2274,6 +2301,8 @@ void campBack(App& app) {
     // No there: __ComUty_YesNoChoiceProc, 0x93 and the list again)
     if (c.page == App::Camp::Items && c.phase == App::Camp::Ask) { c.confirm = 1; campChoose(app); return; }
     if (c.page == App::Camp::Items && c.phase == App::Camp::Result) { campChoose(app); return; } // (any tap: CampMainPrc 9)
+    if (c.page == App::Camp::Status && c.phase == App::Camp::Slot &&
+        (c.statusViewT < 100 || c.phaseT < 6)) return;
     if (c.page != App::Camp::Main) menuSound(app, se::kBack); // (the main page's: 0x9a alone - FUN_81053c6c 5)
     c.message.clear();
     switch (c.page) {
@@ -2293,8 +2322,11 @@ void campBack(App& app) {
         return;
     case App::Camp::Status:
         if (c.phase == App::Camp::Slot) { // Slot = the details: any view's -1 is the member choice (__MuState_ReturnCharChoice)
+            c.goneList = c.list, c.goneCursor = c.listCursor;
+            c.statusPrevView = c.statusView;
             c.phase = App::Camp::Member;
             c.statusView = 0;
+            c.statusViewT = 100;
             return;
         }
         c.pageOut = 1;
@@ -2450,6 +2482,11 @@ void campChoose(App& app) {
             menuSound(app, se::kChoose);
             c.phase = App::Camp::Slot;
             c.statusView = 0;
+            c.statusPrevView = 0;
+            c.statusViewT = 100;
+            c.statusViewDir = 1;
+            c.goneList.clear();
+            c.goneCursor = 0;
             c.viewTop[0] = c.viewTop[1] = c.viewTop[2] = 0;
             c.list.clear();
             c.listCursor = c.listTop = 0;
@@ -2509,7 +2546,14 @@ void stepCamp(App& app) {
     if (!app.campOpen) return;
     ++c.anim; // (a game frame: the windows' moves)
     campTrackPhase(c);
-    if (c.phaseT < 100) ++c.phaseT;
+    if (c.phaseT < 100) {
+        ++c.phaseT;
+        if (c.page == App::Camp::Status && c.phaseT >= 6) c.phaseT = 100;
+    }
+    if (c.statusViewT < 100) {
+        ++c.statusViewT;
+        if (c.statusViewT >= 6) c.statusViewT = 100;
+    }
     if (c.swapT < 100) ++c.swapT;
     if (c.leaving) { stepCampLeaving(app); return; } // (Scenarios chosen: the windows going)
     if (c.pageOut && ++c.pageOut - 1 >= campPageOutFrames(app)) { // the page's windows gone: the main page's on (CampMain 9)
@@ -2562,8 +2606,9 @@ void campKey(App& app, SDL_Keycode key) {
     if (enter) { campChoose(app); return; }
     const int step = up ? -1 : down ? 1 : 0;
     if (c.page == App::Camp::Status && c.phase == App::Camp::Slot) { // the details: the arrows turn, the lists scroll
+        if (c.phaseT < 6) return;
         if (left || right) campStatusTurn(app, right ? 1 : -1);
-        else if (step && c.statusView != 0) campScrollBy(app, step);
+        else if (step && c.statusView != 0 && c.statusViewT >= 100) campScrollBy(app, step);
         return;
     }
     if (c.page == App::Camp::Equip && c.phase == App::Camp::Slot && (left || right)) { // CampMainPrc 1's 4 -> 7..10: the
@@ -3728,17 +3773,25 @@ void drawCamp(App& app) {
     m.headingStrip(8, 4, tr("Camp"), (1 - leave) * (1 - exitOff));
     // The main screen's pieces slide away on a page (CampMain 6), before the page's own come (campEase), and stay
     // away while the page's go on Back
-    const float out = main ? std::max(1 - ease, leave) : c.pageOut ? 1.0f : std::min(1.0f, float(c.anim) / 4.0f);
+    const float out = main ? std::max(1 - ease, leave) : c.pageOut ? 1.0f
+        : std::min(1.0f, (float(c.anim) + campSubFrame(app)) / 4.0f);
     // (a window going off is still whole the frame after - ClrWin's state 5 starts its fade at 0xff0 - while its
     // place moves a quarter: Part 13 1171.84 s, the plates a quarter out at full strength, the clock whole three
     // frames)
-    const float outA = main ? out : c.pageOut ? 1.0f : std::clamp(float(c.anim - 1) / 4.0f, 0.0f, 1.0f);
-    // The face boards (window 2): the main screen's and every member choice's (CampMainPrc 0's 3,
-    // the Equip and Status pages keep them from the main screen); off once a member is chosen
+    const float outA = main ? out : c.pageOut ? 1.0f
+        : std::clamp((float(c.anim - 1) + campSubFrame(app)) / 4.0f, 0.0f, 1.0f);
+    // Status member/detail changes share the original four-frame window motion.
+    const bool statusPhaseTurning = c.page == App::Camp::Status && c.phaseT < 100 && c.prevPhase != c.phase;
+    const float statusPhaseProgress = statusPhaseTurning
+        ? std::clamp((float(c.phaseT) + campSubFrame(app)) / 4.0f, 0.0f, 1.0f) : 1.0f;
+    // The face boards leave left when details open and return from left when the member plates return.
     const float faceOut = main ? std::max(1 - ease, leave)
                           : items ? std::min(out, 1 - std::min(ease, campPhaseEase(app, App::Camp::Member)))
-                          : c.page == App::Camp::Equip ? 1 - equipWins(app).faces.e // (off as a member is chosen, on with Back)
-                          : c.phase == App::Camp::Member ? 0.0f : out;
+                          : c.page == App::Camp::Equip ? 1 - equipWins(app).faces.e
+                          : c.page == App::Camp::Status
+                                ? (c.phase == App::Camp::Member ? (statusPhaseTurning ? 1 - statusPhaseProgress : 0.0f)
+                                                               : (statusPhaseTurning ? statusPhaseProgress : 1.0f))
+                                : c.phase == App::Camp::Member ? 0.0f : out;
     for (int k = 0; k < campMembers(app); ++k) {
         const int ch = campCharacter(app, k);
         int hp, hpMax, mp, mpMax;
@@ -3784,10 +3837,10 @@ void drawCamp(App& app) {
         }
         left();
     };
-    auto helpBoard = [&](int it, float e) { // HELP: the item's text across the top (as the shop's)
+    auto helpBoard = [&](int it, float e, float dx) { // HELP follows the list's own horizontal transition
         if (it <= 0) return;
         rightV();
-        drawHelpWindow(app, m, it, e, 480 * (1 - e)); // (MuScrList's: in from 480 to the right with the list)
+        drawHelpWindow(app, m, it, e, dx);
         left();
     };
     // MuScrList_Draw (mode 0): row k at (x, 150 + 48k - offset), cut to y 76..280 (its mask quads over 0..76
@@ -3819,7 +3872,7 @@ void drawCamp(App& app) {
             if (e <= 0) return;
             if (ph == App::Camp::List) {
                 // (MuScrList's HELP: gone at once when the list goes - Part 13 2945.52 s, 1182.04 s)
-                if (current && !c.pageOut) helpBoard(item, e);
+                if (current && !c.pageOut) helpBoard(item, e, 480 * (1 - e));
                 rightV();
 
                 // (MuScrList_Start / DispActive: WinDispOn / Off(.., 0x1e0) - in from 480 to the right and out to it)
@@ -3937,67 +3990,146 @@ void drawCamp(App& app) {
             drawCampScrollBar(m, c.phase == App::Camp::Member ? kRowH * float(c.slot) : campScrollPx(app), slots ? kEquipSlots : int(c.list.size()), ge);
         }
         left();
-        helpBoard(helpItem, helpE); // (MuScrList's HELP: with the list coming, gone at once with it going)
+        helpBoard(helpItem, helpE, 480 * (1 - helpE)); // (MuScrList's HELP: with the list coming, gone at once with it going)
         break;
     }
-    case App::Camp::Genes:
-        if (c.phase == App::Camp::Entries) { // Genes 4-5: the chosen plate's picture and its known entries
-            drawGeneBoard(app, m, 14, 92, c.plate, ease, 2);
+    case App::Camp::Genes: {
+        // The Genes page uses the same opposing WinDispOff / WinDispOn movement as Equip:
+        // the plate rows leave left while the known abilities arrive from the right; Back reverses it.
+        const bool changing = c.phaseT < 100 && c.prevPhase != c.phase;
+        const float t = float(c.phaseT) + campSubFrame(app);
+        const bool entries = c.phase == App::Camp::Entries;
+        const bool wasEntries = c.prevPhase == App::Camp::Entries;
+        const float oldA = changing ? 1 - std::clamp(t / 4.0f, 0.0f, 1.0f) : 0.0f;
+        const float newA = changing ? std::clamp((t - 1.0f) / 4.0f, 0.0f, 1.0f) : ease;
+        const float oldDx = changing ? (wasEntries ? 480.0f : -480.0f) * std::clamp(t / 4.0f, 0.0f, 1.0f) : 0.0f;
+        const float newDx = changing ? (entries ? 480.0f : -480.0f) * (1 - newA) : 0.0f;
+        const int oldPlate = entries ? (c.goneList.empty() ? 0 : c.goneList[size_t(std::clamp(c.goneCursor, 0, int(c.goneList.size()) - 1))])
+                                     : c.gonePlate;
+        const int currentPlate = entries ? c.plate : item;
+        if (changing && oldA > 0) {
+            drawGeneBoard(app, m, 14 - 240 * std::clamp(t / 4.0f, 0.0f, 1.0f), 92, oldPlate, oldA,
+                          wasEntries ? 2 : 1);
             rightV();
-            scrollList(kRowX, int(c.list.size()), [&](int k, float x, float y, bool lit) {
-                drawGeneAbilityRow(app, m, x, y, c.list[size_t(k)], ch, lit, ease);
-            });
-            helpBoard(item, ease);
+            if (wasEntries) {
+                scrollList(kRowX + oldDx, int(c.goneList.size()), [&](int k, float x, float y, bool lit) {
+                    drawGeneAbilityRow(app, m, x, y, c.goneList[size_t(k)], ch, lit, oldA);
+                }, oldA, kRowH * float(c.goneCursor), false);
+                helpBoard(c.goneList.empty() ? 0 : c.goneList[size_t(std::clamp(c.goneCursor, 0, int(c.goneList.size()) - 1))], oldA, oldDx);
+            } else {
+                if (c.goneList.empty()) m.text(tr("No gene plates."), kRowX + oldDx + 56, kFocusY + 16, false, oldA, 15);
+                scrollList(kRowX + oldDx, int(c.goneList.size()), [&](int k, float x, float y, bool lit) {
+                    const int it = c.goneList[size_t(k)];
+                    bool worn = false;
+                    for (int g = 0; g < campMembers(app); ++g) worn |= campWears(app, campCharacter(app, g), it);
+                    drawGeneRow(app, m, x, y, it, lit, worn, oldA);
+                }, oldA, kRowH * float(c.goneCursor), false);
+                helpBoard(oldPlate, oldA, oldDx);
+            }
             left();
-            break;
         }
-        drawGeneBoard(app, m, 14, 92, item, ease, 1); // (browsing: the cursor's known entries by name)
-        rightV();
-        if (c.list.empty()) m.text(tr("No gene plates."), kRowX + 56, kFocusY + 16, false, ease, 15);
-        // (MuScrList_Draw type 0xb: yellow for a plate either member wears; its HELP the plate's own text -
-        // SetIdInfo(0xb, 0xe, .., 1, ..) - Part 5 1132 s "Gene Plate used to record / Dragon abilities")
-        scrollList(kRowX, int(c.list.size()), [&](int k, float x, float y, bool lit) {
-            const int it = c.list[size_t(k)];
-            bool worn = false;
-            for (int g = 0; g < campMembers(app); ++g) worn |= campWears(app, campCharacter(app, g), it);
-            drawGeneRow(app, m, x, y, it, lit, worn, ease);
-        });
-        helpBoard(item, ease);
-        break;
-    case App::Camp::Status:
-        if (c.phase == App::Camp::Member) memberPlates(true, ease); // (the face boards; no state board)
-        else { // CampMainPut case 3: the record's portrait (texture 8 / 9, group-1 picture 4) at (0, 64),
-            // then its state board at (308, 68), the seven it wears (window 0xe) or its plates' known
-            // entries (0xd); the face boards and the members' plates are off (CampMainPrc 3's 2)
-            static const char* const kFaceImage[11] = {"j039_L01.mct", "j040_L01.mct", "j041_L01.mct", "j001_L01.mct",
-                                                       "j002_L01.mct", "j003_L01.mct", "j004_L01.mct", "j005_L01.mct",
-                                                       "j006_L01.mct", "j007_L01.mct", "j008_L01.mct"};
-            cr::Texture& art = c.statusArt[size_t(std::clamp(ch, 0, 10))];
-            if (!art.id) {
-                cr::Image img;
-                if (loadImage(app, kFaceImage[std::clamp(ch, 0, 10)], img)) art = app.renderer.upload(img);
-            }
-            left();
-            { // (the Vita: j0nn_L01 read by _MuCom_MctTexRead - kind 3, full size: the pictures' layer)
-                const int keep = r.layer();
-                if (r.vitaScreen()) r.setLayer(3);
-                outPicture(m, art, 4, 0 - 140 * (1 - ease), 64, ease);
-                r.setLayer(keep);
-            }
-            right(); // (the Vita's board at 0x134 as 3.1.0's; its lists - the table's - 43 to the right)
-            if (c.statusView == 0) drawShopBoard(app, 308 + 200 * (1 - ease), 68, ch, 0, ease, false, 0, true); // Status screen: font digits
-            else { // (MuScrList mode 0 as the others - code reading only: no video shows the Status page)
-                rightV();
-                scrollList(kRowX, int(c.list.size()), [&](int k, float x, float y, bool lit) {
+        if (newA > 0) {
+            drawGeneBoard(app, m, 14 + (changing ? (entries ? -240.0f : 240.0f) * (1 - newA) : 0.0f),
+                          92, currentPlate, newA, entries ? 2 : 1);
+            rightV();
+            if (entries) {
+                scrollList(kRowX + newDx, int(c.list.size()), [&](int k, float x, float y, bool lit) {
+                    drawGeneAbilityRow(app, m, x, y, c.list[size_t(k)], ch, lit, newA);
+                }, newA);
+                helpBoard(item, newA, newDx);
+            } else {
+                if (c.list.empty()) m.text(tr("No gene plates."), kRowX + newDx + 56, kFocusY + 16, false, newA, 15);
+                scrollList(kRowX + newDx, int(c.list.size()), [&](int k, float x, float y, bool lit) {
                     const int it = c.list[size_t(k)];
-                    if (c.statusView == 2) drawGeneAbilityRow(app, m, x, y, it, ch, lit, ease);
-                    else drawCampRow(app, m, x, y, it, 0, lit, ease);
-                });
-                if (c.list.empty()) m.text("-", kRowX + 120, kFocusY + 16, false, ease, 15);
+                    bool worn = false;
+                    for (int g = 0; g < campMembers(app); ++g) worn |= campWears(app, campCharacter(app, g), it);
+                    drawGeneRow(app, m, x, y, it, lit, worn, newA);
+                }, newA);
+                helpBoard(item, newA, newDx);
             }
             left();
         }
         break;
+    }
+    case App::Camp::Status: {
+        static const char* const kFaceImage[11] = {"j039_L01.mct", "j040_L01.mct", "j041_L01.mct", "j001_L01.mct",
+                                                   "j002_L01.mct", "j003_L01.mct", "j004_L01.mct", "j005_L01.mct",
+                                                   "j006_L01.mct", "j007_L01.mct", "j008_L01.mct"};
+        cr::Texture& art = c.statusArt[size_t(std::clamp(ch, 0, 10))];
+        if (!art.id) {
+            cr::Image img;
+            if (loadImage(app, kFaceImage[std::clamp(ch, 0, 10)], img)) art = app.renderer.upload(img);
+        }
+        auto drawStatusPortrait = [&](float x, float alpha) {
+            left();
+            const int keep = r.layer();
+            if (r.vitaScreen()) r.setLayer(3);
+            outPicture(m, art, 4, x, 64, alpha);
+            r.setLayer(keep);
+        };
+        auto drawStatusPane = [&](int view, const std::vector<int>& rows, int cursor, float dx, float alpha,
+                                  bool board, float boardDx, float scroll) {
+            if (view == 0 || board) {
+                right();
+                drawShopBoard(app, 308 + boardDx, 68, ch, 0, alpha, false, 0, true);
+            } else {
+                rightV();
+                scrollList(kRowX + dx, int(rows.size()), [&](int k, float x, float y, bool lit) {
+                    const int it = rows[size_t(k)];
+                    if (view == 2) drawGeneAbilityRow(app, m, x, y, it, ch, lit, alpha);
+                    else drawCampRow(app, m, x, y, it, 0, lit, alpha);
+                }, alpha, scroll, false);
+                if (rows.empty()) m.text("-", kRowX + dx + 120, kFocusY, false, alpha, 15);
+            }
+        };
+        if (c.phase == App::Camp::Member) {
+            // Back from Status: the details leave while the member plates and face cards return.
+            if (statusPhaseTurning && c.prevPhase == App::Camp::Slot) {
+                const float p = statusPhaseProgress, a = 1 - p;
+                drawStatusPortrait(-140 * p, a);
+                if (c.statusPrevView == 0)
+                    drawStatusPane(0, c.goneList, c.goneCursor, 480 * p, a, true, 200 * p,
+                                   kRowH * float(c.goneCursor));
+                else
+                    drawStatusPane(c.statusPrevView, c.goneList, c.goneCursor, 480 * p, a, false, 0,
+                                   kRowH * float(c.goneCursor));
+                memberPlates(true, p);
+            } else memberPlates(true, ease);
+        } else {
+            // Choosing a member: the choice plates and face cards leave as the portrait and Status board arrive.
+            const bool entering = statusPhaseTurning && c.prevPhase == App::Camp::Member;
+            const float p = entering ? std::clamp((float(c.phaseT) - 1.0f + campSubFrame(app)) / 4.0f, 0.0f, 1.0f) : 1.0f;
+            if (entering) memberPlates(false, 1 - statusPhaseProgress);
+            drawStatusPortrait(-140 * (1 - p), p);
+            // The board, equipment and skills are all panes of the same horizontal carousel.
+            // Keep the outgoing pane visible until its four-frame slide completes, including when
+            // returning to the board (view 0); the incoming pane always starts on the opposite side.
+            const bool turning = c.statusViewT < 100 && c.statusPrevView != c.statusView;
+            const float st = float(c.statusViewT) + campSubFrame(app);
+            const float outP = turning ? std::clamp(st / 4.0f, 0.0f, 1.0f) : 0.0f;
+            const float inP = turning ? std::clamp((st - 1.0f) / 4.0f, 0.0f, 1.0f) : 1.0f;
+            const float oldDx = turning ? -480.0f * float(c.statusViewDir) * outP : 0.0f;
+            const float newDx = turning ? 480.0f * float(c.statusViewDir) * (1 - inP) : 0.0f;
+            const float oldA = turning ? 1 - outP : 0.0f;
+            const float paneAlpha = p * (turning ? inP : 1.0f);
+            if (turning && oldA > 0) {
+                if (c.statusPrevView == 0)
+                    drawStatusPane(0, c.goneList, c.goneCursor, oldDx, oldA, true,
+                                   -200 * float(c.statusViewDir) * outP, kRowH * float(c.goneCursor));
+                else
+                    drawStatusPane(c.statusPrevView, c.goneList, c.goneCursor, oldDx, oldA, false, 0,
+                                   kRowH * float(c.goneCursor));
+            }
+            if (c.statusView == 0)
+                drawStatusPane(0, c.list, c.listCursor, newDx, paneAlpha, true,
+                               200 * (1 - p) + (turning ? 200.0f * float(c.statusViewDir) * (1 - inP) : 0.0f),
+                               campScrollPx(app));
+            else
+                drawStatusPane(c.statusView, c.list, c.listCursor,
+                               480 * (1 - p) + newDx, paneAlpha, false, 0, campScrollPx(app));
+        }
+        break;
+    }
     default: break;
     }
     centre();
@@ -4006,7 +4138,12 @@ void drawCamp(App& app) {
     // bar; none during the Items Yes / No, its board and the Emergency Exit
     // (window 4: CampMain 6 takes it off for Items - the list brings its own and takes it with it, Part 13
     // 1171.9-1172.1 s, 1182.1-1182.5 s -; Equip, Genes and Status keep the main page's)
-    const float barA = main ? std::min(1 - leave, c.barIn ? ease : 1.0f) : items ? std::min(ease, campPhaseEase(app, App::Camp::List)) : 1.0f;
+    const float statusBarA = c.page == App::Camp::Status && statusPhaseTurning && c.prevPhase == App::Camp::Member
+        ? statusPhaseProgress : c.page == App::Camp::Status && statusPhaseTurning && c.prevPhase == App::Camp::Slot
+            ? 1 - statusPhaseProgress : 1.0f;
+    const float barA = main ? std::min(1 - leave, c.barIn ? ease : 1.0f)
+        : items ? std::min(ease, campPhaseEase(app, App::Camp::List))
+        : c.page == App::Camp::Status && c.phase != App::Camp::Member ? statusBarA : 1.0f;
     r.setOrigin(r.uiX() + 2 * v43); // (the Vita's Back at 0xeb = 235: 43 to the right)
     if (campBackShown(app)) { // (lit while a touch holds it - the boxes campClick tests)
         const float ux = app.renderer.uiX() + 2 * v43, by = campBackY(app);
@@ -4029,10 +4166,16 @@ void drawCamp(App& app) {
     // (__MuEquip_CategoryChoiceInit, CampMainPrc 3's 2): none on their member choice (Part 3 395.5 s)
     const float itemsTitle = items ? std::min(ease, campPhaseEase(app, App::Camp::List)) : 0.0f;
     const bool equip = c.page == App::Camp::Equip;
+    const bool statusTitleLeaving = c.page == App::Camp::Status && statusPhaseTurning &&
+                                    c.phase == App::Camp::Member && c.prevPhase == App::Camp::Slot;
+    const float statusTitleAlpha = statusTitleLeaving ? 1 - statusPhaseProgress
+        : c.page == App::Camp::Status && statusPhaseTurning && c.prevPhase == App::Camp::Member
+            ? std::clamp((float(c.phaseT) - 1.0f + campSubFrame(app)) / 4.0f, 0.0f, 1.0f)
+            : ease;
     const EquipWins ew = equip ? equipWins(app) : EquipWins(); // (Equip's: windows 9 and 0x10 with its states)
-    if (!main && (items ? itemsTitle > 0 : equip ? ew.title.e > 0 : c.phase != App::Camp::Member)) {
+    if (!main && (items ? itemsTitle > 0 : equip ? ew.title.e > 0 : c.phase != App::Camp::Member || statusTitleLeaving)) {
         static const int kTitle[5] = {0, 58070, 58059, 58087, 58077};
-        const float pa = items ? itemsTitle : equip ? std::min(ease, ew.title.e) : ease;
+        const float pa = items ? itemsTitle : equip ? std::min(ease, ew.title.e) : statusTitleAlpha;
         const App::Camp::Phase sp = equip && ew.sectionPrev ? c.prevPhase : c.phase; // (the line going: the state left's)
         const float sa = equip ? ew.section.e : pa;
         m.picture(15, 0 - 140 * (1 - pa), 56, pa);
