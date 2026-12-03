@@ -183,6 +183,7 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
         std::memcpy(p.s, node.scale, sizeof p.s);
         float t[3] = {0, 0, 0}, s[3] = {0, 0, 0}, q[4] = {1, 0, 0, 0};
         bool anyT = false, anyR = false, anyS = false, scaled[2] = {false, false}, used[2] = {false, false};
+        int k = 0; // the actions taking part so far
         for (int a = 0; a < 2; ++a) {
             const Action* act = acts[a];
             if (!act || act->segments.empty() || (act->segments.size() > n && !emptyTail(skel, *act)) || i >= act->segments.size())
@@ -204,18 +205,12 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
                     float cols[3][3], qa[4];
                     euler(tr.type, v, cols);
                     toQuat(cols, qa);
-                    if (!anyR) {
-                        if (a == 0) std::memcpy(q, qa, sizeof q);
-                        else {
-                            // The outgoing action has no rotation track for this node: its pose is
-                            // the skeleton's rest orientation, not the identity quaternion.
-                            toQuat(node.axes, q);
-                            slerp(q, qa, weights[a], q);
-                        }
-                    } else slerp(q, qa, weights[a], q);
+                    if (k == 0) std::memcpy(q, qa, sizeof q);
+                    else slerp(q, qa, weights[a], q);
                     anyR = true;
                 }
             }
+            ++k;
         }
         if (anyT) std::memcpy(p.t, t, sizeof p.t);
         if (anyR) fromQuat(q, p.cols);
