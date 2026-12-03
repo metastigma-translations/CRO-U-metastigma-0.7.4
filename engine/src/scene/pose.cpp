@@ -237,7 +237,7 @@ bool MotionBlend::step(int action, float& time, float frames, const std::vector<
     if (action != lastAction) {
         const bool blend = lastAction >= 0 && lastAction < int(actions.size()) && action >= 0 && action < int(actions.size());
         from = blend ? lastAction : -1, fromTime = lastTime, since = blend ? 0 : kFrames, changed = blend;
-        length = kFrames, holdTime = 0;
+        length = kFrames, holdTime = 0, holdFromEnd = false;
         lastAction = action;
         if (blend) time = 0;
         lastTime = time;
@@ -250,11 +250,18 @@ bool MotionBlend::step(int action, float& time, float frames, const std::vector<
     // mdl_actctl_prc: the change's frame (k = 1) the old motion under the new, which holds its first
     // frame; the next (k = length) the new alone, still at its first frame; then it runs
     const float d = from >= 0 && from < int(actions.size()) ? actions[size_t(from)].duration : 0;
-    fromTime += frames;
-    if (d > 0 && fromTime >= d) fromTime = std::fmod(fromTime, d);
+    if (holdFromEnd) {
+        // A one-shot that has just finished must not wrap from duration - 1 to frame zero
+        // while the render thread interpolates the outgoing side of this cross-fade.
+        if (d > 0) fromTime = std::min(fromTime, std::max(d - 1.0f, 0.0f));
+    } else {
+        fromTime += frames;
+        if (d > 0 && fromTime >= d) fromTime = std::fmod(fromTime, d);
+    }
     since += frames;
     if (since >= length) {
         from = -1;
+        holdFromEnd = false;
         lastTime = time;
         return false;
     }
