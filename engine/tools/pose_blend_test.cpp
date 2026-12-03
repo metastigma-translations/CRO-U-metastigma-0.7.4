@@ -38,6 +38,13 @@ int main() {
     // half and half: translations summed by weight, rotations slerped
     cr::computeBlendedLocalPoses(sk, &acts[0], 0, &acts[1], 0, 0.5f, p);
     bad += !near(p[0].t[0], 4) || !near(zTurn(p[0]), 0.125f) || !near(p[0].s[0], 1);
+    // A battle slot can change after the actor's time has advanced this tick. The blend
+    // must use that outgoing pose, not MotionBlend::lastTime from before the tick.
+    cr::MotionBlend switched;
+    switched.lastAction = 0;
+    switched.lastTime = 3.0f;
+    switched.begin(1, 4.0f, acts);
+    bad += switched.from != 0 || !near(switched.fromTime, 4.0f) || switched.lastAction != 1;
     // the step sequence: change -> one frame blended (time held at 0), one frame of the new at 0, then on
     cr::MotionBlend mb;
     float time = 3;

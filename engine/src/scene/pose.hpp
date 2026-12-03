@@ -36,6 +36,15 @@ struct MotionBlend {
     // Once per update, before `time` advances by `frames`: notes a change of `action` (its time reset to
     // 0), runs the old motion on, holds `time` at 0 through the change. True while held (don't advance).
     bool step(int action, float& time, float frames, const std::vector<Action>& actions);
+    // A caller that switches actions between simulation ticks supplies the outgoing pose time
+    // directly; lastTime is sampled before the tick's time advance and can be one frame stale.
+    void begin(int action, float outgoingTime, const std::vector<Action>& actions) {
+        const bool blend = lastAction >= 0 && lastAction < int(actions.size()) &&
+                           action >= 0 && action < int(actions.size()) && action != lastAction;
+        from = blend ? lastAction : -1, fromTime = outgoingTime, since = blend ? 0 : kFrames;
+        length = kFrames, holdTime = 0, changed = blend;
+        lastAction = action, lastTime = 0;
+    }
     // A change made on purpose (mdl_set_act_motion_loop_frm): `action` from frame `start`, the one
     // before blended under it over `frames` (0: a cut), the same action started over too
     void restart(int action, float start, float frames, const std::vector<Action>& actions) {
