@@ -63,8 +63,8 @@ int main() {
         // Pair camera 30 has the same front-facing side but a slightly different focus point.
         const std::array<float, 3> pairEye{496, 2, 497}, pairTarget{498, 5, 524};
         cr::orbitBattleCamera(rearEye, rearTarget, pairEye, pairTarget, 0.5f, eye, target);
-        problems += std::atan2(eye[0] - target[0], eye[2] - target[2]) > -85.0f ||
-                    std::atan2(eye[0] - target[0], eye[2] - target[2]) < -105.0f;
+        const float pairYaw = std::atan2(eye[0] - target[0], eye[2] - target[2]) * 57.2957795131f;
+        problems += pairYaw > -85.0f || pairYaw < -105.0f;
     }
 
     // Target-menu camera move: monotonic smoothstep with zero-velocity endpoints.
