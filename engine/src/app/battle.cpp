@@ -74,10 +74,7 @@ void setSlot(App& app, App::Battle::Actor& a, int slot, int then, bool blendChan
         a.blend.begin(a.action, outgoingTime, lm.actions);
         // The attack has played once. During the return-slot cross-fade, keep its final
         // authored pose instead of letting MotionBlend::step wrap it to frame zero.
-        if (a.slot == btlui::kSlotReturn && a.blend.from >= 0) {
-            const float oldDuration = lm.actions[size_t(a.blend.from)].duration;
-            a.blend.fromTime = std::min(a.blend.fromTime, std::max(oldDuration - 1.0f, 0.0f));
-        }
+        if (a.slot == btlui::kSlotReturn) a.blend.holdFromAtEnd(lm.actions);
     } else if (!blendChange && a.action >= 0) {
         a.blend.setDirect(a.action);
     }
@@ -3252,15 +3249,6 @@ void stepBattle(App& app) {
         // (a new slot: its first frame held through the cross-fade - the model's frame lags the change
         // by it, the move along its window doesn't: btlmove_prc counts on its own)
         if (!a.blend.step(a.action, a.time, 1.0f, b.models[a.model].actions)) a.time += 1.0f;
-        // MotionBlend normally wraps its outgoing clock by clip duration. A return slot
-        // follows a one-shot attack, so clamp that under-pose to the last attack frame.
-        if (a.slot == btlui::kSlotReturn && a.blend.from >= 0) {
-            const auto& oldActions = b.models[a.model].actions;
-            if (a.blend.from < int(oldActions.size())) {
-                const float oldDuration = oldActions[size_t(a.blend.from)].duration;
-                a.blend.fromTime = std::min(a.blend.fromTime, std::max(oldDuration - 1.0f, 0.0f));
-            }
-        }
         if (a.then == -2) { // held on its last frame (a fallen monster)
             a.time = std::max(dur - 1, 0.0f);
         } else if (a.then == -3) { // played once, then held (mdl_set_act_motion_loop mode 2: a boss's end)
