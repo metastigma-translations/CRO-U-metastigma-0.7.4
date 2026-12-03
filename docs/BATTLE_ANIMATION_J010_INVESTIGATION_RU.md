@@ -318,7 +318,7 @@ DF4 — не отдельный boolean marker. Это halfword continuation fie
 | `sub_6EBE(actor, slot, blend, R3, stackArg)` | записывает DF4 = -1 (ROM 0x6EF4, если slot уже текущий; иначе около 0x6F84) | blended-next setter; после установки следующему action не задаётся новая цепочка |
 | `sub_7008(...)` | собственная blended-ветка записывает DF4 = -1 (ROM 0x70F2); при current duration=0 вызывает `sub_6B6A` | wrapper с direct и blended ветками |
 
-Отдельный setter `sub_6E84(actor, slot, R2, R3)` **не меняет DF4**: он записывает только DF6=R2 и DF8=R3 (ROM 0x6E8C–0x6E90). Эти два поля позднее передаются как дополнительные аргументы в `sub_6EBE__: DF6 идёт в R3, DF8 — через stack argument. Target slot для blended continuation по-прежнему берётся из DF4.
+Отдельный setter `sub_6E84(actor, slot, R2, R3)` **не меняет DF4**: он записывает только DF6=R2 и DF8=R3 (ROM 0x6E8C–0x6E90). Эти два поля позднее передаются как дополнительные аргументы в `sub_6EBE`: DF6 идёт в R3, DF8 — через stack argument. Target slot для blended continuation по-прежнему берётся из DF4.
 
 `sub_6A14` и `sub_6AC4` важно не путать: оба ставят один controller и убирают старую blend-пару, но у первого DF4 берётся из R2 вызывающего кода, а второй безусловно выставляет DF4=-1. `sub_6D5A` тоже получает continuation value от caller, но запускает пару controllers.
 
@@ -326,16 +326,16 @@ DF4 — не отдельный boolean marker. Это halfword continuation fie
 
 | Call-site | Setter / переданное значение | Результат при completion |
 |---|---|---|
-| `sub_1F5EC__, ROM call `0x1F96C` | `sub_6D5A(slot 9, blend 2, R3=0x2710)` | DirectNext на slot 0; для J010 это built-in 9 → built-in 1 |
-| `sub_1CEAC__, ROM call `0x1CEE0` | `sub_6A14(model slot, R2=0x2710)` | DirectNext на slot 0, хотя начальный action поставлен single-controller setter-ом |
-| `sub_1F5EC__, calls `0x1FA26__, `0x1FAA0__, `0x1FDC0__, `0x1FE00__, `0x1FF44__, `0x1FFC2__, `0x20106` | `sub_6D5A(..., R3=0)` | BlendedNext на slot 0; эти actor/action branches нельзя автоматически считать J010 direct path |
-| `sub_201F4__, calls `0x20418__, `0x205A6__, `0x2070A` | `sub_6D5A(slot 3, blend 2, R3=0)` | Return action built-in 4 затем blended-next на slot 0 |
-| `sub_1D6A8__, `sub_1DC90__, `sub_1DE18__, `sub_1E140__, `sub_1E7FC__, `sub_1EAF8__, `sub_1EE4C__, `sub_1F44C__ | `sub_6D5A(..., R3=0)` | BlendedNext target slot 0; state semantics конкретного caller здесь не переименовываются без отдельной трассировки |
-| `sub_1E470__, ROM calls `0x1E49E` и `0x1E4F4`; `sub_1F06C__, call `0x1F09E` | `sub_6A14(..., R2=0)` | BlendedNext target slot 0 после single-controller setup |
-| `sub_243F2__, calls `0x2443E` и `0x245A0` | `sub_6A14(slot 5, R2=6)`, затем `sub_6E84` записывает DF6/DF8 | BlendedNext на slot 6 с дополнительными параметрами DF6/DF8 |
-| `sub_243F2__, calls `0x24600__, `0x24634__, `0x2467A__, `0x248E4`; `sub_25C92__, call `0x25CD2`; `sub_27514__, call `0x2756E` | `sub_6A14(..., R2=0)` | BlendedNext target slot 0 |
-| `sub_19394__, calls `0x1A1DE__, `0x1A200__, `0x1A234__, `0x1A256` | `sub_6E96(R1=0,1,2,3)` | изменяет target slot у текущего action, если он отличается от current slot |
-| `sub_1D226__, call `0x1D3C6`; `sub_215D0__, call `0x21AA8`; `sub_22390__, call `0x226AC` | `sub_6E96(R1=0x17 / 0)` | меняет continuation target; значения ниже 0x2710 означают target slot для blended-next |
+| `sub_1F5EC`, ROM call `0x1F96C` | `sub_6D5A(slot 9, blend 2, R3=0x2710)` | DirectNext на slot 0; для J010 это built-in 9 → built-in 1 |
+| `sub_1CEAC`, ROM call `0x1CEE0` | `sub_6A14(model slot, R2=0x2710)` | DirectNext на slot 0, хотя начальный action поставлен single-controller setter-ом |
+| `sub_1F5EC`, calls `0x1FA26`, `0x1FAA0`, `0x1FDC0`, `0x1FE00`, `0x1FF44`, `0x1FFC2`, `0x20106` | `sub_6D5A(..., R3=0)` | BlendedNext на slot 0; в этих ветках R1 динамический и выбирает action текущего участника |
+| `sub_201F4`, calls `0x20418`, `0x205A6`, `0x2070A` | `sub_6D5A(slot 3, blend 2, R3=0)` | Return action built-in 4, затем blended-next на slot 0 |
+| `sub_1D6A8`, `sub_1DC90`, `sub_1DE18`, `sub_1E140`, `sub_1E7FC`, `sub_1EAF8`, `sub_1EE4C`, `sub_1F44C` | `sub_6D5A(..., R3=0)` | BlendedNext target slot 0; state semantics конкретного caller здесь не переименовываются без отдельной трассировки |
+| `sub_1E470`, ROM calls `0x1E49E` и `0x1E4F4`; `sub_1F06C`, call `0x1F09E` | `sub_6A14(..., R2=0)` | BlendedNext target slot 0 после single-controller setup |
+| `sub_243F2`, calls `0x2443E` и `0x245A0` | `sub_6A14(slot 5, R2=6)`, затем `sub_6E84` записывает DF6/DF8 | BlendedNext на slot 6 с дополнительными параметрами DF6/DF8 |
+| `sub_243F2`, calls `0x24600`, `0x24634`, `0x2467A`, `0x248E4`; `sub_25C92`, call `0x25CD2`; `sub_27514`, call `0x2756E` | `sub_6A14(..., R2=0)` | BlendedNext target slot 0 |
+| `sub_19394`, calls `0x1A1DE`, `0x1A200`, `0x1A234`, `0x1A256` | `sub_6E96(R1=0,1,2,3)` | изменяет target slot у текущего action, если он отличается от current slot |
+| `sub_1D226`, call `0x1D3C6`; `sub_215D0`, call `0x21AA8`; `sub_22390`, call `0x226AC` | `sub_6E96(R1=0x17 / 0)` | меняет continuation target; значения ниже 0x2710 означают target slot для blended-next |
 
 Эта карта call-site-ов подтверждает четыре правила:
 
