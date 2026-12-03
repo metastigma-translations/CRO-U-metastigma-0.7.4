@@ -235,6 +235,69 @@ Terminal attack sample 35 практически совпадает с idle fram
 3. В `sub_778C` для подходящих actor records вызывается `sub_7188` (`0x785E`). Ещё один actor pass `sub_7BFA` вызывает ту же функцию `sub_7188` по адресу `0x7C82`.
 
 Это фиксирует общий порядок: battle/event state processing выполняется раньше actor animation-controller update в данном основном frame path. Прямой автоматический next-action J010 (`sub_6978`) обрабатывается в `sub_7188` после state update; explicit transition setters, вызванные state handler-ом, могут быть установлены ещё до controller update этого кадра.
+### 5.9. Независимая сверка с iOS-бинарником
+
+Проверен второй оригинальный исполняемый образ `ChaosRingsOmegaHDeng` (Mach-O ARMv7, Thumb-код). Его адреса **не совпадают** с Vita Eboot. В Mach-O локальные имена C/C++ функций stripped; поэтому ниже приведены адреса функций, восстановленные по `LC_FUNCTION_STARTS`, control flow и обращениям к тем же полям animation controller. Это не попытка перенести Vita-адреса на iOS.
+
+Существенно, что в iOS образе совпадает не только marker `0x2710`, но и вся структура animation-control state:
+
+| Роль | Vita Eboot | iOS Mach-O |
+|---|---:|---:|
+| Attack setup, который передаёт action 9 / blend 2 / marker 0x2710 | `sub_1F5EC`, call `0x1F96C` | caller в районе `0x19495`, call `0x1978A` |
+| Setter с двумя controllers (blend) | `sub_6D5A` | routine `0x17BAC` |
+| Controller/action updater | `sub_7188` | routine `0x17FA8` (Thumb function-start marker `0x17FA9`) |
+| Direct next-action setter | `sub_6978` | routine `0x17874` |
+
+#### iOS attack setup
+
+В caller-функции, начинающейся около `0x19495`, ветка slot 9:
+
+- вызывает helper с action index 9;
+- передаёт duration/blend параметр 2;
+- загружает marker `0x2710`;
+- устанавливает R1=9;
+- вызывает routine `0x17BAC` по адресу call-site `0x1978A`.
+
+Это та же конфигурация: attack action 9, two-step blend setup и continuation marker `0x2710`.
+
+#### iOS updater: адреса и порядок
+
+В routine `0x17FA8` обнаружены те же поля и последовательность, что в Vita `sub_7188`:
+
+1. Текущий action slot берётся из `[actor + 0xFBC]`; его descriptor располагается относительно `DE4`, а duration — `DE8`.
+2. Наличие предыдущего controller проверяется через `[actor + 0xF6C]`.
+3. Blend elapsed хранится в `F78`, длительность — в `F74`; previous/new slots — `F7C/F7E`.
+4. Сначала выставляются веса старого и нового controllers (вызовы около `0x18016`, `0x18022`, `0x1802E`, `0x1803A`).
+5. Затем старому controller назначается время из предыдущего descriptor (около `0x1807C–0x18084`), после чего новому controller назначается время из текущего descriptor (около `0x18088–0x18092`).
+6. Только после этого увеличивается clock старого descriptor (около `0x18096–0x180B2`); при достижении границы он обнуляется.
+7. При завершении blend освобождаются оба старых controller и очищаются поля `F6C/F70`.
+8. Далее обновляется текущий action descriptor. При достижении его duration updater обрабатывает поле `DF4`: marker `0x2710` вычитается, затем вызывается direct setter `0x17874` (call около `0x181B4`).
+
+Значит, iOS подтверждает важный для нашей гипотезы порядок: время старого controller назначается **до** увеличения/сброса descriptor clock; автоматическая continuation-ветка вызывает отдельный direct setter, а не новый двух-controller blend setter.
+
+#### iOS direct setter против blend setter
+
+Routine `0x17874`:
+
+- выбирает допустимый slot, пропуская clips длительностью не больше 3;
+- при наличии активного blend освобождает controllers из `F70` и `F6C`, очищает `F6C`;
+- сбрасывает clock/transition поля выбранного descriptor (`DEC`, `DF0`, `DF4`);
+- вызывает controller rebind/update routine `0x831B8`;
+- записывает новый current slot в `FBC`.
+
+Она не создаёт пару controllers и не записывает blend duration/elapsed в `F74/F78`.
+
+В отличие от неё routine `0x17BAC` действительно создаёт два controllers, заполняет `F64/F6C` и `F68/F70`, задаёт их веса, инициализирует `F74` / `F78=0`, сохраняет old/new slot в `F7C/F7E` и меняет current slot. То есть разделение между **explicit blend setter** и **direct next-action setter** в iOS то же, что и в Vita.
+
+#### Вывод по межплатформенной сверке
+
+- [x] iOS attack setup использует action 9, blend duration 2, marker `0x2710`.
+- [x] iOS updater повторяет native-порядок: old controller time → new controller time → old descriptor clock increment/reset.
+- [x] iOS marker continuation вызывает direct setter `0x17874`, который освобождает старый blend и не создаёт новый cross-fade.
+- [x] iOS использует те же animation-state offsets `F6C/F70/F74/F78/F7C/F7E/FBC` и descriptor offsets `DE4/DE8/DEC/DF0/DF4/DF6/DF8`.
+
+Эта независимая сверка существенно укрепляет вывод, что прямое переключение J010 с built-in 9 на built-in 1 — не особенность Vita-версии или ошибочная интерпретация одного дампа, а общая логика оригинального игрового animation controller. Адреса и функции всё равно остаются разными для каждого исполняемого образа.
+
 ## 6. Что обнаружено в PR #12
 
 ### 6.1. Немедленное начало blend — правильное исправление
@@ -332,6 +395,7 @@ Native frame semantics отличаются ещё и на один счётчи
 - [x] Attack9 terminal frame35 и idle1 frame0 почти идентичны по Figure76/Figure123 skin matrices.
 - [x] Обратный source проход terminal frame35→frame1 резко меняет Figure76/Figure123 pose.
 - [x] Отдельный return path slot3/built-in4 существует для подходной ветки; его нельзя переносить на J010 in-place.
+- [x] В iOS Mach-O независимо подтверждены attack setup action9/blend2/marker0x2710, controller updater и direct next-action setter с теми же state offsets, что в Vita.
 
 ## 8. Что ещё не доказано / следующий порядок работы
 
@@ -356,6 +420,7 @@ Native frame semantics отличаются ещё и на один счётчи
 - `engine/src/app/battle.cpp`: `playSlot`, `attackSlot`, `startTurn`, `stepBattle`, `drawBattle`, `startAttackReturn`.
 - `engine/src/scene/pose.cpp`: `MotionBlend::step`, `computeLocalPoses`, `skinMesh`.
 - Vita `eboot.txt`: `sub_4560`, `sub_1BE96`, `sub_19394`, `sub_778C`, `sub_7BFA`, `sub_7188`, `sub_6978`.
+- iOS `ChaosRingsOmegaHDeng` (Mach-O ARMv7): attack caller около `0x19495`, blend setter `0x17BAC`, updater `0x17FA8`, direct setter `0x17874`; функции сопоставлены по controller state offsets и control flow, так как локальные имена stripped.
 - `engine/src/scene/pose.hpp`: `MotionBlend::begin`, `under`, `weight`.
 - `engine/src/app/field_puzzle.cpp`: общая `poseWorld` — путь от MotionBlend к computeBlendedWorld.
 - `engine/tools/battle_animation_test.cpp`: текущая проверка sequence blend.
