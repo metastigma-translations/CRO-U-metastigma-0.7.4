@@ -582,3 +582,13 @@ Native frame semantics отличаются ещё и на один счётчи
 - CI run #520 caught a test-order mistake: the outgoing-loop blend test referenced its `loop` fixture before that fixture was declared.
 - Moved the fixture declaration above the first use; no production code or animation logic changed.
 - The CTest status for that regression test remains pending the next build run.
+## 13. Euler branch discontinuity in j010 action 9
+
+**3 декабря 2026 — подтверждённая причина краткого разворота/исчезновения меша на промежуточном кадре.**
+
+- `j010.bin`: Figure 76 is attached to NodeDeformer node 69 and its BoneDeformer uses skeleton node 52. Its action-9 segment 52 contains an Euler rotation track.
+- Authored keys at frames 4 and 5 are approximately `(0, 0, -0.0505434)` and `(-0.5, 0.5, 0.4298067)` turns. They are two Euler representations of almost the same orientation: the actual endpoint difference is approximately 7.1 degrees.
+- The old sub-frame sampler independently chose the shortest turn for each component. At the exact half-turn differences on X/Y, that selected the wrong Euler branch; the sampled midpoint was approximately 177.5 degrees away from both endpoints. The same branch change occurs again around frames 20–21.
+- Fix: before interpolating an Euler track, compare the ordinary representation with the equivalent Tait–Bryan representation `(first + 0.5, 0.5 - middle, last + 0.5)` for the track's axis order, wrap both near the previous sample, and interpolate the closer representation. The same helper is used by normal and looped track sampling.
+- Regression test uses the actual frame-4/frame-5 values from `j010.bin`, compares the resulting rotation matrices, and verifies that the midpoint stays within 4 degrees of either endpoint.
+- This patch does not touch attack approach, target position, move windows or attack timing.

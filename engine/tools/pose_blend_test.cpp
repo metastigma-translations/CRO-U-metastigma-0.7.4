@@ -1,6 +1,7 @@
 // The motion cross-fade (mdl_set_act_motion / mdl_actctl_prc / __mceActionSegment_calcBlendTransform)
 // and actions with empty segments past the last node (c111's warp crystal)
 #include "scene/pose.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -27,6 +28,12 @@ cr::Action action(float tx, float turn, size_t segments = 1) {
 }
 
 float zTurn(const cr::NodePose& p) { return std::atan2(p.cols[0][1], p.cols[0][0]) / 6.28318530718f; }
+float rotationDistanceDegrees(const cr::NodePose& a, const cr::NodePose& b) {
+    float trace = 0.0f;
+    for (int c = 0; c < 3; ++c)
+        for (int r = 0; r < 3; ++r) trace += a.cols[c][r] * b.cols[c][r];
+    return std::acos(std::clamp((trace - 1.0f) * 0.5f, -1.0f, 1.0f)) * 57.2957795131f;
+}
 } // namespace
 
 int main() {
@@ -101,6 +108,32 @@ int main() {
     cr::computeBlendedLocalPoses(sk, &loop, 4.5f, &loop, 0.0f, 0.5f, p, 1.0f, 4.0f, -1.0f, -1.0f);
     bad += !near(p[0].t[0], 0.75f); // source track evaluates 4.5 as loop frame 1.5
 
+    // j010.bin built-in action 9, segment/node 52, authored frames 4 and 5.
+    // The file changes Euler branch: endpoint orientations differ by only ~7.1 degrees,
+    // but component-wise interpolation takes a near-180-degree detour without branch selection.
+    cr::Action j010Action;
+    j010Action.duration = 35.0f;
+    j010Action.segments.resize(1);
+    cr::Track j010Rotation;
+    j010Rotation.type = 5, j010Rotation.comps = 3;
+    cr::Key j010Frame4, j010Frame5;
+    j010Frame4.time = 4.0f, j010Frame4.mode = 1, j010Frame4.n = 1;
+    j010Frame4.v[0] = 0.0f, j010Frame4.v[1] = 0.0f, j010Frame4.v[2] = -0.0505434126f;
+    j010Frame5.time = 5.0f, j010Frame5.mode = 1, j010Frame5.n = 1;
+    j010Frame5.v[0] = -0.5f, j010Frame5.v[1] = 0.5f, j010Frame5.v[2] = 0.4298067093f;
+    j010Rotation.keys = {j010Frame4, j010Frame5};
+    j010Action.segments[0].push_back(j010Rotation);
+    cr::NodePose j010Start, j010Middle, j010End;
+    cr::computeLocalPoses(sk, &j010Action, 4.0f, p); j010Start = p[0];
+    cr::computeLocalPoses(sk, &j010Action, 4.5f, p); j010Middle = p[0];
+    cr::computeLocalPoses(sk, &j010Action, 5.0f, p); j010End = p[0];
+    bad += rotationDistanceDegrees(j010Start, j010End) > 8.0f;
+    bad += rotationDistanceDegrees(j010Start, j010Middle) > 4.0f ||
+           rotationDistanceDegrees(j010Middle, j010End) > 4.0f;
+    float j010LoopSample[4] = {};
+    bad += !cr::evaluateTrackLooped(j010Rotation, 4.5f, 0.0f, 6.0f, j010LoopSample) ||
+           !near(j010LoopSample[0], 0.0f) || !near(j010LoopSample[1], 0.0f) ||
+           !near(j010LoopSample[2], -0.06036835f);
     // the step sequence: change -> one frame blended (time held at 0), one frame of the new at 0, then on
     cr::MotionBlend mb;
     float time = 3;
