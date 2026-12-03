@@ -42,6 +42,31 @@ int main() {
     problems += cr::battleApproachEnabled(true, noWindow);
     problems += cr::battleApproachEnabled(true, invalidWindow);
 
+    // Solo / Pair selection: orbit from the formation's rear camera to the front party camera.
+    // These are the actual sys.evt camera records 12 and 28 (Solo member 0).
+    {
+        const std::array<float, 3> rearEye{479, 21, 612}, rearTarget{511, 15, 498};
+        const std::array<float, 3> frontEye{503, 2, 497}, frontTarget{506, 5, 524};
+        std::array<float, 3> eye{}, target{};
+        cr::orbitBattleCamera(rearEye, rearTarget, frontEye, frontTarget, 0.0f, eye, target);
+        problems += eye != rearEye || target != rearTarget;
+        cr::orbitBattleCamera(rearEye, rearTarget, frontEye, frontTarget, 0.5f, eye, target);
+        const float dx = eye[0] - target[0], dy = eye[1] - target[1], dz = eye[2] - target[2];
+        const float radius = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const float yaw = std::atan2(dx, dz) * 57.2957795131f;
+        problems += radius < 68.0f || radius > 78.0f;
+        problems += yaw > -85.0f || yaw < -105.0f; // midpoint goes around the side, not through the fighters
+        problems += std::fabs(target[0] - (rearTarget[0] + frontTarget[0]) * 0.5f) > 1e-4f;
+        cr::orbitBattleCamera(rearEye, rearTarget, frontEye, frontTarget, 1.0f, eye, target);
+        problems += eye != frontEye || target != frontTarget;
+
+        // Pair camera 30 has the same front-facing side but a slightly different focus point.
+        const std::array<float, 3> pairEye{496, 2, 497}, pairTarget{498, 5, 524};
+        cr::orbitBattleCamera(rearEye, rearTarget, pairEye, pairTarget, 0.5f, eye, target);
+        problems += std::atan2(eye[0] - target[0], eye[2] - target[2]) > -85.0f ||
+                    std::atan2(eye[0] - target[0], eye[2] - target[2]) < -105.0f;
+    }
+
     // Target-menu camera move: monotonic smoothstep with zero-velocity endpoints.
     {
         const int frames = 12;

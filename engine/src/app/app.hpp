@@ -931,7 +931,8 @@ struct App {
         bool camHeld = false;              // +0xa98: target cursor camera mode; menu travel has its own linear timer
         bool camSnapped = true;            // flag 0x800 this frame: the shown camera cut to the wanted
         float camEase = 1;                 // +0xfc / +0x100: legacy camera chase for non-menu shots
-        int camMoveFrame = 0, camMoveFrames = 0; // constant-speed linear target-menu camera travel
+        int camMoveFrame = 0, camMoveFrames = 0; // 12-tick menu camera travel
+        bool camMoveOrbit = false;             // spherical travel when switching Solo / Pair framing
         cr::Vec3 camMoveFromEye{488, 12, 555}, camMoveFromTarget{500, 4, 498};
         cr::Vec3 camMoveToEye{488, 12, 555}, camMoveToTarget{500, 4, 498};
         float camRoll = 0;                 // +0xf8: degrees about the view (gluLookAt under flag 0x100)

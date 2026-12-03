@@ -142,6 +142,7 @@ void setBattleCamera(App& app, int id, int actor, bool held) {
     b.camActor = actor;
     b.camHeld = held;
     b.camMoveFrame = b.camMoveFrames = 0; // a new camera command cancels any in-flight menu travel
+    b.camMoveOrbit = false;
     b.camLive = true;
     ++b.camSets;
     if ((r[7] != 0 || r[14] != 0) && (actor >= 0 || actor < -98)) {
@@ -163,6 +164,18 @@ void beginTargetCameraMove(App& app, int frames = 12) {
     b.camMoveFromTarget = b.camTarget;
     b.camMoveFrame = 0;
     b.camMoveFrames = std::max(1, frames);
+    b.camMoveOrbit = false;
+}
+
+// The Solo / Pair command camera moves from the wide rear formation view to the close front view.
+// Travel around the party over the same 12 eased ticks rather than crossing straight through it.
+void beginBattleCameraOrbit(App& app, int frames = 12) {
+    App::Battle& b = app.battle;
+    b.camMoveFromEye = b.camEye;
+    b.camMoveFromTarget = b.camTarget;
+    b.camMoveFrame = 0;
+    b.camMoveFrames = std::max(1, frames);
+    b.camMoveOrbit = true;
 }
 
 
@@ -227,20 +240,32 @@ void stepBattleCamera(App& app) {
         }
     }
     if (b.camMoveFrames > 0) {
-        // Latch the destination on the first step; subsequent frames interpolate the same
-        // straight segment at a constant rate, even if the actor's idle pose shifts its anchor.
+        // Latch the destination once, then use a smooth 12-tick path. Solo / Pair uses a
+        // spherical orbit; target selection keeps the existing straight eased transition.
         if (b.camMoveFrame == 0) {
             b.camMoveToEye = b.camWantEye;
             b.camMoveToTarget = b.camWantTarget;
         }
         ++b.camMoveFrame;
         const float t = cr::targetCameraProgress(b.camMoveFrame, b.camMoveFrames);
-        b.camEye = b.camMoveFromEye + (b.camMoveToEye - b.camMoveFromEye) * t;
-        b.camTarget = b.camMoveFromTarget + (b.camMoveToTarget - b.camMoveFromTarget) * t;
+        if (b.camMoveOrbit) {
+            const std::array<float, 3> fromEye{b.camMoveFromEye.x, b.camMoveFromEye.y, b.camMoveFromEye.z};
+            const std::array<float, 3> fromTarget{b.camMoveFromTarget.x, b.camMoveFromTarget.y, b.camMoveFromTarget.z};
+            const std::array<float, 3> toEye{b.camMoveToEye.x, b.camMoveToEye.y, b.camMoveToEye.z};
+            const std::array<float, 3> toTarget{b.camMoveToTarget.x, b.camMoveToTarget.y, b.camMoveToTarget.z};
+            std::array<float, 3> eye{}, target{};
+            cr::orbitBattleCamera(fromEye, fromTarget, toEye, toTarget, t, eye, target);
+            b.camEye = {eye[0], eye[1], eye[2]};
+            b.camTarget = {target[0], target[1], target[2]};
+        } else {
+            b.camEye = b.camMoveFromEye + (b.camMoveToEye - b.camMoveFromEye) * t;
+            b.camTarget = b.camMoveFromTarget + (b.camMoveToTarget - b.camMoveFromTarget) * t;
+        }
         if (b.camMoveFrame >= b.camMoveFrames) {
             b.camEye = b.camMoveToEye;
             b.camTarget = b.camMoveToTarget;
             b.camMoveFrame = b.camMoveFrames = 0;
+            b.camMoveOrbit = false;
         }
     } else if (b.camHeld) {
         // A held target-menu camera tracks its selected actor directly after the transition.
@@ -1119,6 +1144,7 @@ void setBanner(App& app, const std::string& text, int frames = btlui::kBannerFra
 
 void battleMenu(App& app, App::Battle::Menu menu) {
     App::Battle& b = app.battle;
+    const App::Battle::Menu previousMenu = b.menu;
     b.menu = menu;
     ++b.page;
     b.cursor = 0;
@@ -1134,6 +1160,7 @@ void battleMenu(App& app, App::Battle::Menu menu) {
     if (menu == App::Battle::Top || menu == App::Battle::EscapeAsk) setBattleCamera(app, b.formation + 12);
     else if (menu == App::Battle::Commands) {
         setBattleCamera(app, b.rules.pair ? 30 : 28 + b.member);
+        if (previousMenu == App::Battle::Top) beginBattleCameraOrbit(app);
         btlvoice::command(app, b.rules.pair ? 0 : b.member); // __menub_mainPrc: the member's line
     }
 }

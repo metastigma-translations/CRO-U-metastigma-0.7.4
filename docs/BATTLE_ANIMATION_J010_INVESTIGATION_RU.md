@@ -605,3 +605,11 @@ Native frame semantics отличаются ещё и на один счётчи
 - Added predicate coverage in `battle_animation_test.cpp` and a `MotionBlend` terminal-frame regression named for the return-to-idle get-up transition in `pose_blend_test.cpp`.
 - Attack approach, return movement window, retreat timing and camera timing are unchanged by this fix.
 - Compile correction: the finished-return predicate takes the outgoing clip duration directly, avoiding an `Action` type dependency in `battle_data.hpp`.
+
+## 16. Облёт камеры при выборе Соло / Пара
+
+- `battleMenu(Commands)` changes the camera from the wide formation view (`formation + 12`) to `28 + member` for Solo or `30` for Pair. In `sys.evt`, formation cameras `12..27` look from behind the party (yaw approximately −9°..−27°), while cameras `28..30` look from the front (yaw approximately −174°..−176°). The old `setBattleCamera()` cut directly between those positions.
+- The transition now runs for 12 simulation ticks (0.6 s at 20 Hz) with the same smoothstep timing as the target-camera move. The eye follows a spherical path around the interpolated focus: yaw takes the shortest angular route, pitch and radius change smoothly, and the focus point travels from the formation center to the selected Solo / Pair framing.
+- The orbit is only used for the first `Top -> Commands` transition (the Solo / Pair choice). Returning from Genes / Items to Commands and target-selection camera transitions keep their existing behavior.
+- `battle_animation_test.cpp` covers the actual `sys.evt` camera-12 -> camera-28 path: the midpoint is side-on and remains at a nonzero orbital radius, and the Pair camera-30 destination is also checked.
+- Actor positions, formation placement, approach / retreat windows and attack timing are unchanged.

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -88,6 +89,43 @@ inline float targetCameraProgress(int frame, int frames) {
     if (frames <= 0) return 1.0f;
     const float t = std::clamp(float(frame) / float(frames), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
+}
+// Move the camera between two battle framings on a spherical arc around the interpolated focus.
+inline void orbitBattleCamera(const std::array<float, 3>& fromEye, const std::array<float, 3>& fromTarget,
+                             const std::array<float, 3>& toEye, const std::array<float, 3>& toTarget,
+                             float progress, std::array<float, 3>& eye, std::array<float, 3>& target) {
+    const float t = std::clamp(progress, 0.0f, 1.0f);
+    if (t <= 0.0f) { eye = fromEye; target = fromTarget; return; }
+    if (t >= 1.0f) { eye = toEye; target = toTarget; return; }
+    std::array<float, 3> a{}, b{};
+    float flatA2 = 0.0f, flatB2 = 0.0f, radiusA2 = 0.0f, radiusB2 = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+        a[size_t(i)] = fromEye[size_t(i)] - fromTarget[size_t(i)];
+        b[size_t(i)] = toEye[size_t(i)] - toTarget[size_t(i)];
+        radiusA2 += a[size_t(i)] * a[size_t(i)];
+        radiusB2 += b[size_t(i)] * b[size_t(i)];
+    }
+    flatA2 = a[0] * a[0] + a[2] * a[2];
+    flatB2 = b[0] * b[0] + b[2] * b[2];
+    const float radiusA = std::sqrt(radiusA2), radiusB = std::sqrt(radiusB2);
+    if (radiusA < 1e-4f || radiusB < 1e-4f) {
+        for (int i = 0; i < 3; ++i) {
+            target[size_t(i)] = fromTarget[size_t(i)] + (toTarget[size_t(i)] - fromTarget[size_t(i)]) * t;
+            eye[size_t(i)] = fromEye[size_t(i)] + (toEye[size_t(i)] - fromEye[size_t(i)]) * t;
+        }
+        return;
+    }
+    constexpr float tau = 6.28318530718f;
+    const float yawA = std::atan2(a[0], a[2]), yawB = std::atan2(b[0], b[2]);
+    const float pitchA = std::atan2(a[1], std::sqrt(flatA2)), pitchB = std::atan2(b[1], std::sqrt(flatB2));
+    const float yaw = yawA + std::remainder(yawB - yawA, tau) * t;
+    const float pitch = pitchA + (pitchB - pitchA) * t;
+    const float radius = radiusA + (radiusB - radiusA) * t;
+    const float flat = radius * std::cos(pitch);
+    for (int i = 0; i < 3; ++i)
+        target[size_t(i)] = fromTarget[size_t(i)] + (toTarget[size_t(i)] - fromTarget[size_t(i)]) * t;
+    eye = {target[0] + std::sin(yaw) * flat, target[1] + std::sin(pitch) * radius,
+           target[2] + std::cos(yaw) * flat};
 }
 
 class BattleData {
