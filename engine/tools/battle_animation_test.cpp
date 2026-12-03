@@ -68,9 +68,9 @@ int main() {
 
         // The return to Solo / Pair must retrace the same radial path in reverse.
         // Check every one of the 12 eased simulation ticks, including both endpoints.
-        for (int frame = 0; frame <= 12; ++frame) {
-            const float forward = cr::targetCameraProgress(frame, 12);
-            const float reverse = cr::targetCameraProgress(12 - frame, 12);
+        for (int frame = 0; frame <= 15; ++frame) {
+            const float forward = cr::targetCameraProgress(frame, 15);
+            const float reverse = cr::targetCameraProgress(15 - frame, 15);
             std::array<float, 3> forwardEye{}, forwardTarget{}, reverseEye{}, reverseTarget{};
             cr::orbitBattleCamera(rearEye, rearTarget, frontEye, frontTarget, forward, forwardEye, forwardTarget);
             cr::orbitBattleCamera(frontEye, frontTarget, rearEye, rearTarget, reverse, reverseEye, reverseTarget);
@@ -83,7 +83,7 @@ int main() {
 
     // Target-menu camera move: monotonic smoothstep with zero-velocity endpoints.
     {
-        const int frames = 12;
+        const int frames = 15;
         float previous = cr::targetCameraProgress(0, frames);
         problems += std::fabs(previous) > 1e-6f;
         for (int i = 1; i <= frames; ++i) {

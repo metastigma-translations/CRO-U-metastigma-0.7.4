@@ -167,9 +167,9 @@ void beginBattleCameraLinearMove(App& app, int frames = 12) {
     b.camMoveOrbit = false;
 }
 
-// Use a 12-tick eased spherical orbit for Solo / Pair framing and target selection.
+// Use a 15-tick eased spherical orbit for Solo / Pair framing and target selection.
 // The same path is used in reverse when returning to the previous menu framing.
-void beginBattleCameraOrbit(App& app, int frames = 12) {
+void beginBattleCameraOrbit(App& app, int frames = 15) {
     App::Battle& b = app.battle;
     b.camMoveFromEye = b.camEye;
     b.camMoveFromTarget = b.camTarget;
@@ -241,7 +241,7 @@ void stepBattleCamera(App& app) {
         }
     }
     if (b.camMoveFrames > 0) {
-        // Latch the destination once, then use a smooth 12-tick path. Solo / Pair and
+        // Latch the destination once, then use a smooth 15-tick orbit. Solo / Pair and
         // target selection orbit; only the member-to-member command hand-off is linear.
         if (b.camMoveFrame == 0) {
             b.camMoveToEye = b.camWantEye;
@@ -316,7 +316,7 @@ void cameraForTarget(App& app, int target, bool group, bool cursor) {
         setBattleCamera(app, size == 1 ? target + 0x1d : size + 0x20, target, true);
     }
     beginBattleCameraOrbit(app);
-    (void)cursor; // first target and cursor changes use the same 12-tick radial orbit
+    (void)cursor; // first target and cursor changes use the same 15-tick radial orbit
 }
 
 

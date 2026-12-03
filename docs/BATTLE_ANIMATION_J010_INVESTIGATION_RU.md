@@ -595,7 +595,7 @@ Native frame semantics отличаются ещё и на один счётчи
 ## 14. Smягчение перехода камеры выбора цели
 
 - `sys.evt` camera records used by the target chooser (IDs `0x1d`–`0x35`) are static: `raw[7]` and `raw[14]` are zero. The visible travel is therefore supplied by the PR's own `beginTargetCameraMove`, not by a camera-authored turn/move duration.
-- The initial implementation used a straight 8-tick segment with constant velocity, which produced a hard launch and stop. It now uses 12 simulation ticks (0.6 s at 20 Hz) and smoothstep progress `t²(3−2t)`.
+- The initial implementation used a straight 8-tick segment with constant velocity, which produced a hard launch and stop. The current target-selection orbit uses 15 simulation ticks (0.75 s at 20 Hz) and smoothstep progress `t²(3−2t)`.
 - The shared `targetCameraProgress` helper is tested for monotonicity, endpoints, midpoint symmetry and eased first/last samples. Actor approach and attack movement windows are unchanged.
 ## 15. Остаточный скачок при вставании после отскока (return -> idle)
 
@@ -609,7 +609,7 @@ Native frame semantics отличаются ещё и на один счётчи
 ## 16. Облёт камеры при выборе Соло / Пара
 
 - `battleMenu(Commands)` changes the camera from the wide formation view (`formation + 12`) to `28 + member` for Solo or `30` for Pair. In `sys.evt`, formation cameras `12..27` look from behind the party (yaw approximately −9°..−27°), while cameras `28..30` look from the front (yaw approximately −174°..−176°). The old `setBattleCamera()` cut directly between those positions.
-- The transition now runs for 12 simulation ticks (0.6 s at 20 Hz) with the same smoothstep timing as the target-camera move. The eye follows a spherical path around the interpolated focus: yaw takes the shortest angular route, pitch and radius change smoothly, and the focus point travels from the formation center to the selected Solo / Pair framing.
+- The transition now runs for 15 simulation ticks (0.75 s at 20 Hz) with the same smoothstep timing as the target-camera move. The eye follows a spherical path around the interpolated focus: yaw takes the shortest angular route, pitch and radius change smoothly, and the focus point travels from the formation center to the selected Solo / Pair framing.
 - The orbit is only used for the first `Top -> Commands` transition (the Solo / Pair choice). Returning from Genes / Items to Commands and target-selection camera transitions keep their existing behavior.
 - `battle_animation_test.cpp` covers the actual `sys.evt` camera-12 -> camera-28 path: the midpoint is side-on and remains at a nonzero orbital radius, and the Pair camera-30 destination is also checked.
 - Actor positions, formation placement, approach / retreat windows and attack timing are unchanged.
@@ -618,9 +618,19 @@ Native frame semantics отличаются ещё и на один счётчи
 
 **4 декабря 2026 — реализация добавлена в PR #12.**
 
-- Выбор цели раньше вызывал `beginTargetCameraMove()`: камера шла к новому ракурсу по прямой. Теперь `cameraForTarget()` запускает `beginBattleCameraOrbit()`, то есть сферический обход за 12 simulation ticks (0,6 с при 20 Гц) с smoothstep. Это действует при первом открытии списка целей и при переключении курсора между противниками / персонажами.
+- Выбор цели раньше вызывал `beginTargetCameraMove()`: камера шла к новому ракурсу по прямой. Теперь `cameraForTarget()` запускает `beginBattleCameraOrbit()`, то есть сферический обход за 15 simulation ticks (0,75 с при 20 Гц) с smoothstep. Это действует при первом открытии списка целей и при переключении курсора между противниками / персонажами.
 - При возврате из Targets в Commands камера возвращается тем же радиальным путём к выбранному участнику / паре. Это также распространяется на списки предметов и генов, которые открывали выбор цели.
 - При возврате из Commands в Top («Соло / Пара») камера теперь проходит обратную дугу: от фронтального плана участника / пары к широкому плану строя. Прямой и обратный переходы используют одну и ту же геометрию орбиты, но с переставленными началом и концом.
 - Отдельный переход между командами двух участников в режиме Solo (member 1 → member 0) сохранён как линейный hand-off; это не возврат к выбору Solo / Pair. Остальные атачные камеры, камера вступления и движение персонажей не затрагиваются.
-- В `battle_animation_test.cpp` добавлено сравнение координат eye и target прямой и обратной траекторий на каждом тике 0..12, включая оба конца. Это проверяет точное совпадение обратного пути с прямым при проигрывании назад.
+- В `battle_animation_test.cpp` добавлено сравнение координат eye и target прямой и обратной траекторий на каждом тике 0..15, включая оба конца. Это проверяет точное совпадение обратного пути с прямым при проигрывании назад.
 - Кодовый коммит: `52fc0634b19093445b0c1428cfc69ee5ca09ac5e`. Сборка CI для текущего PR HEAD должна быть проверена отдельно; тестирование в самой игре на Windows / Android пока не заявляется.
+
+
+## 18. Увеличение длительности радиального облёта до 15 тиков
+
+**4 декабря 2026 — по запросу изменена скорость камеры для визуального сравнения в игре.**
+
+- Все сферические облёты камеры используют теперь 15 simulation ticks вместо 12: переход из построения к Соло / Пара, первоначальное кадрирование и переключение цели, возврат из Targets в Commands и возврат из Commands к построению.
+- При 20 Гц длительность движения составляет 0,75 секунды вместо 0,6 секунды. Используется тот же smoothstep и та же сферическая траектория; меняется только временной масштаб.
+- Прямой и обратный маршруты остаются геометрически согласованными. Regression test проверяет пары положений на каждом тике 0..15.
+- Линейный переход между командами двух участников в режиме Solo остаётся на прежних 12 тиках и не менялся.
