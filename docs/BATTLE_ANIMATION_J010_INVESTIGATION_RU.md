@@ -291,7 +291,20 @@ Native frame semantics отличаются ещё и на один счётчи
 
 Статическая skin-реконструкция объясняет видимость артефакта: attack9/frame35 почти совпадает с idle1/frame0 (Figure123 расхождение ~0,105°/0,016 единицы; Figure76 ~0,030°/0,00081), но обратный source-проход frame35→frame1 раздвигает Figure123 bone gap с 0 до 7,618, поворачивает её кости примерно на 45,20°/38,70°, а Figure76 bone52 — на 48,26°. Это согласуется с кратким изгибом крыла/рывком отдельного меша; runtime-захват пока не выполнен.
 
-### 6.4. Существующие тесты не ловят этот случай
+### 6.4. Путь от interpolated MotionBlend к skin-матрицам
+
+Это поведение доходит до деформации меша по прямому пути:
+
+- `engine/src/scene/pose.hpp:41–47`: `MotionBlend::begin()` сохраняет старый action в `from`, а outgoing time — в `fromTime`.
+- `engine/src/scene/pose.hpp:56–61`: `under()` возвращает исходный action, пока `since < length - 1`; `weight()` возвращает вес нового action `min(1,(since+1)/length)`.
+- `engine/src/app/field_puzzle.cpp:938–945`: общая `poseWorld()` получает `under = blend.under(actions)`. Если он есть, функция вызывает `cr::computeBlendedWorld(skel, under, blend.fromTime, act, time, blend.weight(), ...)`; если нет — вычисляет только текущий action.
+- `engine/src/scene/pose.cpp:226–234`: `computeBlendedWorld()` рассчитывает локальные blended poses, строит локальные матрицы и разрешает world hierarchy.
+- `engine/src/scene/pose.cpp:274–310`: `skinMesh()` применяет skin palette к каждой позиции меша.
+- `engine/src/app/battle.cpp:3793–3811`: `drawBattle()` интерполирует `blend.since` и `blend.fromTime` между logic snapshots, а затем вызывает `poseWorld()` около строки 3822.
+
+Следовательно, source-time 35→1 проходит через весь путь до `computeBlendedWorld()` и `skinMesh()`. Это подтверждает, что ошибка не ограничена bookkeeping: значение реально используется при расчёте позы, пока `under()` ещё возвращает старый action.
+
+### 6.5. Существующие тесты не ловят этот случай
 
 `engine/tools/battle_animation_test.cpp` проверяет примирование blend и базовую sequence blend с маленькими временами; там нет проверки завершения one-shot с terminal time, последующего auto-next и render interpolation между snapshots.
 
@@ -343,7 +356,8 @@ Native frame semantics отличаются ещё и на один счётчи
 - `engine/src/app/battle.cpp`: `playSlot`, `attackSlot`, `startTurn`, `stepBattle`, `drawBattle`, `startAttackReturn`.
 - `engine/src/scene/pose.cpp`: `MotionBlend::step`, `computeLocalPoses`, `skinMesh`.
 - Vita `eboot.txt`: `sub_4560`, `sub_1BE96`, `sub_19394`, `sub_778C`, `sub_7BFA`, `sub_7188`, `sub_6978`.
-- `engine/src/scene/pose.hpp`: `MotionBlend::begin`.
+- `engine/src/scene/pose.hpp`: `MotionBlend::begin`, `under`, `weight`.
+- `engine/src/app/field_puzzle.cpp`: общая `poseWorld` — путь от MotionBlend к computeBlendedWorld.
 - `engine/tools/battle_animation_test.cpp`: текущая проверка sequence blend.
 - `engine/tools/pose_blend_test.cpp`: текущие pose/loop/skin tests.
 - `engine/src/game/stage_tables.cpp` и `stage_tables.hpp`: `kBattleModelFile`, `kBattleAnimTable`, размеры таблиц.
