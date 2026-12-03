@@ -1,5 +1,6 @@
 #include "scene/pose.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 

@@ -570,3 +570,10 @@ Native frame semantics отличаются ещё и на один счётчи
 - Логика подхода к цели не менялась.
 - Автоматический CI по предыдущему HEAD: [run #516](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/actions/runs/47180589000). Состояние и результат запуска нужно проверять отдельно; сборка и in-game runtime не объявляются проверенными по одному лишь diff.
 - Automatic action changes also clear the old outgoing loop range, so it cannot leak into a later blend; `begin()` stores loop bounds only when a valid under-action exists.
+
+### Проверка компиляции после loop-boundary fix
+
+- CI run #518 выявил один compile issue в `pose.cpp`: `std::clamp` использовался без прямого include `<algorithm>` (ошибки Linux и Linux-DLSS на одной строке).
+- Исправление: добавлен явный `#include <algorithm>`; это compile-only correction, алгоритм интерполяции не меняется.
+- Текущий кодовый HEAD до этой коррекции: `84f728a21e3e017a8022f28626341137b66b9140`. Новый CI будет запущен коммитом с include fix.
+- Проверка в игре по-прежнему не выполнена; автоматические тесты не заменяют Windows / Android runtime capture.
