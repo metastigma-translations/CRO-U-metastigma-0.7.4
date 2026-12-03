@@ -1,9 +1,9 @@
 # Расследование боевого перехода J010 (Vita → CRO-U)
 
 **Последнее обновление:** 3 декабря 2026  
-**Статус:** продолжается; подтверждены путь J010 built-in9 → idle built-in1, native marker classes (direct / blended / negative loop-stop) и render-side причина деформации. Код движка в этой записи не менялся.
+**Статус:** продолжается; подтверждены путь J010 built-in9 → idle built-in1, native marker classes (direct / blended / no-next / clock-reset) и render-side причина деформации. Код движка в этой записи не менялся.
 
-> **Точка продолжения:** для J010 читать §5.7–§5.9 (native direct-next и независимая iOS сверка), затем §6.2–§6.8 (расхождение, render path, три native continuation mode и тесты). §5.5 описывает другую ветку — подходную атаку с return slot. Не повторять аудит костных каналов: они уже найдены.
+> **Точка продолжения:** для J010 читать §5.7–§5.10 (native direct-next, iOS сверка и writer-ы DF4), затем §6.2–§6.8 (расхождение, render path, три native continuation mode и тесты). §5.5 описывает другую ветку — подходную атаку с return slot. Не повторять аудит костных каналов: они уже найдены.
 
 ## 1. Контекст и контрольные ссылки
 
@@ -299,6 +299,51 @@ Routine `0x17874`:
 
 Эта независимая сверка существенно укрепляет вывод, что прямое переключение J010 с built-in 9 на built-in 1 — не особенность Vita-версии или ошибочная интерпретация одного дампа, а общая логика оригинального игрового animation controller. Адреса и функции всё равно остаются разными для каждого исполняемого образа.
 
+
+### 5.10. Writer-ы continuation field DF4 и их call-site-ы
+
+DF4 — не отдельный boolean marker. Это halfword continuation field текущего action descriptor. В зависимости от диапазона оно содержит либо закодированный target slot для direct path, либо сам target slot для blended path, либо отрицательное значение, при котором completion handler не вызывает следующий setter.
+
+#### Все найденные writer-ы DF4
+
+| Функция | Что записывает | Назначение функции |
+|---|---|---|
+| `sub_6D5A(actor, slot, blend, R3)` | записывает R3 в DF4 (ROM 0x6DF0); DF6/DF8 очищает | setter двух animation controllers с cross-fade |
+| `sub_6A14(actor, slot, R2)` | записывает R2 в DF4 (descriptor +0x10, ROM 0x6A9A); DF6/DF8 очищает | direct setter: освобождает прежнюю blend-пару и создаёт один controller |
+| `sub_6E96(actor, R1)` | если R1 отличается от текущего slot, пишет R1 в DF4 (ROM 0x6EA6) | меняет continuation target у текущего action, не переключая текущий action |
+| `sub_6978(actor, slot)` | записывает DF4 = -1 (ROM 0x6A02) | direct next-action setter |
+| `sub_6AC4(actor, slot)` | записывает DF4 = -1 (ROM 0x6B58) | direct action setter, освобождает старую blend-пару |
+| `sub_6B6A(actor, slot, mode, flags)` | записывает DF4 = -1 (ROM 0x6C24) | direct action setter с дополнительным режимом DFA |
+| `sub_6C34(actor, slot, blend)` | записывает DF4 = -1 (ROM 0x6CD8) | setter двух controllers / cross-fade |
+| `sub_6EBE(actor, slot, blend, R3, stackArg)` | записывает DF4 = -1 (ROM 0x6EF4, если slot уже текущий; иначе около 0x6F84) | blended-next setter; после установки следующему action не задаётся новая цепочка |
+| `sub_7008(...)` | собственная blended-ветка записывает DF4 = -1 (ROM 0x70F2); при current duration=0 вызывает `sub_6B6A` | wrapper с direct и blended ветками |
+
+Отдельный setter `sub_6E84(actor, slot, R2, R3)` **не меняет DF4**: он записывает только DF6=R2 и DF8=R3 (ROM 0x6E8C–0x6E90). Эти два поля позднее передаются как дополнительные аргументы в `sub_6EBE__: DF6 идёт в R3, DF8 — через stack argument. Target slot для blended continuation по-прежнему берётся из DF4.
+
+`sub_6A14` и `sub_6AC4` важно не путать: оба ставят один controller и убирают старую blend-пару, но у первого DF4 берётся из R2 вызывающего кода, а второй безусловно выставляет DF4=-1. `sub_6D5A` тоже получает continuation value от caller, но запускает пару controllers.
+
+#### Значения DF4 в подтверждённых call-site-ах
+
+| Call-site | Setter / переданное значение | Результат при completion |
+|---|---|---|
+| `sub_1F5EC__, ROM call `0x1F96C` | `sub_6D5A(slot 9, blend 2, R3=0x2710)` | DirectNext на slot 0; для J010 это built-in 9 → built-in 1 |
+| `sub_1CEAC__, ROM call `0x1CEE0` | `sub_6A14(model slot, R2=0x2710)` | DirectNext на slot 0, хотя начальный action поставлен single-controller setter-ом |
+| `sub_1F5EC__, calls `0x1FA26__, `0x1FAA0__, `0x1FDC0__, `0x1FE00__, `0x1FF44__, `0x1FFC2__, `0x20106` | `sub_6D5A(..., R3=0)` | BlendedNext на slot 0; эти actor/action branches нельзя автоматически считать J010 direct path |
+| `sub_201F4__, calls `0x20418__, `0x205A6__, `0x2070A` | `sub_6D5A(slot 3, blend 2, R3=0)` | Return action built-in 4 затем blended-next на slot 0 |
+| `sub_1D6A8__, `sub_1DC90__, `sub_1DE18__, `sub_1E140__, `sub_1E7FC__, `sub_1EAF8__, `sub_1EE4C__, `sub_1F44C__ | `sub_6D5A(..., R3=0)` | BlendedNext target slot 0; state semantics конкретного caller здесь не переименовываются без отдельной трассировки |
+| `sub_1E470__, ROM calls `0x1E49E` и `0x1E4F4`; `sub_1F06C__, call `0x1F09E` | `sub_6A14(..., R2=0)` | BlendedNext target slot 0 после single-controller setup |
+| `sub_243F2__, calls `0x2443E` и `0x245A0` | `sub_6A14(slot 5, R2=6)`, затем `sub_6E84` записывает DF6/DF8 | BlendedNext на slot 6 с дополнительными параметрами DF6/DF8 |
+| `sub_243F2__, calls `0x24600__, `0x24634__, `0x2467A__, `0x248E4`; `sub_25C92__, call `0x25CD2`; `sub_27514__, call `0x2756E` | `sub_6A14(..., R2=0)` | BlendedNext target slot 0 |
+| `sub_19394__, calls `0x1A1DE__, `0x1A200__, `0x1A234__, `0x1A256` | `sub_6E96(R1=0,1,2,3)` | изменяет target slot у текущего action, если он отличается от current slot |
+| `sub_1D226__, call `0x1D3C6`; `sub_215D0__, call `0x21AA8`; `sub_22390__, call `0x226AC` | `sub_6E96(R1=0x17 / 0)` | меняет continuation target; значения ниже 0x2710 означают target slot для blended-next |
+
+Эта карта call-site-ов подтверждает четыре правила:
+
+1. DirectNext value для slot N равен `0x2710 + N`. Поэтому `DF4=0x2710` — direct-next на slot 0.
+2. BlendedNext value — это сам номер target slot. Поэтому `DF4=0` означает blended-next на slot 0, а `DF4=6` — blended-next на slot 6.
+3. DF6/DF8 — отдельные auxiliary arguments к `sub_6EBE`, а не часть номера target slot.
+4. DF4=-1 означает, что completion branch сбрасывает DEC и не вызывает next setter. Не называть это loop/stop без дополнительной проверки DFA и остальных descriptor fields.
+
 ## 6. Что обнаружено в PR #12
 
 ### 6.1. Немедленное начало blend — правильное исправление
@@ -387,16 +432,16 @@ Native frame semantics отличаются ещё и на один счётчи
 
 | Значение `DF4` | Native вызов / поведение | Смысл |
 |---|---|---|
-| `DF4 >= 0x2710` | вычитает `0x2710`, вызывает `sub_6978(actor, DF4 - 0x2710)` | **DirectNext** — освобождает старые blend controllers и напрямую ставит следующий action |
-| `0 <= DF4 < 0x2710` | вызывает `sub_6EBE(actor, DF4, 2, DF6, DF8)` | **BlendedNext** — запускает следующий action через двухшаговый blend |
-| `DF4 < 0` | ветка `0x73DE`, сбрасывает clock / обрабатывает отдельный loop/stop state | **NoNext/Loop** — не вызывает ни direct setter, ни blended next setter |
+| `DF4 >= 0x2710` | вычитает `0x2710`, передаёт `DF4 - 0x2710` как target slot в `sub_6978` | **DirectNext** — старые blend controllers освобождаются, следующий action ставится напрямую |
+| `0 <= DF4 < 0x2710` | передаёт само значение `DF4` как target slot в `sub_6EBE(actor, DF4, 2, DF6, DF8)` | **BlendedNext** — следующий action ставится через двухшаговый blend |
+| `DF4 < 0` | ветка `0x73DE` записывает `DEC = 0`; следующий setter не вызывается | **NoNext / ClockReset** — только сбрасывается action clock |
 
 Это следует из фактической последовательности инструкций:
 
 - `0x739A`: загружает `DF4`.
 - `0x73A0`: отрицательное значение уходит в отдельную ветку.
 - `0x73B4–0x73C8`: значения не меньше `0x2710` превращаются в slot index и идут в `sub_6978`.
-- `0x73CA–0x73D8`: остальные неотрицательные значения передаются в `sub_6EBE` с фиксированной blend length = 2 и дополнительными параметрами `DF6/DF8`.
+- `0x73CA–0x73D8`: значение DF4 остаётся target slot в R1 для `sub_6EBE`; R2 устанавливается в 2, DF6 передаётся в R3, DF8 — через stack argument.
 
 Поэтому `then = idle` недостаточно, чтобы определить вид перехода:
 
@@ -412,9 +457,9 @@ Native frame semantics отличаются ещё и на один счётчи
 - **ExplicitBlend** — смена текущего action, соответствующая native setter-ам с двумя controllers (например `sub_6D5A` / `sub_6EBE`). Сохраняет текущий `MotionBlend::begin()`.
 - **DirectNext** — завершение action с native marker `DF4 >= 0x2710`; очищает старый under-source, ставит новый action без нового cross-fade.
 - **BlendedNext** — завершение action с `0 <= DF4 < 0x2710`; создаёт двухшаговый blend следующего action, как native `sub_6EBE`.
-- **NoNext/Loop** — отрицательный marker; сохраняет loop/stop semantics, не вызывает next setter.
+- **NoNext / ClockReset** — отрицательный DF4; completion branch сбрасывает DEC и не вызывает next setter. Не приписывать этому значению loop/stop semantics без дополнительного анализа DFA и других descriptor fields.
 
-Для J010 доказано: исходный built-in9 имеет DirectNext marker `0x2710`, а target — built-in1. Для явного return built-in4 исходный setter передаёт `DF4 = 0`, следовательно его окончание должно использовать BlendedNext. Это объясняет, почему одинаковый target idle в двух сценариях должен обрабатываться по-разному.
+Для J010 доказано: исходный built-in9 имеет DirectNext continuation value `0x2710` (target slot 0), а target — built-in1. Для явного return built-in4 исходный setter передаёт `DF4 = 0`, то есть target slot 0 для BlendedNext. Это объясняет, почему одинаковый target idle в двух сценариях должен обрабатываться по-разному.
 
 Практическая точка разделения — не безусловное отключение `playSlot()`, а хранение continuation mode у запущенного action и его проверка в ветке окончания `stepBattle()` (battle.cpp около 3253–3258). Явная смена action продолжает использовать ExplicitBlend. На завершении one-shot:
 
@@ -431,7 +476,7 @@ Native frame semantics отличаются ещё и на один счётчи
 1. **J010 DirectNext:** action9 duration35 / marker0x2710 → built-in1; отсутствие старого under-source в обоих render intervals.
 2. **BlendedNext:** action/return с marker0 → следующий slot через двухшаговое смешивание.
 3. **ExplicitBlend:** начальный attack/return switch сохраняет ожидаемую пару controllers.
-4. **NoNext/Loop:** negative marker сохраняет исходные loop/hold/restart semantics.
+4. **NoNext / ClockReset:** отрицательный DF4 приводит к сбросу DEC без вызова next setter; loop/hold поведение проверять отдельно по DFA.
 5. **Immediate second switch:** после DirectNext новый explicit action до следующего actor tick должен корректно видеть текущий idle через `lastAction/lastTime`.
 6. **Staged/cast continuation:** loops, release и последующий next-mode не должны регрессировать.
 
@@ -460,8 +505,8 @@ Native frame semantics отличаются ещё и на один счётчи
 - [x] Vita `sub_6978` не создаёт новый двухконтроллерный blend: очищает прежние blend controllers, сбрасывает action descriptor и ставит следующий action через `sub_D83B6`.
 - [x] Порт выбирает J010 slot9 как in-place action; `then` задан как idle, не return.
 - [x] Порт для automatic next-action J010 вызывает `playSlot()` и создаёт cross-fade, которого нет в найденной native marker ветке.
-- [x] В native marker `DF4` отличает DirectNext (`>=0x2710`) от BlendedNext (`0..0x270F`) и отрицательной loop/stop ветки.
-- [x] J010 action9 source marker — `0x2710`; return slot3 source marker — `0`.
+- [x] В native DF4 кодирует continuation target: `DF4 >= 0x2710` — direct target `DF4-0x2710`; `0..0x270F` — blended target slot `DF4`; отрицательное значение — сброс DEC без вызова next setter.
+- [x] J010 action9 DF4=`0x2710` (direct target slot0); return slot3 DF4=`0` (blended target slot0).
 - [x] Порт `Actor::then` пока хранит только target slot и не кодирует marker class; поэтому одного `then` недостаточно для эквивалентного native continuation.
 - [x] Порт интерполирует в первом render interval source frame34→35, затем оборачивает source time 35→1 и интерполирует его при падающем, но ненулевом старом весе.
 - [x] Attack9 terminal frame35 и idle1 frame0 почти идентичны по Figure76/Figure123 skin matrices.
@@ -471,11 +516,11 @@ Native frame semantics отличаются ещё и на один счётчи
 
 ## 8. Что ещё не доказано / следующий порядок работы
 
-1. Добавить в Actor/action state поле continuation mode отдельно от `then` target: DirectNext / BlendedNext / NoNextLoop; ExplicitBlend остаётся способом немедленного запуска action.
+1. Добавить в Actor/action state поле continuation value/target отдельно от `then` target; оно должно отличать DirectNext (0x2710 + slot), BlendedNext (slot), и negative no-next/reset. ExplicitBlend остаётся способом немедленного запуска action.
 2. Подтвердить call-site marker для каждого action family и записать его в mode при старте action: для J010 slot9 = `0x2710`, для return slot3 = `0`.
 3. Для DirectNext синхронизировать `a.time`, `blend.lastAction` и `lastTime`, очистить under-source и сохранить корректность следующего explicit switch до очередного actor tick.
 4. Для BlendedNext запускать двухшаговый transition с целевым slot и дополнительными native-параметрами; проверить, нужно ли хранить DF6/DF8 аналоги.
-5. Добавить regression tests для J010 DirectNext, marker0 BlendedNext, ExplicitBlend, negative-marker loop/hold и немедленного второго switch.
+5. Добавить regression tests для J010 DirectNext, marker0 BlendedNext, ExplicitBlend, negative DF4 clock-reset и немедленного второго switch.
 6. Проверить матрицы Figure76/Figure123 в тесте (attack terminal и idle samples почти совпадают; обратный source playback резко отклоняется); текущие числа получены статической реконструкцией.
 7. После одобренной правки выполнить подходящие автоматические тесты; для пользовательской проверки использовать Windows и Android. iOS-only портирование/проверки не добавлять.
 
@@ -484,8 +529,8 @@ Native frame semantics отличаются ещё и на один счётчи
 - Не возвращаться к предположению, что у костей 52/54/68 отсутствуют каналы: в j010 они присутствуют.
 - Не менять геометрию Figure76/Figure123, пока не доказана ошибка данных или skin map.
 - Не трактовать `0x2710` как команду «перейти в return4»: у J010 он ведёт через `sub_6978(actor,0)` к built-in1.
-- Не применять DirectNext ко всем `then` transitions: marker 0 вызывает `sub_6EBE` с двухшаговым blend.
-- Не сводить отрицательные marker values к обычному `then = -1`: в native это отдельная loop/stop ветка.
+- Не применять DirectNext ко всем `then` transitions: DF4=0 означает blended target slot0, DF4=6 — blended target slot6.
+- Не называть отрицательный DF4 loop/stop marker: непосредственно доказано только обнуление DEC и отсутствие вызова next setter.
 - Не считать слот3/built-in4 штатным продолжением J010 slot9: слот9 выбран как in-place и завершается idle.
 - Не утверждать, что `sub_1C852` всегда выбирает action4: выбор зависит от флагов.
 - Не переносить адреса Vita на iOS Mach-O только по совпадению функций; это отдельный исполняемый образ.
@@ -495,7 +540,7 @@ Native frame semantics отличаются ещё и на один счётчи
 
 - `engine/src/app/battle.cpp`: `playSlot`, `attackSlot`, `startTurn`, `stepBattle`, `drawBattle`, `startAttackReturn` (проверены call sites и раздельный путь automatic completion).
 - `engine/src/scene/pose.cpp`: `MotionBlend::step`, `computeLocalPoses`, `skinMesh`.
-- Vita `eboot.txt`: `sub_4560`, `sub_1BE96`, `sub_19394`, `sub_778C`, `sub_7BFA`, `sub_7188`, `sub_6978`.
+- Vita `eboot.txt`: `sub_4560`, `sub_1BE96`, `sub_19394`, `sub_778C`, `sub_7BFA`, `sub_7188`, `sub_6978`, `sub_6A14`, `sub_6AC4`, `sub_6B6A`, `sub_6C34`, `sub_6D5A`, `sub_6E84`, `sub_6E96`, `sub_6EBE`, `sub_7008`.
 - iOS `ChaosRingsOmegaHDeng` (Mach-O ARMv7): attack caller около `0x19495`, blend setter `0x17BAC`, updater `0x17FA8`, direct setter `0x17874`; функции сопоставлены по controller state offsets и control flow, так как локальные имена stripped.
 - `engine/src/scene/pose.hpp`: `MotionBlend::begin`, `under`, `weight`.
 - `engine/src/app/field_puzzle.cpp`: общая `poseWorld` — путь от MotionBlend к computeBlendedWorld.
