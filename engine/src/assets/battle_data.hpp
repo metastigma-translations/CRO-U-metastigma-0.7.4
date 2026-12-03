@@ -70,11 +70,9 @@ inline bool battleApproachEnabled(bool opposingTarget, const BattleAnim& animati
 }
 
 // Keep a completed one-shot's final pose under the idle blend instead of wrapping to frame 0.
-inline bool battleHoldFinishedOneShotForIdle(int outgoingNextSlot, int idleSlot, int outgoingAction,
-                                             float outgoingTime, const std::vector<Action>& actions) {
-    if (outgoingNextSlot != idleSlot || outgoingAction < 0 || outgoingAction >= int(actions.size())) return false;
-    const float duration = actions[size_t(outgoingAction)].duration;
-    return duration > 0.0f && outgoingTime >= std::max(duration, 1.0f);
+inline bool battleHoldFinishedOneShotForIdle(int outgoingNextSlot, int idleSlot, float outgoingTime, float outgoingDuration) {
+    return outgoingNextSlot == idleSlot && outgoingDuration > 0.0f &&
+           outgoingTime >= std::max(outgoingDuration, 1.0f);
 }
 constexpr int kBattleAnimSlots = 16; // 13 for most models, up to 15 for the bosses
 

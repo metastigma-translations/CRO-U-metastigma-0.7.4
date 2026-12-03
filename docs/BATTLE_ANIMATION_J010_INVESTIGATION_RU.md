@@ -604,3 +604,4 @@ Native frame semantics отличаются ещё и на один счётчи
 - Fix: при переходе завершившегося одноразового действия в idle определяется outgoing action / `then` / время. Если исходный клип действительно достиг длительности и его continuation — idle, последний исходный кадр удерживается на всём cross-fade. Удержание не включается при досрочном прерывании клипа и не меняет цикл/отскок.
 - Added predicate coverage in `battle_animation_test.cpp` and a `MotionBlend` terminal-frame regression named for the return-to-idle get-up transition in `pose_blend_test.cpp`.
 - Attack approach, return movement window, retreat timing and camera timing are unchanged by this fix.
+- Compile correction: the finished-return predicate takes the outgoing clip duration directly, avoiding an `Action` type dependency in `battle_data.hpp`.

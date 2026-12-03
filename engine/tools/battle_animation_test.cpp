@@ -30,11 +30,10 @@ int main() {
     std::vector<cr::Action> returnActions(2);
     returnActions[0].duration = 18.0f;
     returnActions[1].duration = 24.0f;
-    problems += !cr::battleHoldFinishedOneShotForIdle(0, 0, 0, 18.0f, returnActions);
-    problems += cr::battleHoldFinishedOneShotForIdle(0, 0, 0, 17.0f, returnActions);
-    problems += cr::battleHoldFinishedOneShotForIdle(3, 0, 0, 18.0f, returnActions);
-    problems += cr::battleHoldFinishedOneShotForIdle(0, 0, -1, 18.0f, returnActions);
-    problems += cr::battleHoldFinishedOneShotForIdle(0, 0, 4, 18.0f, returnActions);
+    problems += !cr::battleHoldFinishedOneShotForIdle(0, 0, 18.0f, returnActions[0].duration);
+    problems += cr::battleHoldFinishedOneShotForIdle(0, 0, 17.0f, returnActions[0].duration);
+    problems += cr::battleHoldFinishedOneShotForIdle(3, 0, 18.0f, returnActions[0].duration);
+    problems += cr::battleHoldFinishedOneShotForIdle(0, 0, 18.0f, 0.0f);
 
     // btlact_attack_init: an opposing target and a non-empty move window enable the approach.
     problems += cr::battleApproachEnabled(false, startsAtZero);
