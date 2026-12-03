@@ -52,7 +52,7 @@ int realSlot(const LoadedModel& lm, int slot) {
     return slot;
 }
 
-void playSlot(App& app, App::Battle::Actor& a, int slot, int then) {
+void setSlot(App& app, App::Battle::Actor& a, int slot, int then, bool blendChange, bool directNext) {
     const float outgoingTime = a.time;
     const LoadedModel& lm = app.battle.models[a.model];
     slot = realSlot(lm, slot);
@@ -64,12 +64,13 @@ void playSlot(App& app, App::Battle::Actor& a, int slot, int then) {
     }
     a.time = 0;
     a.then = then;
+    a.thenDirect = directNext;
     a.loopFrom = a.loopTo = -1;
     a.castRest = false;
-    // The slot changes before stepBattle reaches this actor again (startTurn may change
-    // the commander's motion later in the same logic tick). Prime the 2-frame blend now,
-    // so the first rendered pose is already blended instead of showing one raw new frame.
-    if (a.action >= 0 && a.action != a.blend.lastAction) {
+    if (blendChange && a.action >= 0 && a.action != a.blend.lastAction) {
+        // The slot changes before stepBattle reaches this actor again (startTurn may change
+        // the commander's motion later in the same logic tick). Prime the 2-frame blend now,
+        // so the first rendered pose is already blended instead of showing one raw new frame.
         a.blend.begin(a.action, outgoingTime, lm.actions);
         // The attack has played once. During the return-slot cross-fade, keep its final
         // authored pose instead of letting MotionBlend::step wrap it to frame zero.
@@ -77,7 +78,17 @@ void playSlot(App& app, App::Battle::Actor& a, int slot, int then) {
             const float oldDuration = lm.actions[size_t(a.blend.from)].duration;
             a.blend.fromTime = std::min(a.blend.fromTime, std::max(oldDuration - 1.0f, 0.0f));
         }
+    } else if (!blendChange && a.action >= 0) {
+        a.blend.setDirect(a.action);
     }
+}
+
+void playSlot(App& app, App::Battle::Actor& a, int slot, int then, bool directNext = false) {
+    setSlot(app, a, slot, then, true, directNext);
+}
+
+void playSlotDirect(App& app, App::Battle::Actor& a, int slot, int then) {
+    setSlot(app, a, slot, then, false, false);
 }
 
 float actorDuration(App& app, const App::Battle::Actor& a) {
@@ -2324,8 +2335,10 @@ void startTurn(App& app) {
             if (SDL_getenv("CR_BATTLE_DEBUG"))
                 std::printf("cast: fighter %d (model %d %s) class slot %d -> slot %d, loop %d..%d, clip %.2f\n", t.actors[k], u->modelId,
                             u->model.c_str(), slot, u->slot, an.loopStart, an.loopEnd, actorDuration(app, *u));
-        } else
-            playSlot(app, *u, slot, approach ? btlui::kSlotReturn : btlui::kSlotIdle);
+        } else {
+            const bool directNext = t.kind == cr::kCmdAttack && slot == 9 && inPlace;
+            playSlot(app, *u, slot, approach ? btlui::kSlotReturn : btlui::kSlotIdle, directNext);
+        }
         // (_btlact_gene_init / _btlact_item_init: the hit at the cast slot's loop start + 30)
         if (k == 0) b.hitFrame = t.kind == cr::kCmdGene || t.kind == cr::kCmdItem ? an.loopStart + 30 : an.hit > 0 ? an.hit : t.kind == cr::kCmdAttack ? 18 : 30;
         u->moveFrom = u->moveTo = 0;
@@ -3254,7 +3267,9 @@ void stepBattle(App& app) {
             if (a.time >= std::max(dur, 1.0f)) {
                 const int next = a.then;
                 const bool back = next == btlui::kSlotReturn;
+                const bool directNext = a.thenDirect;
                 if (back) startAttackReturn(app, a); // and walks back to its place meanwhile (a blow not on _btlact_attack's count)
+                else if (directNext) playSlotDirect(app, a, next, -1);
                 else playSlot(app, a, next, -1);
                 if (!back && next == btlui::kSlotIdle) { // (the yaw is left: the attack's end turns it home)
                     a.pos = a.home;
