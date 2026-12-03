@@ -569,3 +569,4 @@ Native frame semantics отличаются ещё и на один счётчи
 - Для обычного cross-fade также сохраняется effective loop range исходного action: исходное время и skin-поза оборачиваются по тому же диапазону, а render interpolation идёт вперёд через границу цикла вместо линейного прохода назад через клип. Это отдельный случай от one-shot hold.
 - Логика подхода к цели не менялась.
 - Автоматический CI по предыдущему HEAD: [run #516](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/actions/runs/47180589000). Состояние и результат запуска нужно проверять отдельно; сборка и in-game runtime не объявляются проверенными по одному лишь diff.
+- Automatic action changes also clear the old outgoing loop range, so it cannot leak into a later blend; `begin()` stores loop bounds only when a valid under-action exists.

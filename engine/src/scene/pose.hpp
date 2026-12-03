@@ -46,7 +46,8 @@ struct MotionBlend {
                            action >= 0 && action < int(actions.size()) && action != lastAction;
         from = blend ? lastAction : -1, fromTime = outgoingTime, since = blend ? 0 : kFrames;
         length = kFrames, holdTime = 0, changed = blend, holdFromEnd = false;
-        fromLoopStart = outgoingLoopStart, fromLoopEnd = outgoingLoopEnd;
+        fromLoopStart = blend ? outgoingLoopStart : -1.0f;
+        fromLoopEnd = blend ? outgoingLoopEnd : -1.0f;
         lastAction = action, lastTime = 0;
     }
     // Native direct next-action setter: discard any under-motion but retain the new current action

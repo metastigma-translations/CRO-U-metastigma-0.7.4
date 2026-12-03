@@ -57,7 +57,8 @@ void actorLoopRange(App& app, const App::Battle::Actor& a, float& start, float& 
 void setSlot(App& app, App::Battle::Actor& a, int slot, int then, bool blendChange, bool directNext) {
     const float outgoingTime = a.time;
     float outgoingLoopStart = -1.0f, outgoingLoopEnd = -1.0f;
-    actorLoopRange(app, a, outgoingLoopStart, outgoingLoopEnd);    const LoadedModel& lm = app.battle.models[a.model];
+    actorLoopRange(app, a, outgoingLoopStart, outgoingLoopEnd);
+    const LoadedModel& lm = app.battle.models[a.model];
     slot = realSlot(lm, slot);
     a.slot = slot;
     a.action = battleAction(lm, slot);

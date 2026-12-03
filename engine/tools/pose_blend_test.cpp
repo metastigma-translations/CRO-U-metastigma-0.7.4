@@ -102,8 +102,11 @@ int main() {
     cr::MotionBlend autoSwitch;
     autoSwitch.lastAction = 0;
     autoSwitch.holdFromEnd = true;
+    autoSwitch.fromLoopStart = 1.0f;
+    autoSwitch.fromLoopEnd = 4.0f;
     float autoSwitchTime = 5.0f;
-    bad += !autoSwitch.step(1, autoSwitchTime, 0.0f, returnActions) || autoSwitch.holdFromEnd;
+    bad += !autoSwitch.step(1, autoSwitchTime, 0.0f, returnActions) || autoSwitch.holdFromEnd ||
+           !near(autoSwitch.fromLoopStart, -1.0f) || !near(autoSwitch.fromLoopEnd, -1.0f);
     // sub-frame updates: blended for the first frame's length only
     cr::MotionBlend fine;
     time = 0;
