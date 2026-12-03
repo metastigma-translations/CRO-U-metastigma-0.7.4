@@ -20,7 +20,7 @@ struct NodePose {
 void computeLocalPoses(const Skeleton& skel, const Action* action, float time, std::vector<NodePose>& out,
                        float loopStart = -1.0f, float loopEnd = -1.0f);
 
-// _mdl_set_act_motion's cross-fade: every motion change runs both actions for kFrames (2 at every
+// _mdl_set_act_motion's explicit cross-fade: when requested, both actions run for kFrames (2 at every
 // call site) with the new one weighted k / kFrames: one frame half and half - the old motion running
 // on, the new held at its first frame - then one of the new alone at its first frame; then it runs.
 struct MotionBlend {
@@ -44,6 +44,13 @@ struct MotionBlend {
         from = blend ? lastAction : -1, fromTime = outgoingTime, since = blend ? 0 : kFrames;
         length = kFrames, holdTime = 0, changed = blend;
         lastAction = action, lastTime = 0;
+    }
+    // Native direct next-action setter: discard any under-motion but retain the new current action
+    // so a subsequent explicit change can still blend from it.
+    void setDirect(int action) {
+        lastAction = action, lastTime = 0;
+        from = -1, fromTime = 0, since = length = kFrames;
+        holdTime = 0, changed = false;
     }
     // A change made on purpose (mdl_set_act_motion_loop_frm): `action` from frame `start`, the one
     // before blended under it over `frames` (0: a cut), the same action started over too
