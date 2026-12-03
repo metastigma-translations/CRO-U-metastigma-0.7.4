@@ -38,6 +38,47 @@ int main() {
     // half and half: translations summed by weight, rotations slerped
     cr::computeBlendedLocalPoses(sk, &acts[0], 0, &acts[1], 0, 0.5f, p);
     bad += !near(p[0].t[0], 4) || !near(zTurn(p[0]), 0.125f) || !near(p[0].s[0], 1);
+    // m101 node_30: built-in 1.1 keys scale but not rotation; built-in 10.1
+    // keys the same non-identity rest rotation. The blend must not pull it toward identity.
+    {
+        const float restTurn = 0.0443582051f;
+        const float angle = restTurn * 6.28318530718f;
+        cr::Skeleton sparse;
+        sparse.nodes.resize(1);
+        sparse.nodes[0].axes[0][0] = std::cos(angle);
+        sparse.nodes[0].axes[0][1] = std::sin(angle);
+        sparse.nodes[0].axes[1][0] = -std::sin(angle);
+        sparse.nodes[0].axes[1][1] = std::cos(angle);
+
+        cr::Action scaleOnly;
+        scaleOnly.duration = 10;
+        scaleOnly.segments.resize(1);
+        cr::Track scale;
+        scale.type = 11, scale.comps = 3;
+        for (float f : {0.0f, 10.0f}) {
+            cr::Key key;
+            key.time = f, key.mode = 1, key.n = 1;
+            key.v[0] = key.v[1] = key.v[2] = 1.0f;
+            scale.keys.push_back(key);
+        }
+        scaleOnly.segments[0].push_back(scale);
+
+        cr::Action sameRestRotation;
+        sameRestRotation.duration = 10;
+        sameRestRotation.segments.resize(1);
+        cr::Track rotation;
+        rotation.type = 5, rotation.comps = 3;
+        for (float f : {0.0f, 10.0f}) {
+            cr::Key key;
+            key.time = f, key.mode = 1, key.n = 1;
+            key.v[2] = restTurn;
+            rotation.keys.push_back(key);
+        }
+        sameRestRotation.segments[0].push_back(rotation);
+
+        cr::computeBlendedLocalPoses(sparse, &scaleOnly, 0, &sameRestRotation, 0, 0.5f, p);
+        bad += !near(zTurn(p[0]), restTurn);
+    }
     // A battle slot can change after the actor's time has advanced this tick. The blend
     // must use that outgoing pose, not MotionBlend::lastTime from before the tick.
     cr::MotionBlend switched;
