@@ -1,19 +1,19 @@
 # Расследование боевого перехода J010 (Vita → CRO-U)
 
 **Последнее обновление:** 3 декабря 2026  
-**Статус:** продолжается; подтверждены путь J010 built-in9 → idle built-in1, native marker classes (direct / blended / no-next / clock-reset) и render-side причина деформации. Код движка в этой записи не менялся.
+**Статус:** C++ fix внесён: native slot 9 теперь корректно отображается на C++ index 8; J010 распознаётся как in-place и завершает built-in 9 через DirectNext на idle built-in 1. CI Build + CTest прошли на Linux, Linux-DLSS и Windows-DLSS; Android APK собран. Обычный Windows Build/CTest — ещё в текущем run.
 
-> **Точка продолжения:** для J010 читать §5.7–§5.10 (native direct-next, iOS сверка и writer-ы DF4), затем §6.2–§6.8 (расхождение, render path, три native continuation mode и тесты). §5.5 описывает другую ветку — подходную атаку с return slot. Не повторять аудит костных каналов: они уже найдены.
+> **Точка продолжения:** native-доказательство — §5.7–§5.10; фактическое C++-исправление — §11. Главное правило индексации: native slot IDs one-based, C++ arrays zero-based; native slot 9 / built-in 9 = C++ index 8. Не повторять аудит костных каналов.
 
 ## 1. Контекст и контрольные ссылки
 
 - Репозиторий: [metastigma-translations/CRO-U-metastigma-0.7.4](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4)
 - Рабочая ветка PR: `fix/camp-menu-transitions`
 - PR: [#12 — Restore smooth Camp and battle menu animations](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/pull/12)
-- Проверенный C++-снимок PR #12: `cb48339d4a264009c33931aa5c7b9e6fb407f8fd`. По этому снимку сверялись `battle.cpp`, `pose.cpp` и тесты; в ходе этого расследования C++-файлы не менялись.
+- Базовый C++-снимок reverse-engineering сравнения: `cb48339d4a264009c33931aa5c7b9e6fb407f8fd`. Фактический fix добавлен последующими коммитами ветки `fix/camp-menu-transitions`; актуальный SHA брать из HEAD PR #12.
 - Хеш последнего docs-коммита намеренно не закреплён в этом файле: он меняется при каждом обновлении журнала. Для продолжения читать актуальный файл из `fix/camp-menu-transitions` и получать его текущий commit/blob SHA из GitHub, а не использовать хеши из старых handoff-сообщений.
 - PR #12 остаётся открыт, Draft.
-- Этот документ — отдельный журнал расследования. Его обновления не означают, что исправление в движке уже внесено.
+- Этот документ фиксирует установленную причину, C++ fix и проверки; продолжать с текущего состояния PR, не повторяя расследование.
 
 ### Исходные материалы
 
@@ -36,11 +36,11 @@ SHA-256 локально исследованных файлов:
 
 1. У `j010` все необходимые костные каналы есть; отсутствие дорожек исключено.
 2. Пакет модели 9 имеет встроенный action 9 (35) и action 1 (60). По таблице боевых слотов порт выбирает action 9 для атаки.
-3. Это именно **атака на месте**: в `attackSlot()` наличие подходящего slot 9 выставляет `inPlace=true`; `startTurn()` поэтому задаёт `then = kSlotIdle`, а не `kSlotReturn`. Специальная ветка `attackCounts()` для slot 9 не задаёт `attackBackAt`.
+3. Это именно **атака на месте**. Native slot 9 — C++ index 8 (`built-in 9`). Старый код проверял C++ index 9 (`built-in 10`), поэтому `inPlace` оставался false, а специальная ветка `attackCounts()` не срабатывала.
 4. Vita action 9 создаётся с marker `0x2710`. После завершения он приводит к `sub_6978(actor, 0)`, который выбирает built-in 1. Это прямой next-action, а не переход к built-in 4.
-5. В Vita `sub_6978` очищает активный blend controller, сбрасывает action clock и вызывает `sub_D83B6`; это не та двухконтроллерная blend-установка, которую делает `sub_6D5A`. Следовательно, нативный автоматический next-action не эквивалентен порту, который вызывает `playSlot()` и всегда запускает `MotionBlend`.
+5. В Vita `sub_6978` очищает активную blend-пару и напрямую устанавливает следующий action. В исправленном порте этот путь для J010 воспроизводит `playSlotDirect()` / `MotionBlend::setDirect()`; обычный `playSlot()` сохраняет cross-fade.
 6. Native marker `0x2710` приводит к прямой смене action через `sub_6978`, без нового двухконтроллерного cross-fade; код сохраняет счётчик атаки на последнем игровом кадре 34 перед сменой.
-7. Порт при автоматическом `then = idle` вызывает `playSlot()`, который запускает `MotionBlend`: исходное время стартует с 35, затем `fmod(36,35)` даёт 1, а `drawBattle()` интерполирует его назад с ещё ненулевым весом.
+7. **Причина до fix:** auto `then = idle` безусловно вызывал `playSlot()` и создавал under-source; после `fmod(36,35)` source проходил назад от terminal sample к frame 1. Теперь DirectNext удаляет under-source до следующего render snapshot.
 8. Ключи skin-матриц терминальной атаки и idle frame0 почти совпадают: Figure123 до 0,105°/0,016 единицы, Figure76 до 0,031°/0,00081. Но ошибочный обратный проход к attack frame1 отклоняет Figure123 на 45,2°/38,7° по двум костям и Figure76 на 48,3°.
 
 ## 3. Оригинальные данные J010
@@ -84,7 +84,7 @@ SHA-256 локально исследованных файлов:
 
 `built-in 1, 4, 6, 9, 12, 13`
 
-Порт использует нумерацию слотов с нуля: `kSlotReturn = 3` вызывает `built-in 4`, а боевой слот 8 вызывает `built-in 9`. Не смешивать номер C++ slot и номер built-in action.
+Порт использует нумерацию с нуля: C++ index 3 (`kSlotReturn`) вызывает `built-in 4`; native slot 9 / `built-in 9` — C++ index 8, native slot 10 — index 9, native slot 13 — index 12. Не передавать native slot ID напрямую в `battleAction()`, `BattleData::anim()` или `battleMaxFrame()`.
 
 ### 3.3. Figure, attachments и skin-кости
 
@@ -450,7 +450,7 @@ Native frame semantics отличаются ещё и на один счётчи
 - Множество других боевых call-sites `sub_6D5A` также передают `R3 = 0`; они принадлежат blended-next class, а не direct class.
 - `sub_6EBE` при создании следующего action сам ставит новому descriptor `DF4 = -1`, поэтому это не бесконечная цепочка переходов.
 
-### 6.7. Рекомендуемое разделение в порте (код пока не изменён)
+### 6.7. Рекомендуемое разделение в порте (исторический план до C++ fix)
 
 Порт должен хранить **continuation mode отдельно от target slot**. Минимально достаточная модель:
 
@@ -481,7 +481,7 @@ Native frame semantics отличаются ещё и на один счётчи
 6. **Staged/cast continuation:** loops, release и последующий next-mode не должны регрессировать.
 
 
-### 6.8. Существующие тесты не ловят этот случай
+### 6.8. Тестовое покрытие до C++ fix
 
 `engine/tools/battle_animation_test.cpp` проверяет примирование blend и базовую sequence blend с маленькими временами; там нет проверки завершения one-shot с terminal time, последующего auto-next и render interpolation между snapshots.
 
@@ -503,26 +503,23 @@ Native frame semantics отличаются ещё и на один счётчи
 - [x] Перед `sub_6978` нативная action clock после проверки duration=35 сохраняется на frame34, не на 35.
 - [x] Основной frame path: `sub_4560` → `sub_1BE96`; внутри сначала `sub_19394` (state/event processing), затем `sub_778C`/`sub_7188` (actor controller update).
 - [x] Vita `sub_6978` не создаёт новый двухконтроллерный blend: очищает прежние blend controllers, сбрасывает action descriptor и ставит следующий action через `sub_D83B6`.
-- [x] Порт выбирает J010 slot9 как in-place action; `then` задан как idle, не return.
-- [x] Порт для automatic next-action J010 вызывает `playSlot()` и создаёт cross-fade, которого нет в найденной native marker ветке.
+- [x] Исправленный `attackSlot()` проверяет native slot 9 по C++ index 8, помечает J010 in-place и назначает idle continuation.
+- [x] `stepBattle()` теперь использует `playSlotDirect()` для `thenDirect`; under-source очищается, а `lastAction` сохраняется для следующего explicit blend.
+- [x] `attackCounts()` и парные hit/back frame lookups используют те же zero-based индексы для native slots 8/9/10/13.
 - [x] В native DF4 кодирует continuation target: `DF4 >= 0x2710` — direct target `DF4-0x2710`; `0..0x270F` — blended target slot `DF4`; отрицательное значение — сброс DEC без вызова next setter.
 - [x] J010 action9 DF4=`0x2710` (direct target slot0); return slot3 DF4=`0` (blended target slot0).
-- [x] Порт `Actor::then` пока хранит только target slot и не кодирует marker class; поэтому одного `then` недостаточно для эквивалентного native continuation.
-- [x] Порт интерполирует в первом render interval source frame34→35, затем оборачивает source time 35→1 и интерполирует его при падающем, но ненулевом старом весе.
+- [x] Для доказанного J010 DirectNext добавлен отдельный `Actor::thenDirect`; полная поддержка всех DF4 continuation variants для остальных action families в этот узкий fix не включалась.
+- [x] Старый defect path делал source frame34→35, затем `fmod` оборачивал его 35→1 при ненулевом весе; после DirectNext у этого перехода `blend.from = -1`, и старый source больше не рисуется.
 - [x] Attack9 terminal frame35 и idle1 frame0 почти идентичны по Figure76/Figure123 skin matrices.
 - [x] Обратный source проход terminal frame35→frame1 резко меняет Figure76/Figure123 pose.
 - [x] Отдельный return path slot3/built-in4 существует для подходной ветки; его нельзя переносить на J010 in-place.
 - [x] В iOS Mach-O независимо подтверждены attack setup action9/blend2/marker0x2710, controller updater и direct next-action setter с теми же state offsets, что в Vita.
 
-## 8. Что ещё не доказано / следующий порядок работы
+## 8. Осталось проверить
 
-1. Добавить в Actor/action state поле continuation value/target отдельно от `then` target; оно должно отличать DirectNext (0x2710 + slot), BlendedNext (slot), и negative no-next/reset. ExplicitBlend остаётся способом немедленного запуска action.
-2. Подтвердить call-site marker для каждого action family и записать его в mode при старте action: для J010 slot9 = `0x2710`, для return slot3 = `0`.
-3. Для DirectNext синхронизировать `a.time`, `blend.lastAction` и `lastTime`, очистить under-source и сохранить корректность следующего explicit switch до очередного actor tick.
-4. Для BlendedNext запускать двухшаговый transition с целевым slot и дополнительными native-параметрами; проверить, нужно ли хранить DF6/DF8 аналоги.
-5. Добавить regression tests для J010 DirectNext, marker0 BlendedNext, ExplicitBlend, negative DF4 clock-reset и немедленного второго switch.
-6. Проверить матрицы Figure76/Figure123 в тесте (attack terminal и idle samples почти совпадают; обратный source playback резко отклоняется); текущие числа получены статической реконструкцией.
-7. После одобренной правки выполнить подходящие автоматические тесты; для пользовательской проверки использовать Windows и Android. iOS-only портирование/проверки не добавлять.
+1. Дождаться завершения обычного Windows CI job (Build + CTest); Linux, Linux-DLSS и Windows-DLSS уже прошли, Android APK собран.
+2. Проверить в реальном бою на Windows/Android модель `j010`: `built-in 9` должен проигрываться на месте и напрямую переходить в idle без однокадрового обратного проигрывания source; отдельно проверить крыло и оружие.
+3. Если артефакт останется, снять новый короткий capture и сопоставить уже исправленную in-place/DirectNext ветку с фактическим кадром. Runtime-захват пока не выполнен.
 
 ## 9. Запреты на повторные ложные заходы
 
@@ -536,6 +533,15 @@ Native frame semantics отличаются ещё и на один счётчи
 - Не переносить адреса Vita на iOS Mach-O только по совпадению функций; это отдельный исполняемый образ.
 - Не заявлять, что игра проверена на runtime: на текущем этапе это статический анализ дампа, пакета и кода порта.
 
+## 11. Реализованный fix в PR #12
+
+- Добавлен `cr::battleSlotIndex(nativeSlot) = nativeSlot - 1`.
+- В `attackSlot()` native slot 9 теперь проверяется по C++ index 8; для J010 это разрешённая `_btlanmtbl` запись `built-in 9`, и `inPlace` становится true.
+- В `attackCounts()` и парных hit/back lookups native slots 8/9/10/13 также переводятся в C++ indices 7/8/9/12, чтобы проигрываемый клип и рассчитанные hit/return frames совпадали.
+- `Actor::thenDirect` и `playSlotDirect()` отделяют native DirectNext от обычного explicit blend. `MotionBlend::setDirect()` очищает старый under-source, но сохраняет новый `lastAction` для следующего cross-fade.
+- `battle_animation_test.cpp` проверяет slot conversion; `pose_blend_test.cpp` проверяет `setDirect()` и немедленный следующий explicit blend.
+
+**Проверено на кодовом HEAD `93925d19dbe4a725811ddb75d986139f36d1c84b`:** Linux, Linux-DLSS, Windows-DLSS и Android прошли; обычный Windows Build + CTest ещё выполнялся на момент записи. Визуальный runtime-тест на реальном J010 пока не выполнен.
 ## 10. Источники в репозитории
 
 - `engine/src/app/battle.cpp`: `playSlot`, `attackSlot`, `startTurn`, `stepBattle`, `drawBattle`, `startAttackReturn` (проверены call sites и раздельный путь automatic completion).
@@ -548,4 +554,4 @@ Native frame semantics отличаются ещё и на один счётчи
 - `engine/tools/pose_blend_test.cpp`: текущие pose/loop/skin tests.
 - `engine/src/game/stage_tables.cpp` и `stage_tables.hpp`: `kBattleModelFile`, `kBattleAnimTable`, размеры таблиц.
 
-**Состояние файлов на момент записи:** документ обновляется отдельными docs-коммитами в ветку PR #12. Изменения C++-кода, ресурсов и CI этим расследованием не выполнялись.
+**Состояние файлов на момент записи:** C++ fix находится в ветке PR #12. Этот коммит меняет только MD; ресурсы игры не изменяются.
