@@ -10,8 +10,9 @@
 - Репозиторий: [metastigma-translations/CRO-U-metastigma-0.7.4](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4)
 - Рабочая ветка PR: `fix/camp-menu-transitions`
 - PR: [#12 — Restore smooth Camp and battle menu animations](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/pull/12)
-- Проверенный кодовый HEAD на момент анализа: `cb48339d4a264009c33931aa5c7b9e6fb407f8fd`
-- PR #12 на момент анализа: открыт, Draft; ожидались проверки сборки Windows / Android и игровая проверка.
+- Проверенный C++-снимок PR #12: `cb48339d4a264009c33931aa5c7b9e6fb407f8fd`. По этому снимку сверялись `battle.cpp`, `pose.cpp` и тесты; в ходе этого расследования C++-файлы не менялись.
+- Текущий HEAD ветки журнала на момент обновления: `265770f836cfe3ed8b9b4dca1c8ebfccfb79f854` (последние коммиты добавляли только этот MD).
+- PR #12 остаётся открыт, Draft.
 - Этот документ — отдельный журнал расследования. Его обновления не означают, что исправление в движке уже внесено.
 
 ### Исходные материалы
