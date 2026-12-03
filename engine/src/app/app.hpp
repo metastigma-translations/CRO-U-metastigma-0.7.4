@@ -2367,7 +2367,7 @@ std::string menuWordText(int word);
 int battleAction(const LoadedModel& lm, int slot);
 App::Battle::Actor* battleActor(App& app, int fighter);
 int realSlot(const LoadedModel& lm, int slot);
-void playSlot(App& app, App::Battle::Actor& a, int slot, int then = -1);
+void playSlot(App& app, App::Battle::Actor& a, int slot, int then = -1, bool directNext = false);
 float actorDuration(App& app, const App::Battle::Actor& a);
 cr::Vec3 actorHead(App& app, const App::Battle::Actor& a);
 void setBattleCamera(App& app, int id, int actor = 0, bool held = false);
