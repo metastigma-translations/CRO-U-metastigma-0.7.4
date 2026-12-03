@@ -3,7 +3,7 @@
 **Последнее обновление:** 3 декабря 2026  
 **Статус:** продолжается; подтверждены маршрут J010 attack built-in 9 → idle built-in 1, порядок native frame update и конкретное расхождение с портом. Код движка в этой записи не менялся.
 
-> **Точка продолжения:** для J010 читать §5.4 и §5.7 (маркер 0x2710 → direct next action) и §6.2–§6.3 (ошибочный blend в порте). §5.5 описывает другую ветку — возврат для атак с подходом к цели; не приписывать её J010. Не повторять аудит костных каналов: они уже найдены.
+> **Точка продолжения:** для J010 читать §5.7–§5.9 (native direct-next и независимая iOS сверка), затем §6.2–§6.7 (расхождение, render path, разделение transition modes и тесты). §5.5 описывает другую ветку — подходную атаку с return slot. Не повторять аудит костных каналов: они уже найдены.
 
 ## 1. Контекст и контрольные ссылки
 
@@ -11,7 +11,7 @@
 - Рабочая ветка PR: `fix/camp-menu-transitions`
 - PR: [#12 — Restore smooth Camp and battle menu animations](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/pull/12)
 - Проверенный C++-снимок PR #12: `cb48339d4a264009c33931aa5c7b9e6fb407f8fd`. По этому снимку сверялись `battle.cpp`, `pose.cpp` и тесты; в ходе этого расследования C++-файлы не менялись.
-- Последний подтверждённый docs HEAD перед этим обновлением: `68093804a718283e8249327429d967b8e37f68b8` (предыдущие изменения ветки содержали только этот MD).
+- Последний подтверждённый docs HEAD перед текущим обновлением: `a52b1dc72585954cb1a9db750e508a7008f1b57d` (предыдущий коммит обновлял только этот MD).
 - PR #12 остаётся открыт, Draft.
 - Этот документ — отдельный журнал расследования. Его обновления не означают, что исправление в движке уже внесено.
 
@@ -386,11 +386,13 @@ Native frame semantics отличаются ещё и на один счётчи
 Сделать тип перехода явным, чтобы одна функция не подменяла разные native setters. Например:
 
 - **ExplicitBlend** — сохранить текущее `MotionBlend::begin()` для явно запускаемых transitions, включая initial attack и return slot.
-- **DirectNext** — для action завершившегося по continuation marker: очистить старый `from`/under-source, установить следующий action на time 0, синхронизировать `lastAction/lastTime`, не запускать двухкадровый cross-fade.
+- **DirectNext** — для завершившегося one-shot action, когда `stepBattle()` исполняет сохранённый `then` как автоматический next-action: очистить старый `from`/under-source, установить следующий action на time 0, синхронизировать `lastAction/lastTime`, не запускать двухкадровый cross-fade.
 
-Для J010 direct-next должен быть применён к marker-пути built-in 9 → built-in 1. В render interpolation при direct-next `p1.blend.from` должен быть пустым, чтобы `drawBattle()` не подхватывал старую атаку между snapshot-ами. При этом explicit return slot3 должен остаться blend-переходом.
+Для J010 direct-next доказан конкретно на marker-пути built-in 9 → built-in 1. В порте практическая точка разделения — ветка автоматического завершения в `stepBattle()` (battle.cpp около 3253–3258): явные вызовы `playSlot()` продолжают использовать ExplicitBlend, автоматический next на idle — DirectNext, а `next == kSlotReturn` по-прежнему вызывает `startAttackReturn()` и сохраняет явный blend.
 
-Перед применением режима ко всем прочим `then` случаям нужно отдельно классифицировать их native setter path: часть `playSlot()` call sites — явная смена action, часть — автоматический next, часть — действия специальных состояний (hit/down/rise/staged/cast). Их нельзя объявлять эквивалентными только потому, что C++ передаёт одинаковый `then`.
+В render interpolation при DirectNext `p1.blend.from` должен быть пустым, чтобы `drawBattle()` не подхватывал старую атаку между snapshot-ами. Состояние `lastAction` при этом должно указывать на новый action, а `lastTime` — на его стартовое время: простой `blend.reset()` с `lastAction=-1` может сломать следующий explicit switch.
+
+До массового применения режима нужно закончить классификацию автоматических `then` вызовов. Staged/cast также откладывают переход на idle; native comments указывают для gene/item path на `_mdl_set_act_motion_nextanm(0)`, но каждый отдельный путь нужно подтвердить. Hit/down/rise/guard и специальные действия тоже не следует автоматически считать одной категорией только по одинаковому значению `then`.
 
 Минимальный набор регрессионных проверок:
 
@@ -398,6 +400,7 @@ Native frame semantics отличаются ещё и на один счётчи
 2. **Explicit attack blend:** обычный переход на slot9 продолжает создавать source/action pair и проходит существующие 2-frame blend assertions.
 3. **Explicit return blend:** slot3/built-in4 сохраняет двухшаговый blend с конечной позой предыдущей атаки; не зацикливает source назад.
 4. **Immediate second switch:** если ещё до следующего actor tick после DirectNext приходит новый explicit action, новый переход должен увидеть idle как текущий `lastAction` и корректно начать новый blend, а не терять его из-за `lastAction == -1`.
+5. **Staged/cast continuation:** после завершения staged/cast clip выполнить ожидаемый native next-action без обратного under-source; при этом сам cast loop и его release/hold должны остаться неизменными.
 
 ### 6.7. Существующие тесты не ловят этот случай
 
@@ -405,7 +408,7 @@ Native frame semantics отличаются ещё и на один счётчи
 
 `engine/tools/pose_blend_test.cpp` покрывает pose/loop/skin и циклические границы, но не проверяет, что automatic next-action после однократного клипа не оставляет старую анимацию в двухкадровом cross-fade.
 
-Нужен regression test для цепочки J010-like: attack duration 35, terminal outgoingTime 35, `then = idle`. Он должен проверять native-equivalent direct next-action: при автоматическом завершении clip старый action не должен продолжать вычисляться как source и интерполироваться назад по циклу. Отдельным тестом сохранить двухшаговый blend для явного `startAttackReturn()`/slot3, где native действительно вызывает `sub_6D5A(..., blend=2)`.
+Нужны regression tests для цепочки J010-like (attack duration 35 → idle DirectNext), явного attack/return cross-fade и staged/cast next-action. Tests должны проверять и logic state, и render interpolation между snapshots.
 
 ## 7. Что уже доказано
 
@@ -432,11 +435,11 @@ Native frame semantics отличаются ещё и на один счётчи
 
 ## 8. Что ещё не доказано / следующий порядок работы
 
-1. Добавить явный native transition mode в actor/action setter path: DirectNext для marker `0x2710`; ExplicitBlend для проверенных вызовов `sub_6D5A`/двухконтроллерных transitions. Не менять C++ до подтверждения границ применения.
+1. Добавить явный DirectNext transition mode для автоматического `then` завершения one-shot в `stepBattle()`; сохранить ExplicitBlend для явных `playSlot()` вызовов и `startAttackReturn()`.
 2. Для DirectNext синхронизировать `a.time`, `blend.lastAction` и `lastTime`, очистить under-source и обеспечить корректный следующий explicit switch до очередного actor tick.
-3. Добавить J010 regression test на slot9 duration35 → built-in1 direct-next: проверить `blend.from == -1`, отсутствие `under()` в обоих render intervals и terminal attack pose → idle frame0.
-4. Отдельными тестами сохранить explicit attack blend и explicit return slot3/built-in4 двухшаговым; return source не должен зацикливаться.
-5. Классифицировать оставшиеся `then`/`playSlot` call sites до массового применения режима: staged/cast/hit/down/rise/guard могут иметь разные native transition paths.
+3. Классифицировать staged/cast continuation и прочие `then` пути по native setter calls, затем распространить DirectNext только на подтверждённые automatic next-action ситуации.
+4. Добавить J010 regression test на slot9 duration35 → built-in1 direct-next: проверить `blend.from == -1`, отсутствие `under()` в обоих render intervals и terminal attack pose → idle frame0.
+5. Отдельными тестами сохранить explicit attack blend и explicit return slot3/built-in4 двухшаговым; staged/cast loops и release тоже должны сохраниться.
 6. Проверить матрицы Figure76/Figure123 в тесте (особенно совпадение attack frame35 и idle frame0); текущие числа получены статической реконструкцией.
 7. После одобренной правки выполнить подходящие автоматические тесты; для пользовательской проверки использовать Windows и Android. iOS-only портирование/проверки не добавлять.
 
@@ -462,4 +465,4 @@ Native frame semantics отличаются ещё и на один счётчи
 - `engine/tools/pose_blend_test.cpp`: текущие pose/loop/skin tests.
 - `engine/src/game/stage_tables.cpp` и `stage_tables.hpp`: `kBattleModelFile`, `kBattleAnimTable`, размеры таблиц.
 
-**Состояние файлов на момент записи:** документ обновляется отдельным docs-коммитом в ветку PR #12. Изменения C++-кода, ресурсов и CI этим коммитом не выполняются.
+**Состояние файлов на момент записи:** документ обновляется отдельными docs-коммитами в ветку PR #12. Изменения C++-кода, ресурсов и CI этим расследованием не выполнялись.
