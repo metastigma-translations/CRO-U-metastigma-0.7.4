@@ -116,6 +116,7 @@ void setBattleCamera(App& app, int id, int actor, bool held) {
     b.cam = id;
     b.camActor = actor;
     b.camHeld = held;
+    b.camMoveFrame = b.camMoveFrames = 0; // a new camera command cancels any in-flight menu travel
     b.camLive = true;
     ++b.camSets;
     if ((r[7] != 0 || r[14] != 0) && (actor >= 0 || actor < -98)) {
@@ -127,6 +128,16 @@ void setBattleCamera(App& app, int id, int actor, bool held) {
             if (b.camDur == 10003) b.camDur = 40;
         }
     }
+}
+
+// Move the target chooser camera over a fixed number of simulation frames. The interpolation
+// is linear, so each frame covers the same fraction of the path (no ease-in / ease-out).
+void beginTargetCameraMove(App& app, int frames = 8) {
+    App::Battle& b = app.battle;
+    b.camMoveFromEye = b.camEye;
+    b.camMoveFromTarget = b.camTarget;
+    b.camMoveFrame = 0;
+    b.camMoveFrames = std::max(1, frames);
 }
 
 
@@ -189,9 +200,31 @@ void stepBattleCamera(App& app) {
             else b.camSnapped = true; // (_Clr_evcv: flag 0x800, cleared after the frame)
         }
     }
-    if (b.camSnapped) b.camEye = b.camWantEye, b.camTarget = b.camWantTarget;
-    b.camEye = b.camEye + (b.camWantEye - b.camEye) * (1.0f / b.camEase);
-    b.camTarget = b.camTarget + (b.camWantTarget - b.camTarget) * (1.0f / b.camEase);
+    if (b.camMoveFrames > 0) {
+        // Latch the destination on the first step; subsequent frames interpolate the same
+        // straight segment at a constant rate, even if the actor's idle pose shifts its anchor.
+        if (b.camMoveFrame == 0) {
+            b.camMoveToEye = b.camWantEye;
+            b.camMoveToTarget = b.camWantTarget;
+        }
+        ++b.camMoveFrame;
+        const float t = std::clamp(float(b.camMoveFrame) / float(b.camMoveFrames), 0.0f, 1.0f);
+        b.camEye = b.camMoveFromEye + (b.camMoveToEye - b.camMoveFromEye) * t;
+        b.camTarget = b.camMoveFromTarget + (b.camMoveToTarget - b.camMoveFromTarget) * t;
+        if (b.camMoveFrame >= b.camMoveFrames) {
+            b.camEye = b.camMoveToEye;
+            b.camTarget = b.camMoveToTarget;
+            b.camMoveFrame = b.camMoveFrames = 0;
+        }
+    } else if (b.camHeld) {
+        // A held target-menu camera tracks its selected actor directly after the transition.
+        b.camEye = b.camWantEye;
+        b.camTarget = b.camWantTarget;
+    } else {
+        if (b.camSnapped) b.camEye = b.camWantEye, b.camTarget = b.camWantTarget;
+        b.camEye = b.camEye + (b.camWantEye - b.camEye) * (1.0f / b.camEase);
+        b.camTarget = b.camTarget + (b.camWantTarget - b.camTarget) * (1.0f / b.camEase);
+    }
 }
 
 // The camera shown this frame: the eased eye and target, and the roll (degrees about the view)
@@ -224,14 +257,14 @@ void cameraForTarget(App& app, int target, bool group, bool cursor) {
     // The target chooser changes both framing and subject. Keep the shown camera alive
     // and ease it toward the selected fighter over several battle ticks; a hard snap here
     // made the first target and every subsequent cursor move visibly jump.
-    b.camEase = 8.0f;
     if (target < 2) setBattleCamera(app, group ? 0x26 + (b.rules.pair ? 1 : 0) : b.rules.pair ? 30 : 28 + target, 0, true); // (_btlord_make_select: a party-wide scope's 0x26 + pair)
     else if (group) setBattleCamera(app, b.formation + 0x26, 2, true);
     else {
         const int size = monsterSize(app, target);
         setBattleCamera(app, size == 1 ? target + 0x1d : size + 0x20, target, true);
     }
-    (void)cursor; // both the initial page and cursor changes use the same smooth transition
+    beginTargetCameraMove(app);
+    (void)cursor; // first target and cursor changes use the same constant-speed transition
 }
 
 
@@ -1320,8 +1353,8 @@ void battleBack(App& app) {
             b.member = 0;
             b.cursor = b.cmdCursor[0]; // (the first member's own cursor)
             ++b.page;
-            b.camEase = 5.0f;
             setBattleCamera(app, 28, 0, true);
+            beginTargetCameraMove(app);
         } else
             battleMenu(app, App::Battle::Top);
         break;
@@ -1332,8 +1365,8 @@ void battleBack(App& app) {
         // Returning from Targets used to restore the command page but leave the camera
         // snapped to the enemy (or cut straight back to the member). Reframe the chooser
         // with the same eased transition, including item/gene target lists.
-        b.camEase = 8.0f;
         setBattleCamera(app, b.rules.pair ? 30 : 28 + b.member, 0, true);
+        beginTargetCameraMove(app);
         if (item) b.pendingItem = 0;
         if (gene) b.pendingGene = 0, b.picks = battleGeneList(app);
         if (item) {

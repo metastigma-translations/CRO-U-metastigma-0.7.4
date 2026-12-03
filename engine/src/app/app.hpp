@@ -929,7 +929,10 @@ struct App {
         bool camLive = false;              // +0xa88 set: btlcamera_prc still runs it
         bool camHeld = false;              // +0xa98: set by a target cursor (its 1/2 easing left alone)
         bool camSnapped = true;            // flag 0x800 this frame: the shown camera cut to the wanted
-        float camEase = 1;                 // +0xfc / +0x100: the shown camera's 1/k a frame
+        float camEase = 1;                 // +0xfc / +0x100: legacy camera chase for non-menu shots
+        int camMoveFrame = 0, camMoveFrames = 0; // constant-speed linear target-menu camera travel
+        cr::Vec3 camMoveFromEye{488, 12, 555}, camMoveFromTarget{500, 4, 498};
+        cr::Vec3 camMoveToEye{488, 12, 555}, camMoveToTarget{500, 4, 498};
         float camRoll = 0;                 // +0xf8: degrees about the view (gluLookAt under flag 0x100)
         int camSets = 0;                   // btlcamera_set calls (the frames between steps: a cut)
         int attackVariant = -1;            // que +0xc: _btlact_attack_init's random(3) for the camera
