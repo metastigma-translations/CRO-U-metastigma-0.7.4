@@ -1,9 +1,9 @@
 # Расследование боевого перехода J010 (Vita → CRO-U)
 
 **Последнее обновление:** 3 декабря 2026  
-**Статус:** продолжается; подтверждены маршрут J010 attack built-in 9 → idle built-in 1, порядок native frame update и конкретное расхождение с портом. Код движка в этой записи не менялся.
+**Статус:** продолжается; подтверждены путь J010 built-in9 → idle built-in1, native marker classes (direct / blended / negative loop-stop) и render-side причина деформации. Код движка в этой записи не менялся.
 
-> **Точка продолжения:** для J010 читать §5.7–§5.9 (native direct-next и независимая iOS сверка), затем §6.2–§6.7 (расхождение, render path, разделение transition modes и тесты). §5.5 описывает другую ветку — подходную атаку с return slot. Не повторять аудит костных каналов: они уже найдены.
+> **Точка продолжения:** для J010 читать §5.7–§5.9 (native direct-next и независимая iOS сверка), затем §6.2–§6.8 (расхождение, render path, три native continuation mode и тесты). §5.5 описывает другую ветку — подходную атаку с return slot. Не повторять аудит костных каналов: они уже найдены.
 
 ## 1. Контекст и контрольные ссылки
 
@@ -381,28 +381,62 @@ Native frame semantics отличаются ещё и на один счётчи
 
 **Важный предел вывода:** не отключать blend для всех вызовов `playSlot()` и не переписывать все `then` переходы одним махом. Вызовы обслуживают разные native situations. Для J010 доказана только конкретная automatic continuation ветка после built-in 9 / marker `0x2710`.
 
-### 6.6. Предлагаемое разделение API (код пока не изменён)
+### 6.6. Три native continuation mode — ключ к правильному API
 
-Сделать тип перехода явным, чтобы одна функция не подменяла разные native setters. Например:
+Важное уточнение по ветке `sub_7188` около `0x739A–0x73E4`: режим следующего action кодируется не самим номером next slot, а полем `DF4` текущего action descriptor. После того как текущий action достиг duration (при `DFA != 1`), оригинал делает:
 
-- **ExplicitBlend** — сохранить текущее `MotionBlend::begin()` для явно запускаемых transitions, включая initial attack и return slot.
-- **DirectNext** — для завершившегося one-shot action, когда `stepBattle()` исполняет сохранённый `then` как автоматический next-action: очистить старый `from`/under-source, установить следующий action на time 0, синхронизировать `lastAction/lastTime`, не запускать двухкадровый cross-fade.
+| Значение `DF4` | Native вызов / поведение | Смысл |
+|---|---|---|
+| `DF4 >= 0x2710` | вычитает `0x2710`, вызывает `sub_6978(actor, DF4 - 0x2710)` | **DirectNext** — освобождает старые blend controllers и напрямую ставит следующий action |
+| `0 <= DF4 < 0x2710` | вызывает `sub_6EBE(actor, DF4, 2, DF6, DF8)` | **BlendedNext** — запускает следующий action через двухшаговый blend |
+| `DF4 < 0` | ветка `0x73DE`, сбрасывает clock / обрабатывает отдельный loop/stop state | **NoNext/Loop** — не вызывает ни direct setter, ни blended next setter |
 
-Для J010 direct-next доказан конкретно на marker-пути built-in 9 → built-in 1. В порте практическая точка разделения — ветка автоматического завершения в `stepBattle()` (battle.cpp около 3253–3258): явные вызовы `playSlot()` продолжают использовать ExplicitBlend, автоматический next на idle — DirectNext, а `next == kSlotReturn` по-прежнему вызывает `startAttackReturn()` и сохраняет явный blend.
+Это следует из фактической последовательности инструкций:
 
-В render interpolation при DirectNext `p1.blend.from` должен быть пустым, чтобы `drawBattle()` не подхватывал старую атаку между snapshot-ами. Состояние `lastAction` при этом должно указывать на новый action, а `lastTime` — на его стартовое время: простой `blend.reset()` с `lastAction=-1` может сломать следующий explicit switch.
+- `0x739A`: загружает `DF4`.
+- `0x73A0`: отрицательное значение уходит в отдельную ветку.
+- `0x73B4–0x73C8`: значения не меньше `0x2710` превращаются в slot index и идут в `sub_6978`.
+- `0x73CA–0x73D8`: остальные неотрицательные значения передаются в `sub_6EBE` с фиксированной blend length = 2 и дополнительными параметрами `DF6/DF8`.
 
-До массового применения режима нужно закончить классификацию автоматических `then` вызовов. Staged/cast также откладывают переход на idle; native comments указывают для gene/item path на `_mdl_set_act_motion_nextanm(0)`, но каждый отдельный путь нужно подтвердить. Hit/down/rise/guard и специальные действия тоже не следует автоматически считать одной категорией только по одинаковому значению `then`.
+Поэтому `then = idle` недостаточно, чтобы определить вид перехода:
+
+- **J010 attack9 → idle1:** call-site `0x1F96C` вызывает `sub_6D5A` с `R3 = 0x2710`; это DirectNext.
+- **Подходной return slot3 → idle1:** call-site `0x20418` вызывает `sub_6D5A` с `R3 = 0`; при завершении это BlendedNext через `sub_6EBE(actor, 0, 2, ...)`.
+- Множество других боевых call-sites `sub_6D5A` также передают `R3 = 0`; они принадлежат blended-next class, а не direct class.
+- `sub_6EBE` при создании следующего action сам ставит новому descriptor `DF4 = -1`, поэтому это не бесконечная цепочка переходов.
+
+### 6.7. Рекомендуемое разделение в порте (код пока не изменён)
+
+Порт должен хранить **continuation mode отдельно от target slot**. Минимально достаточная модель:
+
+- **ExplicitBlend** — смена текущего action, соответствующая native setter-ам с двумя controllers (например `sub_6D5A` / `sub_6EBE`). Сохраняет текущий `MotionBlend::begin()`.
+- **DirectNext** — завершение action с native marker `DF4 >= 0x2710`; очищает старый under-source, ставит новый action без нового cross-fade.
+- **BlendedNext** — завершение action с `0 <= DF4 < 0x2710`; создаёт двухшаговый blend следующего action, как native `sub_6EBE`.
+- **NoNext/Loop** — отрицательный marker; сохраняет loop/stop semantics, не вызывает next setter.
+
+Для J010 доказано: исходный built-in9 имеет DirectNext marker `0x2710`, а target — built-in1. Для явного return built-in4 исходный setter передаёт `DF4 = 0`, следовательно его окончание должно использовать BlendedNext. Это объясняет, почему одинаковый target idle в двух сценариях должен обрабатываться по-разному.
+
+Практическая точка разделения — не безусловное отключение `playSlot()`, а хранение continuation mode у запущенного action и его проверка в ветке окончания `stepBattle()` (battle.cpp около 3253–3258). Явная смена action продолжает использовать ExplicitBlend. На завершении one-shot:
+
+- DirectNext должен сбросить `blend.from`/under-source, установить новый action и синхронизировать `lastAction/lastTime`, чтобы следующий explicit switch корректно увидел текущий idle;
+- BlendedNext должен запустить двухшаговое смешивание;
+- Return slot остаётся отдельной state-machine операцией и не должен терять свои native параметры continuation.
+
+В render interpolation DirectNext обязан убрать старый source до построения следующего snapshot; простой `blend.reset()` с `lastAction = -1` опасен, потому что последующий explicit switch до следующего actor tick может потерять корректное исходное действие.
+
+**Не классифицировать остальные действия только по `then` или имени слота.** Сначала установить continuation marker, который native setter задаёт этому исходному action. Особенно проверить staged/cast/hit/down/rise/guard: их target может быть idle, но native marker может быть DirectNext или BlendedNext в зависимости от конкретного setter call-site.
 
 Минимальный набор регрессионных проверок:
 
-1. **J010 direct-next:** action9 duration35, current time достигает one-shot boundary, marker-next выбирает built-in1. После switch `blend.from == -1`, `under() == nullptr`, `time == 0`; ни первый, ни второй render interval не содержит старый attack как under-source.
-2. **Explicit attack blend:** обычный переход на slot9 продолжает создавать source/action pair и проходит существующие 2-frame blend assertions.
-3. **Explicit return blend:** slot3/built-in4 сохраняет двухшаговый blend с конечной позой предыдущей атаки; не зацикливает source назад.
-4. **Immediate second switch:** если ещё до следующего actor tick после DirectNext приходит новый explicit action, новый переход должен увидеть idle как текущий `lastAction` и корректно начать новый blend, а не терять его из-за `lastAction == -1`.
-5. **Staged/cast continuation:** после завершения staged/cast clip выполнить ожидаемый native next-action без обратного under-source; при этом сам cast loop и его release/hold должны остаться неизменными.
+1. **J010 DirectNext:** action9 duration35 / marker0x2710 → built-in1; отсутствие старого under-source в обоих render intervals.
+2. **BlendedNext:** action/return с marker0 → следующий slot через двухшаговое смешивание.
+3. **ExplicitBlend:** начальный attack/return switch сохраняет ожидаемую пару controllers.
+4. **NoNext/Loop:** negative marker сохраняет исходные loop/hold/restart semantics.
+5. **Immediate second switch:** после DirectNext новый explicit action до следующего actor tick должен корректно видеть текущий idle через `lastAction/lastTime`.
+6. **Staged/cast continuation:** loops, release и последующий next-mode не должны регрессировать.
 
-### 6.7. Существующие тесты не ловят этот случай
+
+### 6.8. Существующие тесты не ловят этот случай
 
 `engine/tools/battle_animation_test.cpp` проверяет примирование blend и базовую sequence blend с маленькими временами; там нет проверки завершения one-shot с terminal time, последующего auto-next и render interpolation между snapshots.
 
@@ -426,7 +460,9 @@ Native frame semantics отличаются ещё и на один счётчи
 - [x] Vita `sub_6978` не создаёт новый двухконтроллерный blend: очищает прежние blend controllers, сбрасывает action descriptor и ставит следующий action через `sub_D83B6`.
 - [x] Порт выбирает J010 slot9 как in-place action; `then` задан как idle, не return.
 - [x] Порт для automatic next-action J010 вызывает `playSlot()` и создаёт cross-fade, которого нет в найденной native marker ветке.
-- [x] В порте единый `playSlot()` смешивает explicit blend и automatic next-action; требуется разделение, но область DirectNext для прочих call sites ещё не классифицирована.
+- [x] В native marker `DF4` отличает DirectNext (`>=0x2710`) от BlendedNext (`0..0x270F`) и отрицательной loop/stop ветки.
+- [x] J010 action9 source marker — `0x2710`; return slot3 source marker — `0`.
+- [x] Порт `Actor::then` пока хранит только target slot и не кодирует marker class; поэтому одного `then` недостаточно для эквивалентного native continuation.
 - [x] Порт интерполирует в первом render interval source frame34→35, затем оборачивает source time 35→1 и интерполирует его при падающем, но ненулевом старом весе.
 - [x] Attack9 terminal frame35 и idle1 frame0 почти идентичны по Figure76/Figure123 skin matrices.
 - [x] Обратный source проход terminal frame35→frame1 резко меняет Figure76/Figure123 pose.
@@ -435,12 +471,12 @@ Native frame semantics отличаются ещё и на один счётчи
 
 ## 8. Что ещё не доказано / следующий порядок работы
 
-1. Добавить явный DirectNext transition mode для автоматического `then` завершения one-shot в `stepBattle()`; сохранить ExplicitBlend для явных `playSlot()` вызовов и `startAttackReturn()`.
-2. Для DirectNext синхронизировать `a.time`, `blend.lastAction` и `lastTime`, очистить under-source и обеспечить корректный следующий explicit switch до очередного actor tick.
-3. Классифицировать staged/cast continuation и прочие `then` пути по native setter calls, затем распространить DirectNext только на подтверждённые automatic next-action ситуации.
-4. Добавить J010 regression test на slot9 duration35 → built-in1 direct-next: проверить `blend.from == -1`, отсутствие `under()` в обоих render intervals и terminal attack pose → idle frame0.
-5. Отдельными тестами сохранить explicit attack blend и explicit return slot3/built-in4 двухшаговым; staged/cast loops и release тоже должны сохраниться.
-6. Проверить матрицы Figure76/Figure123 в тесте (особенно совпадение attack frame35 и idle frame0); текущие числа получены статической реконструкцией.
+1. Добавить в Actor/action state поле continuation mode отдельно от `then` target: DirectNext / BlendedNext / NoNextLoop; ExplicitBlend остаётся способом немедленного запуска action.
+2. Подтвердить call-site marker для каждого action family и записать его в mode при старте action: для J010 slot9 = `0x2710`, для return slot3 = `0`.
+3. Для DirectNext синхронизировать `a.time`, `blend.lastAction` и `lastTime`, очистить under-source и сохранить корректность следующего explicit switch до очередного actor tick.
+4. Для BlendedNext запускать двухшаговый transition с целевым slot и дополнительными native-параметрами; проверить, нужно ли хранить DF6/DF8 аналоги.
+5. Добавить regression tests для J010 DirectNext, marker0 BlendedNext, ExplicitBlend, negative-marker loop/hold и немедленного второго switch.
+6. Проверить матрицы Figure76/Figure123 в тесте (attack terminal и idle samples почти совпадают; обратный source playback резко отклоняется); текущие числа получены статической реконструкцией.
 7. После одобренной правки выполнить подходящие автоматические тесты; для пользовательской проверки использовать Windows и Android. iOS-only портирование/проверки не добавлять.
 
 ## 9. Запреты на повторные ложные заходы
@@ -448,6 +484,8 @@ Native frame semantics отличаются ещё и на один счётчи
 - Не возвращаться к предположению, что у костей 52/54/68 отсутствуют каналы: в j010 они присутствуют.
 - Не менять геометрию Figure76/Figure123, пока не доказана ошибка данных или skin map.
 - Не трактовать `0x2710` как команду «перейти в return4»: у J010 он ведёт через `sub_6978(actor,0)` к built-in1.
+- Не применять DirectNext ко всем `then` transitions: marker 0 вызывает `sub_6EBE` с двухшаговым blend.
+- Не сводить отрицательные marker values к обычному `then = -1`: в native это отдельная loop/stop ветка.
 - Не считать слот3/built-in4 штатным продолжением J010 slot9: слот9 выбран как in-place и завершается idle.
 - Не утверждать, что `sub_1C852` всегда выбирает action4: выбор зависит от флагов.
 - Не переносить адреса Vita на iOS Mach-O только по совпадению функций; это отдельный исполняемый образ.
