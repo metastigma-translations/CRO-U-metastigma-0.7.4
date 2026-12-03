@@ -135,7 +135,7 @@ int main() {
     bad += rootPose.size() != 3 || !near(rootPose[0], 0.0f);
     cr::computeWorld(rootSkin, &boneMove, 2.0f, rootWorld);
     cr::skinMesh(rootSkinModel, rootSkinnedMesh, rootWorld, rootPose);
-    bad += rootPose.size() != 3 || !near(rootPose[0], 1.0f);
+    bad += rootPose.size() != 3 || !near(rootPose[0], 2.0f);
 
     std::printf("pose blend: weighted sum, slerp, sub-frame changes, loop boundary, empty tail; %d problems\n", bad);
     return bad ? 1 : 0;

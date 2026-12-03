@@ -291,7 +291,8 @@ void skinMesh(const Model& model, const Mesh& mesh, const std::vector<Mat4>& wor
         std::vector<Mat4> palette(mesh.boneNodes.size());
         for (size_t b = 0; b < palette.size(); ++b) {
             const int node = mesh.boneNodes[b];
-            palette[b] = (node >= 0 && node < int(world.size()) && node < int(skel.restWorldInverse.size()))
+            palette[b] = (node >= 0 && node < int(world.size()) && node < int(skel.restWorld.size()) &&
+                             node < int(skel.restWorldInverse.size()))
                              ? world[node] * skel.restWorldInverse[node] * attachRest
                              : attachAnim;
         }
