@@ -56,6 +56,7 @@ void actorLoopRange(App& app, const App::Battle::Actor& a, float& start, float& 
 
 void setSlot(App& app, App::Battle::Actor& a, int slot, int then, bool blendChange, bool directNext) {
     const float outgoingTime = a.time;
+    const int outgoingAction = a.action, outgoingNextSlot = a.then;
     float outgoingLoopStart = -1.0f, outgoingLoopEnd = -1.0f;
     actorLoopRange(app, a, outgoingLoopStart, outgoingLoopEnd);
     const LoadedModel& lm = app.battle.models[a.model];
@@ -78,7 +79,9 @@ void setSlot(App& app, App::Battle::Actor& a, int slot, int then, bool blendChan
         a.blend.begin(a.action, outgoingTime, lm.actions, outgoingLoopStart, outgoingLoopEnd);
         // The attack has played once. During the return-slot cross-fade, keep its final
         // authored pose instead of letting MotionBlend::step wrap it to frame zero.
-        if (a.slot == btlui::kSlotReturn) a.blend.holdFromAtEnd(lm.actions);
+        if (a.slot == btlui::kSlotReturn ||
+            cr::battleHoldFinishedOneShotForIdle(outgoingNextSlot, btlui::kSlotIdle, outgoingAction, outgoingTime, lm.actions))
+            a.blend.holdFromAtEnd(lm.actions);
     } else if (!blendChange && a.action >= 0) {
         a.blend.setDirect(a.action);
     }

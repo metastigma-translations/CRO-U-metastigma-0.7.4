@@ -25,6 +25,17 @@ int main() {
     invalidWindow.moveEnd = 7;
     problems += invalidWindow.hasMoveWindow();
 
+    // A finished return animation whose next slot is idle must keep its final crouched pose
+    // as the outgoing side of the get-up blend; otherwise the source clock wraps to frame 0.
+    std::vector<cr::Action> returnActions(2);
+    returnActions[0].duration = 18.0f;
+    returnActions[1].duration = 24.0f;
+    problems += !cr::battleHoldFinishedOneShotForIdle(0, 0, 0, 18.0f, returnActions);
+    problems += cr::battleHoldFinishedOneShotForIdle(0, 0, 0, 17.0f, returnActions);
+    problems += cr::battleHoldFinishedOneShotForIdle(3, 0, 0, 18.0f, returnActions);
+    problems += cr::battleHoldFinishedOneShotForIdle(0, 0, -1, 18.0f, returnActions);
+    problems += cr::battleHoldFinishedOneShotForIdle(0, 0, 4, 18.0f, returnActions);
+
     // btlact_attack_init: an opposing target and a non-empty move window enable the approach.
     problems += cr::battleApproachEnabled(false, startsAtZero);
     problems += !cr::battleApproachEnabled(true, startsAtZero);

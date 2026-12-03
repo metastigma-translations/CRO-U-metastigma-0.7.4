@@ -68,6 +68,14 @@ struct BattleAnim {
 inline bool battleApproachEnabled(bool opposingTarget, const BattleAnim& animation) {
     return opposingTarget && animation.hasMoveWindow();
 }
+
+// Keep a completed one-shot's final pose under the idle blend instead of wrapping to frame 0.
+inline bool battleHoldFinishedOneShotForIdle(int outgoingNextSlot, int idleSlot, int outgoingAction,
+                                             float outgoingTime, const std::vector<Action>& actions) {
+    if (outgoingNextSlot != idleSlot || outgoingAction < 0 || outgoingAction >= int(actions.size())) return false;
+    const float duration = actions[size_t(outgoingAction)].duration;
+    return duration > 0.0f && outgoingTime >= std::max(duration, 1.0f);
+}
 constexpr int kBattleAnimSlots = 16; // 13 for most models, up to 15 for the bosses
 
 // A battle camera (sys.evt section 15, 32 bytes; btlcamera_set): eye and target in stage units

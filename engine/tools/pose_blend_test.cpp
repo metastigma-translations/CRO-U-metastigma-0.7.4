@@ -76,6 +76,16 @@ int main() {
     float returningTime = 0.0f;
     bad += !returning.step(1, returningTime, 1.0f, returnActions) || !near(returning.fromTime, 34.0f) ||
            !returning.holdFromEnd;
+    // Return -> idle after the backward hop: hold the last crouched return frame
+    // through the get-up cross-fade, rather than wrapping the outgoing return to frame 0.
+    std::vector<cr::Action> getUpActions = acts;
+    getUpActions[0].duration = 18.0f;
+    cr::MotionBlend getUp;
+    getUp.lastAction = 0;
+    getUp.begin(1, 18.0f, getUpActions);
+    getUp.holdFromAtEnd(getUpActions);
+    float idleTime = 0.0f;
+    bad += !getUp.step(1, idleTime, 1.0f, getUpActions) || !near(getUp.fromTime, 17.0f) || !getUp.holdFromEnd;
     cr::MotionBlend wrapping;
     wrapping.lastAction = 0;
     wrapping.begin(1, 34.0f, returnActions);

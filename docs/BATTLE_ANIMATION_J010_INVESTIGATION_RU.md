@@ -597,3 +597,10 @@ Native frame semantics отличаются ещё и на один счётчи
 - `sys.evt` camera records used by the target chooser (IDs `0x1d`–`0x35`) are static: `raw[7]` and `raw[14]` are zero. The visible travel is therefore supplied by the PR's own `beginTargetCameraMove`, not by a camera-authored turn/move duration.
 - The initial implementation used a straight 8-tick segment with constant velocity, which produced a hard launch and stop. It now uses 12 simulation ticks (0.6 s at 20 Hz) and smoothstep progress `t²(3−2t)`.
 - The shared `targetCameraProgress` helper is tested for monotonicity, endpoints, midpoint symmetry and eased first/last samples. Actor approach and attack movement windows are unchanged.
+## 15. Остаточный скачок при вставании после отскока (return -> idle)
+
+- Уточнённая фаза дефекта: не вход в return и не сам отскок назад, а момент, когда завершившийся return-slot передаёт управление idle-slot и персонаж встаёт из приседа.
+- В `stepBattle` return заканчивается по `a.then == kSlotIdle`; `playSlot(idle)` создаёт cross-fade с последнего кадра return. Но прежний `setSlot` включал `holdFromAtEnd()` только при входе в return. Поэтому `MotionBlend::step()` мог увеличить исходный return clock и выполнить `fmod(duration)`, подменив последний присевший кадр первым кадром return прямо во время вставания.
+- Fix: при переходе завершившегося одноразового действия в idle определяется outgoing action / `then` / время. Если исходный клип действительно достиг длительности и его continuation — idle, последний исходный кадр удерживается на всём cross-fade. Удержание не включается при досрочном прерывании клипа и не меняет цикл/отскок.
+- Added predicate coverage in `battle_animation_test.cpp` and a `MotionBlend` terminal-frame regression named for the return-to-idle get-up transition in `pose_blend_test.cpp`.
+- Attack approach, return movement window, retreat timing and camera timing are unchanged by this fix.
