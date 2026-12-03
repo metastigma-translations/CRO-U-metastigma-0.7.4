@@ -85,6 +85,12 @@ int main() {
     bad += !mb.step(1, time, 1, acts) || mb.under(acts) != &acts[0] || !near(mb.fromTime, 4) || !near(mb.weight(), 0.5f);
     bad += !mb.step(1, time, 1, acts) || mb.under(acts) || time != 0; // the new alone, still at its first frame
     bad += mb.step(1, time, 1, acts) || !near(mb.lag(), 2);          // then it runs (the caller advances it)
+    // An action change detected by step() itself must clear the return-only hold mode.
+    cr::MotionBlend autoSwitch;
+    autoSwitch.lastAction = 0;
+    autoSwitch.holdFromEnd = true;
+    float autoSwitchTime = 5.0f;
+    bad += !autoSwitch.step(1, autoSwitchTime, 0.0f, returnActions) || autoSwitch.holdFromEnd;
     // sub-frame updates: blended for the first frame's length only
     cr::MotionBlend fine;
     time = 0;

@@ -557,3 +557,14 @@ Native frame semantics отличаются ещё и на один счётчи
 - `engine/src/game/stage_tables.cpp` и `stage_tables.hpp`: `kBattleModelFile`, `kBattleAnimTable`, размеры таблиц.
 
 **Состояние файлов на момент записи:** C++ fix находится в ветке PR #12. Этот коммит меняет только MD; ресурсы игры не изменяются.
+
+## 12. Удержание конечной позы при переходе в return-slot
+
+**3 декабря 2026 — исправление добавлено в HEAD PR #12 (`13ada0c773fcb638f3fce4c2b5b9979d656f99bc`).**
+
+- Причина рывка: `startAttackReturn()` создаёт cross-fade с исходной атакой на её terminal frame. Старый код ограничивал `fromTime` до `duration - 1`, но уже следующий `MotionBlend::step()` прибавлял кадр и выполнял `fmod(duration)`. Для атаки длиной 35 кадров исходная поза перескакивала с frame 34 на frame 0, пока ещё участвовала в render blend.
+- Исправление: `MotionBlend::holdFromAtEnd()` включает удержание terminal frame только у исходного action перехода в `kSlotReturn`. Пока blend активен, `fromTime` остаётся равным последнему авторскому кадру; после завершения режима флаг очищается.
+- Обычные циклические переходы не меняются: без `holdFromEnd` исходный action по-прежнему зацикливается через `fmod`.
+- Regression coverage: 35-frame one-shot остаётся на frame 34 во время return blend; обычный cross-fade продолжает wrap; дополнительная проверка очищает hold-режим при самостоятельном обнаружении смены action через `MotionBlend::step()`.
+- Логика подхода к цели не менялась.
+- Автоматический CI по предыдущему HEAD: [run #516](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/actions/runs/47180589000). Состояние и результат запуска нужно проверять отдельно; сборка и in-game runtime не объявляются проверенными по одному лишь diff.

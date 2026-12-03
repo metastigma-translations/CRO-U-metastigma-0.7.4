@@ -238,6 +238,8 @@ bool MotionBlend::step(int action, float& time, float frames, const std::vector<
         const bool blend = lastAction >= 0 && lastAction < int(actions.size()) && action >= 0 && action < int(actions.size());
         from = blend ? lastAction : -1, fromTime = lastTime, since = blend ? 0 : kFrames, changed = blend;
         length = kFrames, holdTime = 0, holdFromEnd = false;
+        length = kFrames, holdTime = 0;
+        holdFromEnd = false;
         lastAction = action;
         if (blend) time = 0;
         lastTime = time;
