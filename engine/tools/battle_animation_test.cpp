@@ -65,6 +65,20 @@ int main() {
         cr::orbitBattleCamera(rearEye, rearTarget, pairEye, pairTarget, 0.5f, eye, target);
         const float pairYaw = std::atan2(eye[0] - target[0], eye[2] - target[2]) * 57.2957795131f;
         problems += pairYaw > -85.0f || pairYaw < -105.0f;
+
+        // The return to Solo / Pair must retrace the same radial path in reverse.
+        // Check every one of the 12 eased simulation ticks, including both endpoints.
+        for (int frame = 0; frame <= 12; ++frame) {
+            const float forward = cr::targetCameraProgress(frame, 12);
+            const float reverse = cr::targetCameraProgress(12 - frame, 12);
+            std::array<float, 3> forwardEye{}, forwardTarget{}, reverseEye{}, reverseTarget{};
+            cr::orbitBattleCamera(rearEye, rearTarget, frontEye, frontTarget, forward, forwardEye, forwardTarget);
+            cr::orbitBattleCamera(frontEye, frontTarget, rearEye, rearTarget, reverse, reverseEye, reverseTarget);
+            for (int axis = 0; axis < 3; ++axis) {
+                problems += std::fabs(forwardEye[size_t(axis)] - reverseEye[size_t(axis)]) > 1e-3f;
+                problems += std::fabs(forwardTarget[size_t(axis)] - reverseTarget[size_t(axis)]) > 1e-3f;
+            }
+        }
     }
 
     // Target-menu camera move: monotonic smoothstep with zero-velocity endpoints.

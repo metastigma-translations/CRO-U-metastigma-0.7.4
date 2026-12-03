@@ -84,7 +84,7 @@ struct BattleCamera {
     int16_t raw[16] = {};
 };
 
-// Target-menu camera travel uses a fixed simulation-frame duration with smooth start/stop.
+// Battle-menu camera travel uses a fixed simulation-frame duration with smooth start/stop.
 inline float targetCameraProgress(int frame, int frames) {
     if (frames <= 0) return 1.0f;
     const float t = std::clamp(float(frame) / float(frames), 0.0f, 1.0f);

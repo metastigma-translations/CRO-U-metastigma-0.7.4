@@ -156,9 +156,9 @@ void setBattleCamera(App& app, int id, int actor, bool held) {
     }
 }
 
-// Move the target chooser camera over 12 simulation frames (0.6 s at 20 Hz).
-// Smooth start/stop avoids the abrupt constant-velocity launch and stop of the first draft.
-void beginTargetCameraMove(App& app, int frames = 12) {
+// Move between adjacent Solo member command framings over 12 simulation frames.
+// Solo / Pair and target-selection transitions use the spherical orbit below.
+void beginBattleCameraLinearMove(App& app, int frames = 12) {
     App::Battle& b = app.battle;
     b.camMoveFromEye = b.camEye;
     b.camMoveFromTarget = b.camTarget;
@@ -167,8 +167,8 @@ void beginTargetCameraMove(App& app, int frames = 12) {
     b.camMoveOrbit = false;
 }
 
-// The Solo / Pair command camera moves from the wide rear formation view to the close front view.
-// Travel around the party over the same 12 eased ticks rather than crossing straight through it.
+// Use a 12-tick eased spherical orbit for Solo / Pair framing and target selection.
+// The same path is used in reverse when returning to the previous menu framing.
 void beginBattleCameraOrbit(App& app, int frames = 12) {
     App::Battle& b = app.battle;
     b.camMoveFromEye = b.camEye;
@@ -187,7 +187,8 @@ void beginBattleCameraOrbit(App& app, int frames = 12) {
 // once) but 10001 / 10002 hold and 0x48 turns on for ever. Unless set `held` (a target cursor's: 1/2),
 // the shown eye and target chase the wanted by a fifth a frame for the formation (< 0x0e), victory
 // (0x45..0x47), cast (0x49..0x5c) and 0x21b cameras once their count passes 1, and cut for the rest.
-// Target-menu camera travel is handled separately below as a fixed-duration linear interpolation.
+// Menu camera travel is handled separately below: an eased radial orbit, or the
+// short linear hand-off between Solo members' command framings.
 void stepBattleCamera(App& app) {
     App::Battle& b = app.battle;
     b.camSnapped = false;
@@ -240,8 +241,8 @@ void stepBattleCamera(App& app) {
         }
     }
     if (b.camMoveFrames > 0) {
-        // Latch the destination once, then use a smooth 12-tick path. Solo / Pair uses a
-        // spherical orbit; target selection keeps the existing straight eased transition.
+        // Latch the destination once, then use a smooth 12-tick path. Solo / Pair and
+        // target selection orbit; only the member-to-member command hand-off is linear.
         if (b.camMoveFrame == 0) {
             b.camMoveToEye = b.camWantEye;
             b.camMoveToTarget = b.camWantTarget;
@@ -306,7 +307,7 @@ int enemyCameraSlot(const App& app, int fighter) {
 void cameraForTarget(App& app, int target, bool group, bool cursor) {
     App::Battle& b = app.battle;
     // The target chooser changes both framing and subject. Keep the shown camera alive
-    // and ease it toward the selected fighter over several battle ticks; a hard snap here
+    // and orbit it toward the selected fighter over 12 battle ticks; a hard snap here
     // made the first target and every subsequent cursor move visibly jump.
     if (target < 2) setBattleCamera(app, group ? 0x26 + (b.rules.pair ? 1 : 0) : b.rules.pair ? 30 : 28 + target, 0, true); // (_btlord_make_select: a party-wide scope's 0x26 + pair)
     else if (group) setBattleCamera(app, b.formation + 0x26, 2, true);
@@ -314,8 +315,8 @@ void cameraForTarget(App& app, int target, bool group, bool cursor) {
         const int size = monsterSize(app, target);
         setBattleCamera(app, size == 1 ? target + 0x1d : size + 0x20, target, true);
     }
-    beginTargetCameraMove(app);
-    (void)cursor; // first target and cursor changes use the same constant-speed transition
+    beginBattleCameraOrbit(app);
+    (void)cursor; // first target and cursor changes use the same 12-tick radial orbit
 }
 
 
@@ -1157,8 +1158,11 @@ void battleMenu(App& app, App::Battle::Menu menu) {
     // until "Run from battle?" replaces it)
     if (menu != App::Battle::Targets && b.bannerFrames > (1 << 19)) setBanner(app, "");
     // the camera: the field of battle for the first menu, the member (or the pair) choosing
-    if (menu == App::Battle::Top || menu == App::Battle::EscapeAsk) setBattleCamera(app, b.formation + 12);
-    else if (menu == App::Battle::Commands) {
+    if (menu == App::Battle::Top || menu == App::Battle::EscapeAsk) {
+        setBattleCamera(app, b.formation + 12);
+        // Returning from Solo / Pair reverses the same orbit back to the wide formation view.
+        if (menu == App::Battle::Top && previousMenu == App::Battle::Commands) beginBattleCameraOrbit(app);
+    } else if (menu == App::Battle::Commands) {
         setBattleCamera(app, b.rules.pair ? 30 : 28 + b.member);
         if (previousMenu == App::Battle::Top) beginBattleCameraOrbit(app);
         btlvoice::command(app, b.rules.pair ? 0 : b.member); // __menub_mainPrc: the member's line
@@ -1407,7 +1411,7 @@ void battleBack(App& app) {
             b.cursor = b.cmdCursor[0]; // (the first member's own cursor)
             ++b.page;
             setBattleCamera(app, 28, 0, true);
-            beginTargetCameraMove(app);
+            beginBattleCameraLinearMove(app);
         } else
             battleMenu(app, App::Battle::Top);
         break;
@@ -1415,11 +1419,10 @@ void battleBack(App& app) {
         const bool item = b.pendingItem != 0, gene = b.pendingGene != 0;
         const int chosen = item ? b.pendingItem : b.pendingGene;
         battleMenu(app, item ? App::Battle::Items : gene ? App::Battle::Genes : App::Battle::Commands);
-        // Returning from Targets used to restore the command page but leave the camera
-        // snapped to the enemy (or cut straight back to the member). Reframe the chooser
-        // with the same eased transition, including item/gene target lists.
+        // Returning from Targets restores the command framing along the reverse radial arc,
+        // including item/gene target lists.
         setBattleCamera(app, b.rules.pair ? 30 : 28 + b.member, 0, true);
-        beginTargetCameraMove(app);
+        beginBattleCameraOrbit(app);
         if (item) b.pendingItem = 0;
         if (gene) b.pendingGene = 0, b.picks = battleGeneList(app);
         if (item) {
