@@ -592,3 +592,8 @@ Native frame semantics отличаются ещё и на один счётчи
 - Fix: before interpolating an Euler track, compare the ordinary representation with the equivalent Tait–Bryan representation `(first + 0.5, 0.5 - middle, last + 0.5)` for the track's axis order, wrap both near the previous sample, and interpolate the closer representation. The same helper is used by normal and looped track sampling.
 - Regression test uses the actual frame-4/frame-5 values from `j010.bin`, compares the resulting rotation matrices, and verifies that the midpoint stays within 4 degrees of either endpoint.
 - This patch does not touch attack approach, target position, move windows or attack timing.
+## 14. Smягчение перехода камеры выбора цели
+
+- `sys.evt` camera records used by the target chooser (IDs `0x1d`–`0x35`) are static: `raw[7]` and `raw[14]` are zero. The visible travel is therefore supplied by the PR's own `beginTargetCameraMove`, not by a camera-authored turn/move duration.
+- The initial implementation used a straight 8-tick segment with constant velocity, which produced a hard launch and stop. It now uses 12 simulation ticks (0.6 s at 20 Hz) and smoothstep progress `t²(3−2t)`.
+- The shared `targetCameraProgress` helper is tested for monotonicity, endpoints, midpoint symmetry and eased first/last samples. Actor approach and attack movement windows are unchanged.

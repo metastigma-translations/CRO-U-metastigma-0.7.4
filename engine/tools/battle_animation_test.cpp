@@ -32,6 +32,22 @@ int main() {
     problems += cr::battleApproachEnabled(true, noWindow);
     problems += cr::battleApproachEnabled(true, invalidWindow);
 
+    // Target-menu camera move: monotonic smoothstep with zero-velocity endpoints.
+    {
+        const int frames = 12;
+        float previous = cr::targetCameraProgress(0, frames);
+        problems += std::fabs(previous) > 1e-6f;
+        for (int i = 1; i <= frames; ++i) {
+            const float p = cr::targetCameraProgress(i, frames);
+            problems += p < previous || p < 0.0f || p > 1.0f;
+            previous = p;
+        }
+        problems += std::fabs(previous - 1.0f) > 1e-6f;
+        problems += std::fabs(cr::targetCameraProgress(frames / 2, frames) - 0.5f) > 1e-6f;
+        problems += cr::targetCameraProgress(1, frames) >= (1.0f / frames);
+        problems += cr::targetCameraProgress(frames - 1, frames) <= (float(frames - 1) / frames);
+    }
+
     // Motion changes are primed at the slot change, before the next 20 Hz actor update.
     // The cross-fade must begin half old / half new, reach the new first frame on its
     // second sample, and only then advance the new action's clock.

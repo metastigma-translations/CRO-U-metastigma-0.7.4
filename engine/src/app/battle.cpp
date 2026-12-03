@@ -150,9 +150,9 @@ void setBattleCamera(App& app, int id, int actor, bool held) {
     }
 }
 
-// Move the target chooser camera over a fixed number of simulation frames. The interpolation
-// is linear, so each frame covers the same fraction of the path (no ease-in / ease-out).
-void beginTargetCameraMove(App& app, int frames = 8) {
+// Move the target chooser camera over 12 simulation frames (0.6 s at 20 Hz).
+// Smooth start/stop avoids the abrupt constant-velocity launch and stop of the first draft.
+void beginTargetCameraMove(App& app, int frames = 12) {
     App::Battle& b = app.battle;
     b.camMoveFromEye = b.camEye;
     b.camMoveFromTarget = b.camTarget;
@@ -229,7 +229,7 @@ void stepBattleCamera(App& app) {
             b.camMoveToTarget = b.camWantTarget;
         }
         ++b.camMoveFrame;
-        const float t = std::clamp(float(b.camMoveFrame) / float(b.camMoveFrames), 0.0f, 1.0f);
+        const float t = cr::targetCameraProgress(b.camMoveFrame, b.camMoveFrames);
         b.camEye = b.camMoveFromEye + (b.camMoveToEye - b.camMoveFromEye) * t;
         b.camTarget = b.camMoveFromTarget + (b.camMoveToTarget - b.camMoveFromTarget) * t;
         if (b.camMoveFrame >= b.camMoveFrames) {
