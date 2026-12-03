@@ -238,8 +238,6 @@ bool MotionBlend::step(int action, float& time, float frames, const std::vector<
         const bool blend = lastAction >= 0 && lastAction < int(actions.size()) && action >= 0 && action < int(actions.size());
         from = blend ? lastAction : -1, fromTime = lastTime, since = blend ? 0 : kFrames, changed = blend;
         length = kFrames, holdTime = 0, holdFromEnd = false;
-        length = kFrames, holdTime = 0;
-        holdFromEnd = false;
         lastAction = action;
         if (blend) time = 0;
         lastTime = time;
@@ -258,18 +256,36 @@ bool MotionBlend::step(int action, float& time, float frames, const std::vector<
         if (d > 0) fromTime = std::min(fromTime, std::max(d - 1.0f, 0.0f));
     } else {
         fromTime += frames;
-        if (d > 0 && fromTime >= d) fromTime = std::fmod(fromTime, d);
+        if (fromLoopEnd > fromLoopStart) {
+            const float length = fromLoopEnd - fromLoopStart;
+            if (fromTime >= fromLoopEnd) fromTime = fromLoopStart + std::fmod(fromTime - fromLoopStart, length);
+        } else if (d > 0 && fromTime >= d) {
+            fromTime = std::fmod(fromTime, d);
+        }
     }
     since += frames;
     if (since >= length) {
         from = -1;
         holdFromEnd = false;
+        fromLoopStart = fromLoopEnd = -1.0f;
         lastTime = time;
         return false;
     }
     time = holdTime;
     lastTime = time;
     return true;
+}
+
+float interpolateLoopedTime(float from, float to, float alpha, float loopStart, float loopEnd) {
+    if (loopEnd > loopStart && to < from) {
+        const float wrapped = (loopEnd - from) + (to - loopStart);
+        if (wrapped >= 0.0f && wrapped <= 1.0f) {
+            float t = from + wrapped * std::clamp(alpha, 0.0f, 1.0f);
+            if (t >= loopEnd) t = loopStart + (t - loopEnd);
+            return t;
+        }
+    }
+    return from + (to - from) * alpha;
 }
 
 void computeWorld(const Skeleton& skel, const Action* action, float time, std::vector<Mat4>& world, float loopStart, float loopEnd) {

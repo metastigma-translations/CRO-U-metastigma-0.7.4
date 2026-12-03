@@ -52,9 +52,12 @@ int realSlot(const LoadedModel& lm, int slot) {
     return slot;
 }
 
+void actorLoopRange(App& app, const App::Battle::Actor& a, float& start, float& end);
+
 void setSlot(App& app, App::Battle::Actor& a, int slot, int then, bool blendChange, bool directNext) {
     const float outgoingTime = a.time;
-    const LoadedModel& lm = app.battle.models[a.model];
+    float outgoingLoopStart = -1.0f, outgoingLoopEnd = -1.0f;
+    actorLoopRange(app, a, outgoingLoopStart, outgoingLoopEnd);    const LoadedModel& lm = app.battle.models[a.model];
     slot = realSlot(lm, slot);
     a.slot = slot;
     a.action = battleAction(lm, slot);
@@ -71,7 +74,7 @@ void setSlot(App& app, App::Battle::Actor& a, int slot, int then, bool blendChan
         // The slot changes before stepBattle reaches this actor again (startTurn may change
         // the commander's motion later in the same logic tick). Prime the 2-frame blend now,
         // so the first rendered pose is already blended instead of showing one raw new frame.
-        a.blend.begin(a.action, outgoingTime, lm.actions);
+        a.blend.begin(a.action, outgoingTime, lm.actions, outgoingLoopStart, outgoingLoopEnd);
         // The attack has played once. During the return-slot cross-fade, keep its final
         // authored pose instead of letting MotionBlend::step wrap it to frame zero.
         if (a.slot == btlui::kSlotReturn) a.blend.holdFromAtEnd(lm.actions);
@@ -3800,10 +3803,13 @@ void drawBattle(App& app, float dt) {
                     // transition changes weight in visible 50% steps on 60/120 Hz displays.
                     if (p0.blend.from >= 0 && p0.blend.from == p1.blend.from &&
                         p0.blend.lastAction == p1.blend.lastAction && p0.blend.length == p1.blend.length &&
-                        p1.blend.since > p0.blend.since && p1.blend.since - p0.blend.since <= 1.0f) {
+                        p0.blend.fromLoopStart == p1.blend.fromLoopStart && p0.blend.fromLoopEnd == p1.blend.fromLoopEnd &&
+                        p0.blend.holdFromEnd == p1.blend.holdFromEnd && p1.blend.since > p0.blend.since &&
+                        p1.blend.since - p0.blend.since <= 1.0f) {
                         a.blend = p1.blend;
                         a.blend.since = p0.blend.since + (p1.blend.since - p0.blend.since) * bk;
-                        a.blend.fromTime = p0.blend.fromTime + (p1.blend.fromTime - p0.blend.fromTime) * bk;
+                        a.blend.fromTime = cr::interpolateLoopedTime(p0.blend.fromTime, p1.blend.fromTime, bk,
+                                                                     p1.blend.fromLoopStart, p1.blend.fromLoopEnd);
                     }
                 } else if (p1.action >= 0 && p1.blend.from == p0.action &&
                            p1.blend.lastAction == p1.action && p1.blend.since <= 1e-4f && p1.blend.length > 0) {
@@ -3814,6 +3820,13 @@ void drawBattle(App& app, float dt) {
                     const float fromDelta = p1.blend.fromTime - p0.time;
                     if (fromDelta >= 0.0f && fromDelta <= 1.0f)
                         a.blend.fromTime = p0.time + fromDelta * bk;
+                    else if (fromDelta < 0.0f && p1.blend.fromLoopEnd > p1.blend.fromLoopStart) {
+                        const float wrapped = (p1.blend.fromLoopEnd - p0.time) +
+                                              (p1.blend.fromTime - p1.blend.fromLoopStart);
+                        if (wrapped >= 0.0f && wrapped <= 1.0f)
+                            a.blend.fromTime = cr::interpolateLoopedTime(p0.time, p1.blend.fromTime, bk,
+                                                                         p1.blend.fromLoopStart, p1.blend.fromLoopEnd);
+                    }
                 }
             }
         }

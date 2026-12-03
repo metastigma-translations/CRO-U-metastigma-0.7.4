@@ -34,16 +34,19 @@ struct MotionBlend {
     float holdTime = 0;     // the frame the new action holds through the change (Anim2's start frame)
     bool changed = false;   // the current action came in through a change (and lags it)
     bool holdFromEnd = false; // keep a one-shot's terminal outgoing pose during a return blend
+    float fromLoopStart = -1.0f, fromLoopEnd = -1.0f; // outgoing action's effective loop range
     // Once per update, before `time` advances by `frames`: notes a change of `action` (its time reset to
     // 0), runs the old motion on, holds `time` at 0 through the change. True while held (don't advance).
     bool step(int action, float& time, float frames, const std::vector<Action>& actions);
     // A caller that switches actions between simulation ticks supplies the outgoing pose time
     // directly; lastTime is sampled before the tick's time advance and can be one frame stale.
-    void begin(int action, float outgoingTime, const std::vector<Action>& actions) {
+    void begin(int action, float outgoingTime, const std::vector<Action>& actions,
+               float outgoingLoopStart = -1.0f, float outgoingLoopEnd = -1.0f) {
         const bool blend = lastAction >= 0 && lastAction < int(actions.size()) &&
                            action >= 0 && action < int(actions.size()) && action != lastAction;
         from = blend ? lastAction : -1, fromTime = outgoingTime, since = blend ? 0 : kFrames;
         length = kFrames, holdTime = 0, changed = blend, holdFromEnd = false;
+        fromLoopStart = outgoingLoopStart, fromLoopEnd = outgoingLoopEnd;
         lastAction = action, lastTime = 0;
     }
     // Native direct next-action setter: discard any under-motion but retain the new current action
@@ -52,6 +55,7 @@ struct MotionBlend {
         lastAction = action, lastTime = 0;
         from = -1, fromTime = 0, since = length = kFrames;
         holdTime = 0, changed = false, holdFromEnd = false;
+        fromLoopStart = fromLoopEnd = -1.0f;
     }
     // A change made on purpose (mdl_set_act_motion_loop_frm): `action` from frame `start`, the one
     // before blended under it over `frames` (0: a cut), the same action started over too
@@ -60,6 +64,7 @@ struct MotionBlend {
         from = blend ? lastAction : -1, fromTime = lastTime, changed = blend;
         length = blend ? frames : kFrames, holdTime = blend ? start : 0, since = blend ? 0 : length;
         lastAction = action, lastTime = start, holdFromEnd = false;
+        fromLoopStart = fromLoopEnd = -1.0f;
     }
     // The old action to blend under the current one now (the change's frames but the last), else null
     const Action* under(const std::vector<Action>& actions) const {
@@ -73,9 +78,13 @@ struct MotionBlend {
         const float d = actions[size_t(from)].duration;
         if (d > 0) fromTime = std::min(fromTime, std::max(d - 1.0f, 0.0f));
         holdFromEnd = true;
+        fromLoopStart = fromLoopEnd = -1.0f;
     }
     void reset() { *this = MotionBlend(); }
 };
+
+// Interpolate adjacent samples of a looping animation across its loop boundary.
+float interpolateLoopedTime(float from, float to, float alpha, float loopStart, float loopEnd);
 
 // Local poses / world matrices for `from` at `fromTime` and `to` at `toTime` blended with `to` weighted
 // `toWeight` (__mceActionSegment_calcBlendTransform)

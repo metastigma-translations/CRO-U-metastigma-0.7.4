@@ -566,5 +566,6 @@ Native frame semantics отличаются ещё и на один счётчи
 - Исправление: `MotionBlend::holdFromAtEnd()` включает удержание terminal frame только у исходного action перехода в `kSlotReturn`. Пока blend активен, `fromTime` остаётся равным последнему авторскому кадру; после завершения режима флаг очищается.
 - Обычные циклические переходы не меняются: без `holdFromEnd` исходный action по-прежнему зацикливается через `fmod`.
 - Regression coverage: 35-frame one-shot остаётся на frame 34 во время return blend; обычный cross-fade продолжает wrap; дополнительная проверка очищает hold-режим при самостоятельном обнаружении смены action через `MotionBlend::step()`.
+- Для обычного cross-fade также сохраняется effective loop range исходного action: исходное время и skin-поза оборачиваются по тому же диапазону, а render interpolation идёт вперёд через границу цикла вместо линейного прохода назад через клип. Это отдельный случай от one-shot hold.
 - Логика подхода к цели не менялась.
 - Автоматический CI по предыдущему HEAD: [run #516](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/actions/runs/47180589000). Состояние и результат запуска нужно проверять отдельно; сборка и in-game runtime не объявляются проверенными по одному лишь diff.

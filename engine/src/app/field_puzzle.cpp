@@ -941,7 +941,7 @@ void poseWorld(const cr::Skeleton& skel, const std::vector<cr::Action>& actions,
                const cr::MotionBlend& blend, std::vector<cr::Mat4>& world, float loopStart, float loopEnd) {
     if (const cr::Action* under = blend.under(actions))
         cr::computeBlendedWorld(skel, under, blend.fromTime, act, time, blend.weight(), world,
-                                -1.0f, -1.0f, loopStart, loopEnd);
+                                blend.fromLoopStart, blend.fromLoopEnd, loopStart, loopEnd);
     else cr::computeWorld(skel, act, time, world, loopStart, loopEnd);
 }
 

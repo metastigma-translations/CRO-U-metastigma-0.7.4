@@ -75,6 +75,19 @@ int main() {
     wrapping.step(1, returningTime, 1.0f, returnActions);
     bad += !near(wrapping.fromTime, 0.0f); // normal looping cross-fades retain their wrap behavior
 
+    // A looping outgoing action keeps its authored loop range during a two-frame cross-fade.
+    cr::MotionBlend loopBlend;
+    loopBlend.lastAction = 0;
+    loopBlend.lastTime = 3.5f;
+    float loopBlendTime = 0.0f;
+    loopBlend.begin(1, 3.5f, returnActions, 1.0f, 4.0f);
+    bad += !near(loopBlend.fromLoopStart, 1.0f) || !near(loopBlend.fromLoopEnd, 4.0f);
+    bad += !loopBlend.step(1, loopBlendTime, 1.0f, returnActions) || !near(loopBlend.fromTime, 1.5f);
+    bad += !near(cr::interpolateLoopedTime(3.5f, 1.5f, 0.5f, 1.0f, 4.0f), 1.0f);
+    bad += !near(cr::interpolateLoopedTime(3.5f, 1.5f, 0.25f, 1.0f, 4.0f), 3.75f);
+    cr::computeBlendedLocalPoses(sk, &loop, 4.5f, &loop, 0.0f, 0.5f, p, 1.0f, 4.0f, -1.0f, -1.0f);
+    bad += !near(p[0].t[0], 0.75f); // source track evaluates 4.5 as loop frame 1.5
+
     // the step sequence: change -> one frame blended (time held at 0), one frame of the new at 0, then on
     cr::MotionBlend mb;
     float time = 3;
