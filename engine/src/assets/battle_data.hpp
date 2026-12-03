@@ -62,10 +62,11 @@ struct BattleAnim {
     // btlanm_get_move_cnt (moveEnd - moveStart): btlmove_prc moves the actor only while it counts down
     bool hasMoveWindow() const { return moveEnd > moveStart; }
 };
-// btlact_attack_init: an action that moves (motion 1) at someone on the other side approaches only
-// over the model's own window for that slot - none, it acts where it stands
-inline bool battleApproachEnabled(int motion, bool opposingTarget, const BattleAnim& animation) {
-    return motion == 1 && opposingTarget && animation.hasMoveWindow();
+// btlact_attack_init: the selected model slot's authored movement window drives the approach.
+// The native attack setup selects slot 8 and runs its move window; the action's motion byte is not
+// a gate for this movement.
+inline bool battleApproachEnabled(bool opposingTarget, const BattleAnim& animation) {
+    return opposingTarget && animation.hasMoveWindow();
 }
 constexpr int kBattleAnimSlots = 16; // 13 for most models, up to 15 for the bosses
 

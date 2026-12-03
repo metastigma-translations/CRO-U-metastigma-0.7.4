@@ -25,13 +25,12 @@ int main() {
     invalidWindow.moveEnd = 7;
     problems += invalidWindow.hasMoveWindow();
 
-    // btlact_attack_init: the action must move (motion 1) at the other side, and the model have a window.
-    problems += cr::battleApproachEnabled(0, true, startsAtZero);
-    problems += cr::battleApproachEnabled(1, false, startsAtZero);
-    problems += !cr::battleApproachEnabled(1, true, startsAtZero);
-    problems += cr::battleApproachEnabled(1, true, noWindow);
-    problems += cr::battleApproachEnabled(1, true, invalidWindow);
-    problems += cr::battleApproachEnabled(1, true, delayedWindow);
+    // btlact_attack_init: an opposing target and a non-empty move window enable the approach.
+    problems += cr::battleApproachEnabled(false, startsAtZero);
+    problems += !cr::battleApproachEnabled(true, startsAtZero);
+    problems += !cr::battleApproachEnabled(true, delayedWindow);
+    problems += cr::battleApproachEnabled(true, noWindow);
+    problems += cr::battleApproachEnabled(true, invalidWindow);
 
     // Motion changes are primed at the slot change, before the next 20 Hz actor update.
     // The cross-fade must begin half old / half new, reach the new first frame on its
