@@ -67,7 +67,7 @@ int main() {
         problems += pairYaw > -85.0f || pairYaw < -105.0f;
 
         // The return to Solo / Pair must retrace the same radial path in reverse.
-        // Check every one of the 12 eased simulation ticks, including both endpoints.
+        // Check every one of the 15 eased simulation ticks, including both endpoints.
         for (int frame = 0; frame <= 15; ++frame) {
             const float forward = cr::targetCameraProgress(frame, 15);
             const float reverse = cr::targetCameraProgress(15 - frame, 15);
@@ -92,7 +92,10 @@ int main() {
             previous = p;
         }
         problems += std::fabs(previous - 1.0f) > 1e-6f;
-        problems += std::fabs(cr::targetCameraProgress(frames / 2, frames) - 0.5f) > 1e-6f;
+        // Even durations have one exact midpoint; odd durations have two symmetric middle samples.
+        const float middleA = cr::targetCameraProgress(frames / 2, frames);
+        const float middleB = cr::targetCameraProgress((frames + 1) / 2, frames);
+        problems += std::fabs(middleA + middleB - 1.0f) > 1e-6f;
         problems += cr::targetCameraProgress(1, frames) >= (1.0f / frames);
         problems += cr::targetCameraProgress(frames - 1, frames) <= (float(frames - 1) / frames);
     }

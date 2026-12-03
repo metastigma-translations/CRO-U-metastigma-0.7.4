@@ -634,3 +634,14 @@ Native frame semantics отличаются ещё и на один счётчи
 - При 20 Гц длительность движения составляет 0,75 секунды вместо 0,6 секунды. Используется тот же smoothstep и та же сферическая траектория; меняется только временной масштаб.
 - Прямой и обратный маршруты остаются геометрически согласованными. Regression test проверяет пары положений на каждом тике 0..15.
 - Линейный переход между командами двух участников в режиме Solo остаётся на прежних 12 тиках и не менялся.
+
+
+## 19. CI correction: odd-duration smoothstep midpoint assertion
+
+**4 декабря 2026 — исправлена регрессия теста после перехода с 12 на 15 тиков.**
+
+- CI run #531: компиляция Linux, Linux-DLSS, Windows и Windows-DLSS завершилась успешно; во всех четырёх случаях CTest падал только на `battle-animation` с `1 problems`. Остальные 15 тестов проходили (кроме штатно skipped `gl-context-recovery`).
+- Причина: тест проверял `targetCameraProgress(frames / 2, frames) == 0.5`. При чётном числе тиков 12 существует один средний тик, а при нечётном числе 15 середина находится между тиками 7 и 8; целочисленное деление выбирало только тик 7 и давало примерно 0,4501, что и создавало единственный ложный failure.
+- Исправление теста: проверять симметрию двух средних отсчётов — `progress(frames / 2) + progress((frames + 1) / 2) == 1`. Для чётного числа тиков оба индекса совпадают и проверяют 0,5 + 0,5; для нечётного — 7-й и 8-й отсчёты дополняют друг друга до 1.
+- Production camera code, 15-tick duration, spherical path and easing are unchanged. The reverse-path comparison still checks each tick 0..15.
+- macOS job was not acquired by a hosted runner; this is separate runner availability, not a source/test failure. Workflow-level internal-server error is also infrastructure-side.
