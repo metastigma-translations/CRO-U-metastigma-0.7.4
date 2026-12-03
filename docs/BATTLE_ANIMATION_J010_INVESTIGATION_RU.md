@@ -577,3 +577,8 @@ Native frame semantics отличаются ещё и на один счётчи
 - Исправление: добавлен явный `#include <algorithm>`; это compile-only correction, алгоритм интерполяции не меняется.
 - Текущий кодовый HEAD до этой коррекции: `84f728a21e3e017a8022f28626341137b66b9140`. Новый CI будет запущен коммитом с include fix.
 - Проверка в игре по-прежнему не выполнена; автоматические тесты не заменяют Windows / Android runtime capture.
+### Regression-test compile correction
+
+- CI run #520 caught a test-order mistake: the outgoing-loop blend test referenced its `loop` fixture before that fixture was declared.
+- Moved the fixture declaration above the first use; no production code or animation logic changed.
+- The CTest status for that regression test remains pending the next build run.

@@ -75,6 +75,19 @@ int main() {
     wrapping.step(1, returningTime, 1.0f, returnActions);
     bad += !near(wrapping.fromTime, 0.0f); // normal looping cross-fades retain their wrap behavior
 
+    // Looping fixture used for both outgoing-blend and track-sampling assertions.
+    cr::Action loop;
+    loop.duration = 5;
+    loop.segments.resize(1);
+    cr::Track move;
+    move.type = 1, move.comps = 3;
+    for (float f : {0.0f, 5.0f}) {
+        cr::Key k;
+        k.time = f, k.mode = 1, k.n = 1;
+        k.v[0] = f;
+        move.keys.push_back(k);
+    }
+    loop.segments[0].push_back(move);
     // A looping outgoing action keeps its authored loop range during a two-frame cross-fade.
     cr::MotionBlend loopBlend;
     loopBlend.lastAction = 0;
@@ -130,20 +143,7 @@ int main() {
     keyedTail.segments[12] = keyedTail.segments[3];
     bad += cr::emptyTail(s12, keyedTail);
 
-    // A looping track's last partial frame interpolates back toward loopStart,
-    // never into the action's non-looping tail (the battle wing / weapon snap).
-    cr::Action loop;
-    loop.duration = 5;
-    loop.segments.resize(1);
-    cr::Track move;
-    move.type = 1, move.comps = 3;
-    for (float f : {0.0f, 5.0f}) {
-        cr::Key k;
-        k.time = f, k.mode = 1, k.n = 1;
-        k.v[0] = f;
-        move.keys.push_back(k);
-    }
-    loop.segments[0].push_back(move);
+    // The looping fixture above also exercises wrapped pose evaluation.
     float sample[4] = {};
     bad += !cr::evaluateTrackLooped(move, 3.5f, 1.0f, 4.0f, sample) || !near(sample[0], 2.0f);
     bad += !cr::evaluateTrackLooped(move, 4.0f, 1.0f, 4.0f, sample) || !near(sample[0], 1.0f);
