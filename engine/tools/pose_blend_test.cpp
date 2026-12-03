@@ -41,7 +41,10 @@ int main() {
     // m101 node_30: built-in 1.1 keys scale but not rotation; built-in 10.1
     // keys the same non-identity rest rotation. The blend must not pull it toward identity.
     {
-        const float restTurn = 0.0443582051f;
+        // m101 node_30: GLB rest / built-in 10.1 rotation is
+        // quaternion (0, 0, 0.0443582051, 0.999015689). Convert it to
+        // the engine's Euler-turn track representation.
+        const float restTurn = std::atan2(0.0443582051f, 0.999015689f) / 3.14159265359f;
         const float angle = restTurn * 6.28318530718f;
         cr::Skeleton sparse;
         sparse.nodes.resize(1);
