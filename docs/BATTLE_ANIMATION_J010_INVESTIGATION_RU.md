@@ -613,3 +613,14 @@ Native frame semantics отличаются ещё и на один счётчи
 - The orbit is only used for the first `Top -> Commands` transition (the Solo / Pair choice). Returning from Genes / Items to Commands and target-selection camera transitions keep their existing behavior.
 - `battle_animation_test.cpp` covers the actual `sys.evt` camera-12 -> camera-28 path: the midpoint is side-on and remains at a nonzero orbital radius, and the Pair camera-30 destination is also checked.
 - Actor positions, formation placement, approach / retreat windows and attack timing are unchanged.
+
+## 17. Радиальный выбор цели и обратные переходы камеры
+
+**4 декабря 2026 — реализация добавлена в PR #12.**
+
+- Выбор цели раньше вызывал `beginTargetCameraMove()`: камера шла к новому ракурсу по прямой. Теперь `cameraForTarget()` запускает `beginBattleCameraOrbit()`, то есть сферический обход за 12 simulation ticks (0,6 с при 20 Гц) с smoothstep. Это действует при первом открытии списка целей и при переключении курсора между противниками / персонажами.
+- При возврате из Targets в Commands камера возвращается тем же радиальным путём к выбранному участнику / паре. Это также распространяется на списки предметов и генов, которые открывали выбор цели.
+- При возврате из Commands в Top («Соло / Пара») камера теперь проходит обратную дугу: от фронтального плана участника / пары к широкому плану строя. Прямой и обратный переходы используют одну и ту же геометрию орбиты, но с переставленными началом и концом.
+- Отдельный переход между командами двух участников в режиме Solo (member 1 → member 0) сохранён как линейный hand-off; это не возврат к выбору Solo / Pair. Остальные атачные камеры, камера вступления и движение персонажей не затрагиваются.
+- В `battle_animation_test.cpp` добавлено сравнение координат eye и target прямой и обратной траекторий на каждом тике 0..12, включая оба конца. Это проверяет точное совпадение обратного пути с прямым при проигрывании назад.
+- Кодовый коммит: `52fc0634b19093445b0c1428cfc69ee5ca09ac5e`. Сборка CI для текущего PR HEAD должна быть проверена отдельно; тестирование в самой игре на Windows / Android пока не заявляется.
