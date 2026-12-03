@@ -83,7 +83,7 @@ void setSlot(App& app, App::Battle::Actor& a, int slot, int then, bool blendChan
     }
 }
 
-void playSlot(App& app, App::Battle::Actor& a, int slot, int then, bool directNext = false) {
+void playSlot(App& app, App::Battle::Actor& a, int slot, int then, bool directNext) {
     setSlot(app, a, slot, then, true, directNext);
 }
 
