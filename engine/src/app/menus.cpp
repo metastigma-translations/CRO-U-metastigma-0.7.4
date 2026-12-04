@@ -4848,8 +4848,9 @@ void drawScenarios(App& app) {
         const float y = which ? 248 : 131;
         const float edge[4] = {0x56 / 255.0f, 0x58 / 255.0f, 0x53 / 255.0f, alpha}, white[4] = {1, 1, 1, alpha};
         const float half = rateBandW * 0.5f;
-        m.quad(rateBandX, y + 35, half, 1, edge, white);
-        m.quad(rateBandX + half, y + 35, half, 1, white, edge);
+        const float ruleY = y + (which ? 35.0f : 34.0f); // only the lower block's rule moves down one unit
+        m.quad(rateBandX, ruleY, half, 1, edge, white);
+        m.quad(rateBandX + half, ruleY, half, 1, white, edge);
     };
     auto rate = [&](int which, int value, float alpha) {
         const auto scenarioText = [&](const std::string& text, float x, float y, float size) {
