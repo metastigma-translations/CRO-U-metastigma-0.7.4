@@ -301,20 +301,35 @@ public:
         if (!ok(vkCreateImage(device_, &ii, nullptr, &rec.image))) return t;
         VkMemoryRequirements req;
         vkGetImageMemoryRequirements(device_, rec.image, &req);
-        if (!allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, rec.mem) ||
-            !ok(vkBindImageMemory(device_, rec.image, blocks_[size_t(rec.mem.block)].memory, rec.mem.offset))) {
+        if (!allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, rec.mem)) {
             vkDestroyImage(device_, rec.image, nullptr);
+            rec.image = VK_NULL_HANDLE;
+            return t;
+        }
+        if (!ok(vkBindImageMemory(device_, rec.image, blocks_[size_t(rec.mem.block)].memory, rec.mem.offset))) {
+            vkDestroyImage(device_, rec.image, nullptr);
+            rec.image = VK_NULL_HANDLE;
+            freeAlloc(rec.mem);
+            rec.mem = Alloc();
             return t;
         }
         rec.view = makeView(rec.image, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT, rec.mips);
+        if (!rec.view) {
+            freeTexture(rec);
+            return t;
+        }
         // Staging copy
         const VkDeviceSize bytes = VkDeviceSize(img.width) * img.height * 4;
         Alloc staging;
-        if (!allocateBuffer(bytes, 16, staging)) return t;
+        if (!allocateBuffer(bytes, 16, staging)) {
+            freeTexture(rec);
+            return t;
+        }
         std::memcpy(blocks_[size_t(staging.block)].mapped + staging.offset, img.rgba.data(), size_t(bytes));
         VkCommandBuffer cb = beginUploadBatch();
         if (!cb) {
             freeAlloc(staging);
+            freeTexture(rec);
             return t;
         }
         barrier(cb, rec.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -726,6 +741,7 @@ public:
     }
 
     void endFrame(bool present) override {
+        flushUploads();
         if (!inFrame_) return;
         endScene();
         inFrame_ = false;
