@@ -3952,6 +3952,19 @@ void drawBattleLevelBadge(cr::MenuPainter& m, int value, float x, float y, float
     m.textTintCentred(levelLabel, labelX, labelCentreY, orange[0], orange[1], orange[2], a, labelSize, true);
 }
 
+// Selected-font number for the battle Genes plate's original three-digit MP-cost slot.
+void drawBattleGeneCost(cr::MenuPainter& m, int value, float x, float y, float alpha) {
+    const std::string text = std::to_string(std::max(0, value));
+    constexpr float slotWidth = 30.0f;
+    float size = 14.0f;
+    float width = m.textWidth(text, size);
+    if (width > slotWidth - 2.0f && width > 0.0f) {
+        size *= (slotWidth - 2.0f) / width;
+        width = m.textWidth(text, size);
+    }
+    m.textCentred(text, x + slotWidth - width, y + 7.0f, false, alpha, size);
+}
+
 // The live battle HUD's HP / MP values use the selected font. Keep the original
 // right-aligned digit slots and red warning state for low HP / empty MP.
 void drawBattleHudNumber(cr::MenuPainter& m, int value, float x, float y, int digits, float a) {
@@ -4523,8 +4536,10 @@ void drawBattleHud(App& app, float W, float H) {
                 // ComUty_ComPlate_Gene: the plate, icon, name, "MP/" (picture 27 at (188, 34)) and the cost
                 // (three digits to (218, 30)), dim when the MP won't pay
                 drawCampRow(app, m, 232, y, g, 0, index == v.pick, ra);
-                m.picture(27, 232 + 188, y + 34, ra);
-                drawShopNumber(m, cost, 232 + 218, y + 30, 3, 10, ra, 2); // (ComUty_PictNumDraw: the field from 218, right-aligned)
+                const std::string mpLabel = std::string(tr("MP")) + "/";
+                const float mpLabelWidth = m.textWidth(mpLabel, 10);
+                m.textCentred(mpLabel, 232 + 188 + (32 - mpLabelWidth) * 0.5f, y + 39, false, ra, 10);
+                drawBattleGeneCost(m, cost, 232 + 218, y + 30, ra);
             }
             m.backBar(kBackX, kBackY, v.menu == b.menu && battlePressIn(app, kBackX, kBackY, 232, 24), a, tr("Back"));
             if (v.pick >= 0 && v.pick < n) helpBoard(v.picks[size_t(v.pick)]); // the gene's target and effect
