@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 #include <SDL3/SDL_log.h>
 
@@ -75,7 +76,7 @@ void MenuPainter::retryMissingFaceBoardAssets() {
     }
 }
 
-bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect) {
+bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect, bool mipmapCompressed) {
     if (!r_ || !hdTexturesEnabled_ || hdDirectory_.empty() ||
         name.empty() || expectedAspect <= 0.0f)
         return false;
@@ -104,6 +105,19 @@ bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect) {
                     name.c_str(), double(expectedAspect), image.width, image.height);
             return false;
         }
+        // Native BC1/BC3 DDS uploads intentionally keep only their stored base level.
+        // These four tiny menu sprites are minified on screen, so expand just them to RGBA
+        // and let the backends build a proper mip chain for the actual UI draw size.
+        if (mipmapCompressed && image.compression != Image::Compression::None) {
+            std::vector<uint8_t> rgba;
+            if (!decodeCompressedImage(image, rgba)) {
+                SDL_Log("HD icon atlas %s: could not expand BC image for mipmaps", name.c_str());
+                return false;
+            }
+            image.rgba = std::move(rgba);
+            image.compressed.clear();
+            image.compression = Image::Compression::None;
+        }
         image.mipmaps = true;
         atlas.texture = r_->upload(image);
         if (!atlas.texture.id) {
@@ -131,6 +145,27 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
         return px >= left - epsilon && py >= top - epsilon &&
                px + pw <= right + epsilon && py + ph <= bottom + epsilon;
     };
+
+    // These four source rectangles are kMenuPicture[145], [144], [10] and [11].
+    // Each can be replaced independently by a named image in textures/hd/.
+    auto namedPiece = [&](const char* name, float sourceX, float sourceY, float sourceW, float sourceH) {
+        if (!inside(sourceX, sourceY, sourceX + sourceW, sourceY + sourceH) ||
+            !loadIconAtlas(name, sourceW / sourceH, true))
+            return false;
+        const Texture& tex = iconAtlases_.at(name).texture;
+        // Keep the menu's logical destination geometry (w/h). Renderer::mapScreen projects it
+        // to the current drawable/window resolution; do not clamp it to the atlas crop's texels
+        // or to the Vita's 960x544. Only the UVs follow the external image's actual dimensions.
+        const float sx = float(tex.width) / sourceW, sy = float(tex.height) / sourceH;
+        r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                       (px - sourceX) * sx, (py - sourceY) * sy, pw * sx, ph * sy, r, g, b, alpha);
+        return true;
+    };
+    if (namedPiece("button_up", 1712.0f, 28.0f, 164.0f, 56.0f) ||
+        namedPiece("button_down", 1880.0f, 28.0f, 164.0f, 56.0f) ||
+        namedPiece("star_black", 1960.0f, 0.0f, 28.0f, 28.0f) ||
+        namedPiece("star", 1988.0f, 0.0f, 28.0f, 28.0f))
+        return;
 
     // Field action icons: MAP, CAMP, SAVE, encounters on and encounters off.
     // The source pieces have different native sizes; icons_field packs them into 112x112 cells,

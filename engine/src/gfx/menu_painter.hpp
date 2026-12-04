@@ -175,7 +175,7 @@ private:
     bool outline_ = true;
     bool cleanOutline_ = true;
     void edge(const Texture& tex, float x, float y, float w, float h, float k, float alpha);
-    bool loadIconAtlas(const std::string& name, float expectedAspect);
+    bool loadIconAtlas(const std::string& name, float expectedAspect, bool mipmapCompressed = false);
     void sheetPiece(float x, float y, float w, float h, float u, float v, float sourceW, float sourceH,
                     float alpha, float r, float g, float b);
     float X(float x) const { return fx_ + (sx_ + (x - sx_) * k_ + dx_) * fk_; }
