@@ -370,7 +370,8 @@ public:
     }
 
     void destroy(Texture& tex) override {
-        flushUploads();
+        // If a batch submission failed, keep its images alive until device teardown waits idle.
+        if (!flushUploads()) return;
         if (!tex.id || tex.id > textures_.size()) return;
         TextureRec& rec = textures_[tex.id - 1];
         if (rec.live) {
