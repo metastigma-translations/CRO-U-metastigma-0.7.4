@@ -15,5 +15,7 @@
 namespace cr {
 
 bool decodeGxt(const std::vector<uint8_t>& file, Image& out, std::string* error = nullptr);
+// Apply model-package texture filtering to a decoded Vita GXT (standalone images stay untouched).
+void prepareGxtModelTexture(Image& image);
 
 } // namespace cr
