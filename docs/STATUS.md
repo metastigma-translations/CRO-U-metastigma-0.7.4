@@ -16,6 +16,9 @@ listed is CR1:U's behaviour still (`docs/ENGINE.md` is CR1's notes).
       their destination stays in menu logical coordinates and is projected to the current output
       resolution (including 4K), not fixed to original atlas pixels or Vita 960x544; BC1/BC3
       sources are expanded once at load so UI mipmaps can be generated, other BC textures stay native
+- [x] returning from Camp > Equipment or Camp > Status member-name selection to the Camp
+      main page keeps the character face boards at their existing coordinates; the main page's
+      other controls retain their normal entrance animation
 - [x] the title screen as `__menuu_TitlePut` draws it (logo, Please Touch, copyright, the two
       pictures down the left, the plates)
 - [x] selected menu labels use the port's chosen UI font instead of baked atlas lettering: title
