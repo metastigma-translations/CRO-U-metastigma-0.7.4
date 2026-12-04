@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 #include <SDL3/SDL_log.h>
 
@@ -75,7 +76,7 @@ void MenuPainter::retryMissingFaceBoardAssets() {
     }
 }
 
-bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect) {
+bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect, bool mipmapCompressed) {
     if (!r_ || !hdTexturesEnabled_ || hdDirectory_.empty() ||
         name.empty() || expectedAspect <= 0.0f)
         return false;
@@ -103,6 +104,19 @@ bool MenuPainter::loadIconAtlas(const std::string& name, float expectedAspect) {
             SDL_Log("HD icon atlas %s: expected aspect %.5f, got %dx%d",
                     name.c_str(), double(expectedAspect), image.width, image.height);
             return false;
+        }
+        // Native BC1/BC3 DDS uploads intentionally keep only their stored base level.
+        // These four tiny menu sprites are minified on screen, so expand just them to RGBA
+        // and let the backends build a proper mip chain for the actual UI draw size.
+        if (mipmapCompressed && image.compression != Image::Compression::None) {
+            std::vector<uint8_t> rgba;
+            if (!decodeCompressedImage(image, rgba)) {
+                SDL_Log("HD icon atlas %s: could not expand BC image for mipmaps", name.c_str());
+                return false;
+            }
+            image.rgba = std::move(rgba);
+            image.compressed.clear();
+            image.compression = Image::Compression::None;
         }
         image.mipmaps = true;
         atlas.texture = r_->upload(image);
@@ -136,7 +150,7 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
     // Each can be replaced independently by a named image in textures/hd/.
     auto namedPiece = [&](const char* name, float sourceX, float sourceY, float sourceW, float sourceH) {
         if (!inside(sourceX, sourceY, sourceX + sourceW, sourceY + sourceH) ||
-            !loadIconAtlas(name, sourceW / sourceH))
+            !loadIconAtlas(name, sourceW / sourceH, true))
             return false;
         const Texture& tex = iconAtlases_.at(name).texture;
         const float sx = float(tex.width) / sourceW, sy = float(tex.height) / sourceH;
