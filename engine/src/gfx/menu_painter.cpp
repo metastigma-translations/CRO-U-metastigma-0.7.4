@@ -19,7 +19,7 @@ namespace {
 constexpr float kScale = 2.0f; // menu units -> 1024x768 screen
 // At 4K this is reached around 150% render scale. Keep glyphs full-resolution, but avoid
 // CPU-side area-times-radius dilation once the outline kernel becomes expensive.
-constexpr float kOutlineCpuMaxDensity = 3.75f;
+constexpr float kOutlineCpuMaxDensity = 15.0f;
 
 // Separate icon atlases cut from window_hd.png. Coordinates here are full-resolution
 // source pixels; sheetPiece() receives the menu table's half-scale coordinates.
