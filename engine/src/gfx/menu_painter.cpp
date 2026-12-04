@@ -803,7 +803,14 @@ void MenuPainter::button(float x, float y, int word, const std::string& label, b
                           bool verticalGradient) {
     // Options controls use the same pair as the main plates, scaled to their 112 x 40 footprint.
     // Keep the original segmented drawing as the fallback when the optional HD pair is absent.
-    if (!imageButton("button", x, y, 112, 40, selected || highlight, alpha, 1.0f, true)) {
+    bool hasHdButton = false;
+#if defined(SDL_PLATFORM_WINDOWS)
+    hasHdButton = imageButtonPair("button_normal_exe", "button_active_exe", x, y, 112, 40,
+                                  selected || highlight, alpha);
+#else
+    hasHdButton = imageButton("button", x, y, 112, 40, selected || highlight, alpha, 1.0f, true);
+#endif
+    if (!hasHdButton) {
         // Base: left cap, 14 slices, right cap
         piece(x + 4, y, 0, 184, 24, 40, alpha);
         for (int k = 0; k < 14; ++k) piece(x + 28 + 4 * k, y, 28, 184, 4, 40, alpha);
