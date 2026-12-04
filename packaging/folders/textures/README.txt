@@ -21,6 +21,9 @@ Chaos Rings Omega (CRO-U): HD textures.
   button_down.png / .dds               menu's down-arrow button: crop (1880, 28)-(2044, 84), 164x56
   star_black.png / .dds                black star: crop (1960, 0)-(1988, 28), 28x28
   star.png / .dds                      gold star: crop (1988, 0)-(2016, 28), 28x28
+  These four small menu sprites are drawn at their original atlas size; larger PNG/DDS files are
+  sampled down to that UI rectangle. BC1/BC3 DDS are expanded only for these sprites so runtime
+  mipmaps can be generated; other BC DDS textures keep their native compressed upload path.
   face_board_0.png / .dds   stat-card background for the Vieg / Olgar pair (3.15:1 shape)
   face_board_2.png / .dds   stat-card background for the Vieg / Dante pair (3.15:1 shape)
   face_logo_29..32.png / .dds  HD replacement for the large left portrait on stat cards (1:1 shape)
