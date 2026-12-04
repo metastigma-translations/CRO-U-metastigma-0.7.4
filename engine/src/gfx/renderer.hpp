@@ -54,6 +54,8 @@ public:
 
     Texture upload(const Image& img);
     void destroy(Texture& tex);
+    // Compile/cache the pipeline variants referenced by a model while it is being loaded.
+    void warmupPipelines(const Model& model);
 
     // Begin a frame for a drawable of the given pixel size; endFrame shows it when `present`.
     void beginFrame(int drawableW, int drawableH);

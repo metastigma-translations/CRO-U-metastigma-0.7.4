@@ -12,6 +12,7 @@
 
 #include "platform/ui_text.hpp" // (N_: the reasons shown in the Options, translated there)
 #include "gfx/renderer.hpp"
+#include "platform/paths.hpp"
 
 #ifdef CR_HAVE_VULKAN
 
@@ -33,6 +34,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -69,6 +71,8 @@ const uint32_t kSceneMeshFrag[] =
 constexpr int kFrames = 2;                      // frames in flight
 constexpr VkDeviceSize kBlockSize = 64u << 20;  // memory blocks / buffer arenas
 constexpr VkDeviceSize kRingSize = 16u << 20;   // per-frame dynamic vertices, grows as needed
+constexpr VkDeviceSize kUploadBatchLimit = 128u << 20; // staging bytes before an upload batch is submitted
+constexpr size_t kMaxPipelineCacheBytes = 128u << 20;
 constexpr VkFormat kColorFormat = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr VkFormat kMotionFormat = VK_FORMAT_R16G16_SFLOAT; // scene: motion vectors
 constexpr VkFormat kReactiveFormat = VK_FORMAT_R8_UNORM;    // scene: reactive mask
@@ -196,8 +200,8 @@ public:
 
     bool init(SDL_Window* window) override {
         window_ = window;
-        return createInstance() && pickDevice() && createDevice() && createPipelines() && createSamplers() &&
-               createFrames() && createWhite();
+        return createInstance() && pickDevice() && createDevice() && createPipelineCache() && createPipelines() &&
+               createSamplers() && createFrames() && createWhite();
     }
 
     void shutdown() override {
@@ -205,7 +209,14 @@ public:
             destroyInstance();
             return;
         }
+        flushUploads();
         vkDeviceWaitIdle(device_);
+        savePipelineCache();
+        // A failed/lost upload submission can leave its staging ranges pending; device idle makes
+        // their release safe during teardown.
+        for (const Alloc& a : uploadStaging_) freeAlloc(a);
+        uploadStaging_.clear();
+        pendingUploadBytes_ = 0;
         for (auto& d : deletions_) d.second();
         deletions_.clear();
         destroyTarget();
@@ -247,6 +258,8 @@ public:
             vkFreeMemory(device_, b.memory, nullptr);
         }
         blocks_.clear();
+        if (pipelineCache_) vkDestroyPipelineCache(device_, pipelineCache_, nullptr);
+        pipelineCache_ = VK_NULL_HANDLE;
         vkDestroyDevice(device_, nullptr);
         device_ = VK_NULL_HANDLE;
         destroyInstance();
@@ -288,18 +301,37 @@ public:
         if (!ok(vkCreateImage(device_, &ii, nullptr, &rec.image))) return t;
         VkMemoryRequirements req;
         vkGetImageMemoryRequirements(device_, rec.image, &req);
-        if (!allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, rec.mem) ||
-            !ok(vkBindImageMemory(device_, rec.image, blocks_[size_t(rec.mem.block)].memory, rec.mem.offset))) {
+        if (!allocate(req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, false, rec.mem)) {
             vkDestroyImage(device_, rec.image, nullptr);
+            rec.image = VK_NULL_HANDLE;
+            return t;
+        }
+        if (!ok(vkBindImageMemory(device_, rec.image, blocks_[size_t(rec.mem.block)].memory, rec.mem.offset))) {
+            vkDestroyImage(device_, rec.image, nullptr);
+            rec.image = VK_NULL_HANDLE;
+            freeAlloc(rec.mem);
+            rec.mem = Alloc();
             return t;
         }
         rec.view = makeView(rec.image, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT, rec.mips);
+        if (!rec.view) {
+            freeTexture(rec);
+            return t;
+        }
         // Staging copy
         const VkDeviceSize bytes = VkDeviceSize(img.width) * img.height * 4;
         Alloc staging;
-        if (!allocateBuffer(bytes, 16, staging)) return t;
+        if (!allocateBuffer(bytes, 16, staging)) {
+            freeTexture(rec);
+            return t;
+        }
         std::memcpy(blocks_[size_t(staging.block)].mapped + staging.offset, img.rgba.data(), size_t(bytes));
-        VkCommandBuffer cb = beginOneTime();
+        VkCommandBuffer cb = beginUploadBatch();
+        if (!cb) {
+            freeAlloc(staging);
+            freeTexture(rec);
+            return t;
+        }
         barrier(cb, rec.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, rec.mips);
         VkBufferImageCopy region{};
@@ -327,14 +359,19 @@ public:
         }
         barrierMip(cb, rec.image, rec.mips - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
-        endOneTime(cb);
-        freeAlloc(staging);
+        uploadStaging_.push_back(staging);
+        pendingUploadBytes_ += bytes;
         rec.live = true;
         t.id = unsigned(index + 1);
+        // Bound staging memory on very large model/atlas loads; otherwise the next draw flushes
+        // the whole group with one submit and one fence wait.
+        if (pendingUploadBytes_ >= kUploadBatchLimit) flushUploads();
         return t;
     }
 
     void destroy(Texture& tex) override {
+        // If a batch submission failed, keep its images alive until device teardown waits idle.
+        if (!flushUploads()) return;
         if (!tex.id || tex.id > textures_.size()) return;
         TextureRec& rec = textures_[tex.id - 1];
         if (rec.live) {
@@ -398,6 +435,7 @@ public:
     // ---- frames ----
 
     void beginFrame(int w, int h) override {
+        flushUploads();
         w = std::max(w, 1);
         h = std::max(h, 1);
         ++serial_;
@@ -704,6 +742,7 @@ public:
     }
 
     void endFrame(bool present) override {
+        flushUploads();
         if (!inFrame_) return;
         endScene();
         inFrame_ = false;
@@ -801,10 +840,18 @@ public:
 
     void setColorWrite(bool on) override { colorWrite_ = on; }
     void setQuadAdditive(bool on) override { quadAdditive_ = on; }
+    void warmupMesh(const DrawState& state) override {
+        for (bool writeColour : {false, true}) {
+            const uint32_t key = meshPipelineKey(state, writeColour, false);
+            prewarmMeshKey(key);
+            if (upscaleCaps_) prewarmMeshKey(meshPipelineKey(state, writeColour, true));
+        }
+    }
     bool quadAdditive_ = false;
 
     void drawQuad(const Texture& tex, const float* v, const float* proj, const float* rgba) override {
-        if (!cmd_ || !tex.id || tex.id > textures_.size() || !textures_[tex.id - 1].image) return;
+        flushUploads();
+        if (uploadBatchFailed_ || !cmd_ || !tex.id || tex.id > textures_.size() || !textures_[tex.id - 1].image) return;
         VkBuffer buf;
         VkDeviceSize off;
         if (!ringWrite(v, sizeof(float) * 24, buf, off)) return;
@@ -825,7 +872,8 @@ public:
 
     void drawMesh(const GpuMesh& mesh, const Texture* tex, const float* mvp, const MeshShading& sh,
                   const DrawState& st) override {
-        if (!cmd_ || !mesh.vao || mesh.vao > meshes_.size()) return;
+        flushUploads();
+        if (uploadBatchFailed_ || !cmd_ || !mesh.vao || mesh.vao > meshes_.size()) return;
         MeshRec& rec = meshes_[mesh.vao - 1];
         if (!rec.live || !rec.indexCount) return;
         VkBuffer vb = blocks_[size_t(rec.vertices.block)].buffer;
@@ -838,9 +886,7 @@ public:
             vb = rec.dynBuffer;
             voff = rec.dynOffset;
         }
-        uint32_t key = colorWrite_ ? 1u : 0u;
-        if (st.blend) key |= 2u | uint32_t(std::min<uint8_t>(st.blendSrc, 8)) << 4 | uint32_t(std::min<uint8_t>(st.blendDst, 7)) << 8;
-        if (inScene_) key |= kScenePipeline | (st.depthWrite ? kSceneDepthWrite : 0u);
+        const uint32_t key = meshPipelineKey(st, colorWrite_, inScene_);
         bind(meshPipeline(key));
         vkCmdSetCullMode(cmd_, st.cull == 0 ? VK_CULL_MODE_NONE : st.cull == 1 ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT);
         vkCmdSetFrontFace(cmd_, VK_FRONT_FACE_COUNTER_CLOCKWISE);
@@ -910,7 +956,8 @@ public:
     }
 
     bool readPixels(std::vector<uint8_t>& rgba, int& w, int& h) override {
-        if (!haveFrame_) return false;
+        flushUploads();
+        if (uploadBatchFailed_ || !haveFrame_) return false;
         vkQueueWaitIdle(queue_);
         w = targetW_;
         h = targetH_;
@@ -927,11 +974,12 @@ public:
             readback_.size = bytes;
         }
         VkCommandBuffer cb = beginOneTime();
+        if (!cb) return false;
         VkBufferImageCopy region{};
         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         region.imageExtent = {uint32_t(w), uint32_t(h), 1};
         vkCmdCopyImageToBuffer(cb, colorImage_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_.buffer, 1, &region);
-        endOneTime(cb);
+        if (!endOneTime(cb)) return false;
         rgba.assign(readback_.mapped, readback_.mapped + bytes);
         return true;
     }
@@ -1198,6 +1246,76 @@ private:
         return true;
     }
 
+    std::string pipelineCachePath() const {
+        char* pref = SDL_GetPrefPath("preservation", "ChaosRingsOmegaHD");
+        if (!pref) return {};
+        char uuid[VK_UUID_SIZE * 2 + 1] = {};
+        for (size_t i = 0; i < VK_UUID_SIZE; ++i)
+            SDL_snprintf(uuid + i * 2, 3, "%02x", unsigned(props_.pipelineCacheUUID[i]));
+        char name[192];
+        SDL_snprintf(name, sizeof name, "vulkan-pipeline-cache-v1-%04x-%04x-%08x-%s.bin",
+                     unsigned(props_.vendorID), unsigned(props_.deviceID), unsigned(props_.driverVersion), uuid);
+        std::string path = std::string(pref) + name;
+        SDL_free(pref);
+        return path;
+    }
+
+    bool createPipelineCache() {
+        pipelineCachePath_ = pipelineCachePath();
+        void* initial = nullptr;
+        size_t initialSize = 0;
+        if (!pipelineCachePath_.empty()) {
+            initial = SDL_LoadFile(pipelineCachePath_.c_str(), &initialSize);
+            if (initial && (initialSize == 0 || initialSize > kMaxPipelineCacheBytes)) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan pipeline cache: ignoring an oversized/empty cache");
+                SDL_free(initial);
+                initial = nullptr;
+                initialSize = 0;
+            }
+        }
+        VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+        ci.initialDataSize = initialSize;
+        ci.pInitialData = initial;
+        VkResult result = vkCreatePipelineCache(device_, &ci, nullptr, &pipelineCache_);
+        if (initial) SDL_free(initial);
+        if (result != VK_SUCCESS && initialSize) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan pipeline cache: saved data rejected (%d); rebuilding", int(result));
+            if (!pipelineCachePath_.empty()) SDL_RemovePath(pipelineCachePath_.c_str());
+            ci.initialDataSize = 0;
+            ci.pInitialData = nullptr;
+            initialSize = 0;
+            pipelineCache_ = VK_NULL_HANDLE;
+            result = vkCreatePipelineCache(device_, &ci, nullptr, &pipelineCache_);
+        }
+        if (result != VK_SUCCESS) {
+            // Pipeline caching is an optimisation only; the renderer must still start without it.
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan pipeline cache unavailable (%d); continuing without disk cache", int(result));
+            pipelineCache_ = VK_NULL_HANDLE;
+            return true;
+        }
+        SDL_Log("Vulkan pipeline cache: %s", initialSize ? "loaded" : "new");
+        return true;
+    }
+
+    void savePipelineCache() {
+        if (!pipelineCache_ || pipelineCachePath_.empty()) return;
+        size_t size = 0;
+        VkResult result = vkGetPipelineCacheData(device_, pipelineCache_, &size, nullptr);
+        if (result != VK_SUCCESS || size == 0 || size > kMaxPipelineCacheBytes) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan pipeline cache: couldn't query data (%d, %zu bytes)", int(result), size);
+            return;
+        }
+        std::vector<uint8_t> data(size);
+        size_t written = size;
+        result = vkGetPipelineCacheData(device_, pipelineCache_, &written, data.data());
+        if (result != VK_SUCCESS || written == 0 || written > data.size() ||
+            !SDL_SaveFile(pipelineCachePath_.c_str(), data.data(), written)) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan pipeline cache: couldn't save (%d)", int(result));
+            return;
+        }
+        SDL_Log("Vulkan pipeline cache: saved %zu bytes", written);
+    }
+
     VkShaderModule module(const uint32_t* code, size_t bytes) {
         VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         ci.codeSize = bytes;
@@ -1231,6 +1349,8 @@ private:
             sceneQuadPipeline_ = makePipeline(true, kQuadKey | kScenePipeline);
             sceneQuadAddPipeline_ = makePipeline(true, kQuadAddKey | kScenePipeline);
         }
+        warmCommonMeshPipelines();
+        for (uint32_t key : prewarmedPipelineKeys_) meshPipeline(key);
         return quadPipeline_ != VK_NULL_HANDLE && quadAddPipeline_ != VK_NULL_HANDLE;
     }
 
@@ -1342,15 +1462,49 @@ private:
         pi.pDynamicState = &dy;
         pi.layout = scene ? sceneLayout_ : layout_;
         VkPipeline p = VK_NULL_HANDLE;
-        ok(vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &pi, nullptr, &p));
+        ok(vkCreateGraphicsPipelines(device_, pipelineCache_, 1, &pi, nullptr, &p));
         return p;
+    }
+
+    static uint32_t meshPipelineKey(const DrawState& state, bool writeColour, bool scene) {
+        uint32_t key = writeColour ? 1u : 0u;
+        if (state.blend)
+            key |= 2u | uint32_t(std::min<uint8_t>(state.blendSrc, 8)) << 4 |
+                   uint32_t(std::min<uint8_t>(state.blendDst, 7)) << 8;
+        if (scene) key |= kScenePipeline | (state.depthWrite ? kSceneDepthWrite : 0u);
+        return key;
+    }
+
+    void prewarmMeshKey(uint32_t key) {
+        prewarmedPipelineKeys_.insert(key);
+        meshPipeline(key);
+    }
+
+    void warmCommonMeshPipelines() {
+        // The game's most frequent states: opaque, standard alpha, additive, and premultiplied-like.
+        // Model-specific material combinations are added by Renderer::warmupPipelines during load.
+        const uint32_t blendModes[] = {
+            0u,
+            2u | (4u << 4) | (5u << 8), // src alpha / one minus src alpha
+            2u | (4u << 4) | (1u << 8), // src alpha / one (additive)
+            2u | (1u << 4) | (1u << 8)  // one / one (additive)
+        };
+        for (bool writeColour : {false, true})
+            for (uint32_t mode : blendModes) {
+                const uint32_t key = (mode & ~1u) | (writeColour ? 1u : 0u);
+                prewarmMeshKey(key);
+                if (upscaleCaps_) {
+                    prewarmMeshKey(key | kScenePipeline);
+                    prewarmMeshKey(key | kScenePipeline | kSceneDepthWrite);
+                }
+            }
     }
 
     VkPipeline meshPipeline(uint32_t key) {
         auto it = pipelines_.find(key);
         if (it != pipelines_.end()) return it->second;
         const VkPipeline p = makePipeline(false, key);
-        pipelines_[key] = p;
+        if (p) pipelines_[key] = p;
         return p;
     }
 
@@ -1637,22 +1791,52 @@ private:
                              0, 0, nullptr, 0, nullptr, 1, &b);
     }
 
+    VkCommandBuffer beginUploadBatch() {
+        if (uploadBatchFailed_) return VK_NULL_HANDLE;
+        if (uploadBatchOpen_) return uploadCmd_;
+        const VkCommandBuffer cb = beginOneTime();
+        if (!cb) {
+            uploadBatchFailed_ = true;
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan texture upload batch could not begin");
+            return VK_NULL_HANDLE;
+        }
+        uploadBatchOpen_ = true;
+        return cb;
+    }
+
+    bool flushUploads() {
+        if (!uploadBatchOpen_) return !uploadBatchFailed_;
+        uploadBatchOpen_ = false;
+        const bool completed = endOneTime(uploadCmd_);
+        if (completed) {
+            for (const Alloc& a : uploadStaging_) freeAlloc(a);
+            uploadStaging_.clear();
+            pendingUploadBytes_ = 0;
+        } else {
+            // Do not recycle staging memory if submission completion is uncertain. Teardown
+            // waits for the device and releases these ranges as a final safe point.
+            uploadBatchFailed_ = true;
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan texture upload batch failed");
+        }
+        return completed;
+    }
+
     VkCommandBuffer beginOneTime() {
+        if (!uploadCmd_ || !ok(vkResetCommandBuffer(uploadCmd_, 0))) return VK_NULL_HANDLE;
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        vkResetCommandBuffer(uploadCmd_, 0);
-        vkBeginCommandBuffer(uploadCmd_, &bi);
+        if (!ok(vkBeginCommandBuffer(uploadCmd_, &bi))) return VK_NULL_HANDLE;
         return uploadCmd_;
     }
 
-    void endOneTime(VkCommandBuffer cb) {
-        ok(vkEndCommandBuffer(cb));
+    bool endOneTime(VkCommandBuffer cb) {
+        if (!ok(vkEndCommandBuffer(cb))) return false;
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         si.commandBufferCount = 1;
         si.pCommandBuffers = &cb;
-        vkResetFences(device_, 1, &uploadFence_);
-        ok(vkQueueSubmit(queue_, 1, &si, uploadFence_));
-        vkWaitForFences(device_, 1, &uploadFence_, VK_TRUE, UINT64_MAX);
+        if (!ok(vkResetFences(device_, 1, &uploadFence_))) return false;
+        if (!ok(vkQueueSubmit(queue_, 1, &si, uploadFence_))) return false;
+        return ok(vkWaitForFences(device_, 1, &uploadFence_, VK_TRUE, UINT64_MAX));
     }
 
     bool createImage(int w, int h, VkFormat format, VkImageUsageFlags usage, VkImage& image, Alloc& mem, int samples = 1) {
@@ -1858,6 +2042,11 @@ private:
     VkCommandPool cmdPool_ = VK_NULL_HANDLE;
     VkCommandBuffer uploadCmd_ = VK_NULL_HANDLE, cmd_ = VK_NULL_HANDLE;
     VkFence uploadFence_ = VK_NULL_HANDLE;
+    VkPipelineCache pipelineCache_ = VK_NULL_HANDLE;
+    std::string pipelineCachePath_;
+    bool uploadBatchOpen_ = false, uploadBatchFailed_ = false;
+    VkDeviceSize pendingUploadBytes_ = 0;
+    std::vector<Alloc> uploadStaging_;
     VkFormat depthFormat_ = VK_FORMAT_D32_SFLOAT;
     VkImageAspectFlags depthAspect_ = VK_IMAGE_ASPECT_DEPTH_BIT;
     VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
@@ -1869,6 +2058,7 @@ private:
     VkPipeline quadAddPipeline_ = VK_NULL_HANDLE, sceneQuadAddPipeline_ = VK_NULL_HANDLE;
     VkDescriptorSet boundSet_[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE}; // texture units 0 and 1
     std::map<uint32_t, VkPipeline> pipelines_;
+    std::set<uint32_t> prewarmedPipelineKeys_;
     std::array<VkSampler, 64> samplers_{};
     float anisotropy_ = 1.0f;
     TextureFiltering filtering_, filteringWanted_; // (the samplers', the options')
