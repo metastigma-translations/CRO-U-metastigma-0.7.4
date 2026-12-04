@@ -19,6 +19,9 @@ listed is CR1:U's behaviour still (`docs/ENGINE.md` is CR1's notes).
 - [x] returning from Camp > Equipment or Camp > Status member-name selection to the Camp
       main page keeps the character face boards at their existing coordinates; the main page's
       other controls retain their normal entrance animation
+- [x] the optional `font_battle_damage/` typeface fits its line box to the actual 0-9 glyph
+      bounds rather than trusting hhea ascent / descent alone; decorative display digits that
+      extend above the nominal ascent remain fully visible in floating damage numbers
 - [x] the title screen as `__menuu_TitlePut` draws it (logo, Please Touch, copyright, the two
       pictures down the left, the plates)
 - [x] selected menu labels use the port's chosen UI font instead of baked atlas lettering: title
