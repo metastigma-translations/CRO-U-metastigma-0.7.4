@@ -3786,11 +3786,16 @@ float fitVitaBattleCamera(App& app, cr::Vec3& eye, const cr::Vec3& target, float
     // formation and side-wide enemy views include the visible side rather than one arbitrary slot.
     if (b.cam == 28 || b.cam == 29) {
         addActor(b.cam == 28 ? 0 : 1);
-    } else if (b.cam == 30 || b.cam == 0x27 || b.cam == 0x5f || b.cam == 0x68) {
+    } else if (targetCamera && b.cam >= 0x26 && b.camActor >= 2) {
+        // A group-target view stores actor 2 as its subject marker; frame the whole enemy side.
+        for (int fighter = 2; fighter <= 4; ++fighter) addActor(fighter);
+    } else if (b.cam == 30 || b.cam == 0x26 || b.cam == 0x27 || b.cam == 0x5f || b.cam == 0x68) {
         addActor(0);
         addActor(1);
-    } else if (targetCamera && b.camActor >= 2) {
-        for (int fighter = 2; fighter <= 4; ++fighter) addActor(fighter);
+    } else if (castCamera && (b.cam == 0x4b || b.cam == 0x55)) {
+        // Gene/item pair casts have one shared camera id; include both members in the fit.
+        addActor(0);
+        addActor(1);
     } else if (groupHitCamera && b.cam >= 0x6b) {
         for (int fighter = 2; fighter <= 4; ++fighter) addActor(fighter);
     } else if (b.cam == 0x6a) {
