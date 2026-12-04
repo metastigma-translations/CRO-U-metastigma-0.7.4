@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "assets/hd_texture.hpp"
 #include "gfx/gl_backup.hpp"
 
 #include "gfx/gl.hpp"
@@ -140,6 +141,8 @@ constexpr GLenum kBlendDst[8] = {GL_ZERO, GL_ONE, GL_SRC_COLOR, GL_ONE_MINUS_SRC
                                  GL_ONE_MINUS_SRC_ALPHA, GL_DST_ALPHA, GL_ONE_MINUS_DST_ALPHA};
 
 constexpr size_t kStride = 24;
+constexpr GLenum kBc1RgbaS3tc = 0x83F1; // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+constexpr GLenum kBc3RgbaS3tc = 0x83F3; // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
 
 class GlDevice final : public RenderDevice {
 public:
@@ -164,6 +167,7 @@ public:
             SDL_LogError(SDL_LOG_CATEGORY_RENDER, "OpenGL setup failed: %s", SDL_GetError());
             return false;
         }
+        updateCompressionSupport();
         return initObjects();
     }
 
@@ -177,11 +181,27 @@ public:
         for (auto& [handle, rec] : textures_) rec.name = 0;
         for (auto& [handle, rec] : meshes_) rec.vao = rec.vbo = rec.ebo = 0;
         anisoLimit_ = -1;
-        if (!gl::load() || !initObjects()) return false;
+        if (!gl::load()) return false;
+        updateCompressionSupport();
+        if (!initObjects()) return false;
         for (auto& [handle, rec] : textures_) {
             std::vector<uint8_t> pixels;
             if (!rec.pixels.unpack(pixels)) return false;
-            createTexture(rec, pixels);
+            if (rec.compression != Image::Compression::None && !supportsCompressedTexture(rec.compression)) {
+                Image image;
+                image.width = rec.width;
+                image.height = rec.height;
+                image.compression = rec.compression;
+                image.compressed = std::move(pixels);
+                std::vector<uint8_t> expanded;
+                if (!decodeCompressedImage(image, expanded)) return false;
+                rec.compression = Image::Compression::None;
+                rec.pixels.store(expanded);
+                createTexture(rec, expanded);
+                if (rec.mipmaps) mipmapped_.insert(handle);
+            } else {
+                createTexture(rec, pixels);
+            }
         }
         for (auto& [handle, rec] : meshes_) createMesh(rec);
         const int errors = takeErrors();
@@ -236,14 +256,30 @@ public:
         t.width = img.width;
         t.height = img.height;
         t.alphaOnly = img.alphaOnly;
+        const bool nativeBc = supportsCompressedTexture(img.compression);
+        std::vector<uint8_t> expanded;
+        const std::vector<uint8_t>* pixels = &img.rgba;
+        if (img.compression != Image::Compression::None) {
+            if (nativeBc) {
+                pixels = &img.compressed;
+            } else {
+                if (!decodeCompressedImage(img, expanded)) {
+                    SDL_LogError(SDL_LOG_CATEGORY_RENDER, "OpenGL: could not expand BC texture %dx%d", img.width, img.height);
+                    return t;
+                }
+                pixels = &expanded;
+            }
+        }
+        if (img.width <= 0 || img.height <= 0 || pixels->empty()) return t;
         t.id = nextTexture_++;
         auto& rec = textures_[t.id];
         rec.width = img.width;
         rec.height = img.height;
+        rec.compression = nativeBc ? img.compression : Image::Compression::None;
         rec.mipmaps = img.mipmaps;
-        rec.pixels.store(img.rgba);
-        createTexture(rec, img.rgba);
-        if (img.mipmaps) mipmapped_.insert(t.id);
+        rec.pixels.store(*pixels);
+        createTexture(rec, *pixels);
+        if (rec.mipmaps && rec.compression == Image::Compression::None) mipmapped_.insert(t.id);
         return t;
     }
 
@@ -428,6 +464,7 @@ private:
         unsigned name = 0;
         int width = 0, height = 0;
         bool mipmaps = false;
+        Image::Compression compression = Image::Compression::None;
         crgl::Backup pixels;
     };
     struct MeshRec {
@@ -439,6 +476,18 @@ private:
     std::unordered_map<unsigned, MeshRec> meshes_;
     unsigned nextTexture_ = 1, nextMesh_ = 1;
     bool vsync_ = true;
+    bool supportsBc1_ = false, supportsBc3_ = false;
+    void updateCompressionSupport() {
+        const bool s3tc = SDL_GL_ExtensionSupported("GL_EXT_texture_compression_s3tc") ||
+                          SDL_GL_ExtensionSupported("GL_S3_s3tc") ||
+                          SDL_GL_ExtensionSupported("GL_NV_texture_compression_s3tc");
+        supportsBc1_ = s3tc || SDL_GL_ExtensionSupported("GL_EXT_texture_compression_dxt1");
+        supportsBc3_ = s3tc || SDL_GL_ExtensionSupported("GL_ANGLE_texture_compression_dxt5");
+    }
+    bool supportsCompressedTexture(Image::Compression compression) const {
+        return compression == Image::Compression::BC1 ? supportsBc1_ :
+               compression == Image::Compression::BC3 ? supportsBc3_ : false;
+    }
     unsigned textureName(unsigned handle) const {
         auto it = textures_.find(handle);
         return it == textures_.end() ? 0 : it->second.name;
@@ -451,13 +500,20 @@ private:
         gl::GenTextures(1, &rec.name);
         gl::BindTexture(GL_TEXTURE_2D, rec.name);
         gl::PixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, rec.width, rec.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-        if (rec.mipmaps) {
-            gl::GenerateMipmap(GL_TEXTURE_2D);
+        const bool hasMipmaps = rec.mipmaps && rec.compression == Image::Compression::None;
+        if (rec.compression == Image::Compression::BC1) {
+            gl::CompressedTexImage2D(GL_TEXTURE_2D, 0, kBc1RgbaS3tc, rec.width, rec.height, 0,
+                                     GLsizei(pixels.size()), pixels.data());
+        } else if (rec.compression == Image::Compression::BC3) {
+            gl::CompressedTexImage2D(GL_TEXTURE_2D, 0, kBc3RgbaS3tc, rec.width, rec.height, 0,
+                                     GLsizei(pixels.size()), pixels.data());
+        } else {
+            gl::TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, rec.width, rec.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         }
-        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, rec.mipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+        if (hasMipmaps) gl::GenerateMipmap(GL_TEXTURE_2D);
+        gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, hasMipmaps ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
         gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        if (rec.mipmaps) filter(rec.name);
+        if (hasMipmaps) filter(rec.name);
         gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         gl::TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }

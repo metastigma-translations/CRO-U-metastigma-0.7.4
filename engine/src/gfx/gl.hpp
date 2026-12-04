@@ -33,6 +33,8 @@
     X(void, ActiveTexture, (GLenum unit)) \
     X(void, TexImage2D, (GLenum target, GLint level, GLint ifmt, GLsizei w, GLsizei h, GLint border, \
                          GLenum fmt, GLenum type, const void* data)) \
+    X(void, CompressedTexImage2D, (GLenum target, GLint level, GLenum ifmt, GLsizei w, GLsizei h, GLint border, \
+                                   GLsizei imageSize, const void* data)) \
     X(void, TexParameteri, (GLenum target, GLenum pname, GLint param)) \
     X(void, GenerateMipmap, (GLenum target)) \
     X(GLuint, CreateShader, (GLenum type)) \

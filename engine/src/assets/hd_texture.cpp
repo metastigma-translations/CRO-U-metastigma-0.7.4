@@ -164,9 +164,12 @@ bool decodeDds(const uint8_t* p, size_t n, Image& out, std::string& what) {
     } else if ((pfFlags & 0x40u) && get32(p + 88) == 32) kind = kMasks; // (RGB, 32 bits a pixel: by its masks)
     else return what = "its pixel format (block-compressed or 32-bit read)", false;
     out.width = int(w), out.height = int(h);
-    out.rgba.assign(size_t(w) * h * 4, 0);
+    out.rgba.clear();
+    out.compressed.clear();
+    out.compression = Image::Compression::None;
     if (kind == kRgba || kind == kBgra || kind == kBgrx || kind == kMasks) {
         if (n - at < size_t(w) * h * 4) return what = "its pixels cut short", false;
+        out.rgba.assign(size_t(w) * h * 4, 0);
         uint32_t m[4] = {0xffu, 0xff00u, 0xff0000u, 0xff000000u}; // (R, G, B, A in a little-endian 32-bit pixel)
         if (kind == kBgra || kind == kBgrx) m[0] = 0xff0000u, m[2] = 0xffu;
         if (kind == kBgrx) m[3] = 0;
@@ -189,7 +192,17 @@ bool decodeDds(const uint8_t* p, size_t n, Image& out, std::string& what) {
     }
     const size_t block = kind == kBc1 || kind == kBc4 ? 8 : 16;
     const uint32_t bx = (w + 3) / 4, by = (h + 3) / 4;
-    if ((n - at) / block < size_t(bx) * by) return what = "its blocks cut short", false;
+    const size_t blockCount = size_t(bx) * by;
+    const size_t dataBytes = blockCount * block;
+    if (n - at < dataBytes) return what = "its blocks cut short", false;
+    // Keep the formats the GPUs commonly expose natively as block-compressed textures.
+    // The remaining DDS formats still use the CPU decoder below.
+    if (kind == kBc1 || kind == kBc3) {
+        out.compression = kind == kBc1 ? Image::Compression::BC1 : Image::Compression::BC3;
+        out.compressed.assign(p + at, p + at + dataBytes);
+        return true;
+    }
+    out.rgba.assign(size_t(w) * h * 4, 0);
     uint8_t tile[4 * 4 * 4];
     for (uint32_t y = 0; y < by; ++y)
         for (uint32_t x = 0; x < bx; ++x) {
@@ -220,6 +233,31 @@ bool decodeDds(const uint8_t* p, size_t n, Image& out, std::string& what) {
 }
 
 } // namespace
+
+bool decodeCompressedImage(const Image& img, std::vector<uint8_t>& rgba) {
+    if (img.width <= 0 || img.height <= 0 || img.width > 8192 || img.height > 8192) return false;
+    const size_t blockBytes = img.compression == Image::Compression::BC1 ? 8 :
+                              img.compression == Image::Compression::BC3 ? 16 : 0;
+    if (!blockBytes) return false;
+    const size_t blocksX = (size_t(img.width) + 3) / 4;
+    const size_t blocksY = (size_t(img.height) + 3) / 4;
+    const size_t required = blocksX * blocksY * blockBytes;
+    if (img.compressed.size() < required) return false;
+    rgba.assign(size_t(img.width) * size_t(img.height) * 4, 0);
+    uint8_t tile[4 * 4 * 4];
+    for (size_t y = 0; y < blocksY; ++y) {
+        for (size_t x = 0; x < blocksX; ++x) {
+            const uint8_t* block = img.compressed.data() + (y * blocksX + x) * blockBytes;
+            if (img.compression == Image::Compression::BC1) bcdec_bc1(block, tile, 16);
+            else bcdec_bc3(block, tile, 16);
+            for (size_t ty = 0; ty < 4 && y * 4 + ty < size_t(img.height); ++ty)
+                for (size_t tx = 0; tx < 4 && x * 4 + tx < size_t(img.width); ++tx)
+                    std::memcpy(&rgba[((y * 4 + ty) * size_t(img.width) + x * 4 + tx) * 4],
+                                &tile[(ty * 4 + tx) * 4], 4);
+        }
+    }
+    return true;
+}
 
 bool hdShapeFits(int w, int h, int originalW, int originalH) {
     if (originalW <= 0 || originalH <= 0 || w < originalW || h < originalH || w > 8192 || h > 8192) return false;
