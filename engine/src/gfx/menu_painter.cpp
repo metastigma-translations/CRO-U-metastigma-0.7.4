@@ -17,6 +17,9 @@ namespace cr {
 
 namespace {
 constexpr float kScale = 2.0f; // menu units -> 1024x768 screen
+// At 4K this is reached around 150% render scale. Keep glyphs full-resolution, but avoid
+// CPU-side area-times-radius dilation once the outline kernel becomes expensive.
+constexpr float kOutlineCpuMaxDensity = 3.75f;
 
 // Separate icon atlases cut from window_hd.png. Coordinates here are full-resolution
 // source pixels; sheetPiece() receives the menu table's half-scale coordinates.
@@ -615,7 +618,9 @@ MenuPainter::Cached& MenuPainter::rasterise(const std::string& s, float size, bo
                                 std::to_string(int(std::lround(gradientBottom[2] * 255))) : std::string());
     Cached& c = text_[key];
     const int generation = font_ ? font_->generation() : -2;
-    if (c.tex.id && c.density == density && c.generation == generation && (pad == 0 || c.edgeTex.id)) return c;
+    const bool buildCpuOutline = pad > 0 && density <= kOutlineCpuMaxDensity;
+    if (c.tex.id && c.density == density && c.generation == generation &&
+        (pad == 0 || c.edgeTex.id || !buildCpuOutline)) return c;
     r_->destroy(c.tex);
     r_->destroy(c.edgeTex);
     c = Cached();
@@ -665,7 +670,7 @@ MenuPainter::Cached& MenuPainter::rasterise(const std::string& s, float size, bo
     c.h = float(img.height - 2 * pad) / density;
     c.density = density;
     c.generation = generation;
-    if (pad > 0) {
+    if (buildCpuOutline) {
         Image outline;
         if (makeGlyphOutline(img, pad, outline)) c.edgeTex = r_->upload(outline);
     }
@@ -680,6 +685,20 @@ void MenuPainter::edge(const Texture& tex, float x, float y, float w, float h, f
             if (dx || dy) r_->drawQuad(tex, X(x + float(dx)) * kScale, Y(y + float(dy)) * kScale, w, h, k, k, k, alpha);
 }
 
+// High-density clean-outline fallback: the glyph texture already contains the transparent
+// border. Draw its eight shifted copies in renderer coordinates, avoiding a large CPU dilation
+// while keeping the glyph itself rasterised at the full target density.
+void MenuPainter::edgePadded(const Texture& tex, float x, float y, float w, float h,
+                             float tint, float alpha) {
+    if (!outline_) return;
+    const float step = K() * kScale;
+    for (int dy = -1; dy <= 1; ++dy)
+        for (int dx = -1; dx <= 1; ++dx)
+            if (dx || dy)
+                r_->drawQuad(tex, x + float(dx) * step, y + float(dy) * step,
+                             w, h, tint, tint, tint, alpha);
+}
+
 void MenuPainter::text(const std::string& s, float x, float y, bool dark, float alpha, float size,
                        bool verticalGradient, bool darkGradient, bool noOutline, float letterSpacing,
                        bool scenarioVerticalGradient) {
@@ -690,9 +709,10 @@ void MenuPainter::text(const std::string& s, float x, float y, bool dark, float 
     const float w = c.w + 2 * c.pad, h = c.h + 2 * c.pad;
     const float k = dark && !darkGradient ? 0.0f : 1.0f;
     if (!noOutline) {
-        if (outline_ && cleanOutline_ && c.edgeTex.id) {
-            const float edge = dark ? 1.0f : 0.0f;
-            r_->drawQuad(c.edgeTex, x0, y0, w, h, edge, edge, edge, alpha);
+        if (outline_ && cleanOutline_) {
+            const float edgeTint = dark ? 1.0f : 0.0f;
+            if (c.edgeTex.id) r_->drawQuad(c.edgeTex, x0, y0, w, h, edgeTint, edgeTint, edgeTint, alpha);
+            else edgePadded(c.tex, x0, y0, w, h, edgeTint, alpha);
         } else if (!cleanOutline_) {
             edge(c.tex, x, y, c.w, c.h, dark ? 1.0f : 0.0f, alpha);
         }
@@ -710,10 +730,12 @@ void MenuPainter::textTint(const std::string& s, float x, float y, float r, floa
     const float x0 = X(x) * kScale - c.pad, y0 = Y(y) * kScale - c.pad;
     const float w = c.w + 2 * c.pad, h = c.h + 2 * c.pad;
     const float edgeColor = r + g + b > 0.01f ? 0.0f : 1.0f;
-    if (outline_ && cleanOutline_ && c.edgeTex.id)
-        r_->drawQuad(c.edgeTex, x0, y0, w, h, edgeColor, edgeColor, edgeColor, alpha);
-    else if (!cleanOutline_)
+    if (outline_ && cleanOutline_) {
+        if (c.edgeTex.id) r_->drawQuad(c.edgeTex, x0, y0, w, h, edgeColor, edgeColor, edgeColor, alpha);
+        else edgePadded(c.tex, x0, y0, w, h, edgeColor, alpha);
+    } else if (!cleanOutline_) {
         edge(c.tex, x, y, c.w, c.h, edgeColor, alpha);
+    }
     r_->drawQuad(c.tex, x0, y0, w, h, r, g, b, alpha);
 }
 
@@ -732,10 +754,12 @@ void MenuPainter::textGradientCentred(const std::string& s, float x, float y,
     const float x0 = X(x) * kScale - c.pad, y0 = Y(y) * kScale - c.pad;
     const float w = c.w + 2 * c.pad, h = c.h + 2 * c.pad;
     if (outline_) {
-        if (cleanOutline_ && c.edgeTex.id)
-            r_->drawQuad(c.edgeTex, x0, y0, w, h, 0, 0, 0, alpha);
-        else if (!cleanOutline_)
+        if (cleanOutline_) {
+            if (c.edgeTex.id) r_->drawQuad(c.edgeTex, x0, y0, w, h, 0, 0, 0, alpha);
+            else edgePadded(c.tex, x0, y0, w, h, 0, alpha);
+        } else {
             edge(c.tex, x, y, c.w, c.h, 0, alpha);
+        }
     }
     r_->drawQuad(c.tex, x0, y0, w, h, 1, 1, 1, alpha);
 }
