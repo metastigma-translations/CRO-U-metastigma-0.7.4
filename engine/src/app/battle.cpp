@@ -3831,8 +3831,9 @@ float fitVitaBattleCamera(App& app, cr::Vec3& eye, const cr::Vec3& target, float
         const cr::Vec3 up = cr::cross(right, forward);
         const float radians = roll * kPi / 180.0f;
         const float cs = std::cos(radians), sn = std::sin(radians);
-        const cr::Vec3 screenRight = right * cs + up * sn;
-        const cr::Vec3 screenUp = right * -sn + up * cs;
+        // Match the actual view = Rz(-roll) * lookAt basis used below.
+        const cr::Vec3 screenRight = right * cs - up * sn;
+        const cr::Vec3 screenUp = right * sn + up * cs;
         const cr::Vec3 offset = subjectCenter - eye;
         const float depth = cr::dot(offset, forward);
         if (depth <= 0.01f) break;

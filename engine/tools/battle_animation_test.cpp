@@ -45,26 +45,26 @@ int main() {
     // Keep the original 4:3 vertical composition on Vita's wider viewport. Side outpaint makes
     // horizontal framing easier at 16:9; it must not change the vertical FOV or crop the top.
     {
-        const cr::BattleCameraFit centred = cr::fitBattleCamera(28.5f, 16.0f / 9.0f, 0, 0, 100, 8);
+        const cr::BattleCameraFit centred = cr::fitBattleCamera(28.5f, 960.0f / 544.0f, 0, 0, 100, 8);
         problems += std::fabs(centred.fovDegrees - 28.5f) > 1e-4f;
         problems += centred.pullBack > 1e-4f;
 
         // A high subject in a close target shot widens the vertical FOV, but never narrows
         // an already wider authored camera.
-        const cr::BattleCameraFit high = cr::fitBattleCamera(28.5f, 16.0f / 9.0f, 0, 6, 45, 8, 1.25f, 50);
+        const cr::BattleCameraFit high = cr::fitBattleCamera(28.5f, 960.0f / 544.0f, 0, 6, 45, 8, 1.25f, 50);
         problems += high.fovDegrees <= 28.5f || high.fovDegrees >= 50.0f;
-        const cr::BattleCameraFit authoredWide = cr::fitBattleCamera(40.0f, 16.0f / 9.0f, 0, 0, 100, 8);
+        const cr::BattleCameraFit authoredWide = cr::fitBattleCamera(40.0f, 960.0f / 544.0f, 0, 0, 100, 8);
         problems += std::fabs(authoredWide.fovDegrees - 40.0f) > 1e-4f;
 
-        // At the same horizontal position, 4:3 needs a larger vertical FOV than Vita 16:9:
+        // At the same horizontal position, 4:3 needs a larger vertical FOV than Vita's exact 960:544:
         // the wider screen outpaints more scene at the same vertical composition.
         const cr::BattleCameraFit fourThree = cr::fitBattleCamera(28.5f, 4.0f / 3.0f, 25, 0, 60, 5, 1.0f, 50);
-        const cr::BattleCameraFit vitaWide = cr::fitBattleCamera(28.5f, 16.0f / 9.0f, 25, 0, 60, 5, 1.0f, 50);
+        const cr::BattleCameraFit vitaWide = cr::fitBattleCamera(28.5f, 960.0f / 544.0f, 25, 0, 60, 5, 1.0f, 50);
         problems += vitaWide.fovDegrees >= fourThree.fovDegrees - 1e-4f;
 
         // A very large / close subject uses a limited FOV and pulls the camera back instead
         // of continuing to widen into a distorted ultra-wide shot.
-        const cr::BattleCameraFit huge = cr::fitBattleCamera(28.5f, 16.0f / 9.0f, 0, 0, 20, 12, 1.25f, 50);
+        const cr::BattleCameraFit huge = cr::fitBattleCamera(28.5f, 960.0f / 544.0f, 0, 0, 20, 12, 1.25f, 50);
         problems += std::fabs(huge.fovDegrees - 50.0f) > 1e-4f;
         problems += huge.pullBack <= 0.0f;
     }
