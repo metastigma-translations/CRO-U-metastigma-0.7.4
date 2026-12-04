@@ -16,14 +16,14 @@ The GXT model-package path now applies the same treatment already used for HD re
 
 - Enable mipmap generation for model-package GXT textures.
 - For binary alpha (only 0/255 values, with at least one transparent pixel), mark the texture as a cut-out and fill RGB values beneath transparent pixels using the existing `fillSeeThrough()` helper.
-- Keep the decoded base alpha values unchanged. The existing renderer's cut-out path raises the alpha reference to 0.5 and disables ordinary alpha blending for the relevant standard alpha-blended material. This avoids treating partially covered mip texels as ordinary blended fringes.
+- Keep the decoded base alpha values unchanged. For the standard SRC_ALPHA / ONE_MINUS_SRC_ALPHA blend mode, the existing renderer cut-out path raises the alpha reference to 0.5 and disables ordinary alpha blending. Materials that use alpha testing keep their own per-material alpha reference from the BIN (including the inspected 25/255 and 255/255 values).
 - GXT screen-art decoding outside model packages is not changed. MCT textures are not changed.
 
 The GPU backends already support mip generation for `Image::mipmaps`; this patch uses those existing GL and Vulkan paths instead of adding a second mip-chain format or a new sampler implementation.
 
 ## Validation
 
-A new `gxt-texture` CTest checks that binary transparent model GXT receives mipmaps and cut-out treatment, opaque and fractional-alpha textures retain their normal alpha semantics, and the original base alpha plane is unchanged.
+A new `gxt-texture` CTest exercises `prepareGxtModelTexture()` with synthetic images: binary transparent, fully opaque, fractional-alpha and alpha-only cases. It checks the preparation flags and preserved base alpha values. It does not by itself exercise GXT decoding, model-package routing, or GPU mip generation.
 
 Manual visual validation is still required:
 1. Windows / Vulkan, with Smooth Filter both off and on.
