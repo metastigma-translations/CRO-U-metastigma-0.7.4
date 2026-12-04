@@ -714,6 +714,7 @@ LoadedModel& npcModel(App& app, const std::string& file) {
         LoadedModel lm;
         loadModelFile(app, file, lm, true);
         readMdlRules(lm, file);
+        app.renderer.warmupPipelines(lm.cpu); // NPC-specific glass/depth rules change some pipeline keys
         it = app.npcModels.emplace(file, std::move(lm)).first;
     }
     return it->second;

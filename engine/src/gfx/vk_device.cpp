@@ -957,11 +957,12 @@ public:
             readback_.size = bytes;
         }
         VkCommandBuffer cb = beginOneTime();
+        if (!cb) return false;
         VkBufferImageCopy region{};
         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         region.imageExtent = {uint32_t(w), uint32_t(h), 1};
         vkCmdCopyImageToBuffer(cb, colorImage_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_.buffer, 1, &region);
-        endOneTime(cb);
+        if (!endOneTime(cb)) return false;
         rgba.assign(readback_.mapped, readback_.mapped + bytes);
         return true;
     }
@@ -1265,12 +1266,15 @@ private:
             if (!pipelineCachePath_.empty()) SDL_RemovePath(pipelineCachePath_.c_str());
             ci.initialDataSize = 0;
             ci.pInitialData = nullptr;
+            initialSize = 0;
             pipelineCache_ = VK_NULL_HANDLE;
             result = vkCreatePipelineCache(device_, &ci, nullptr, &pipelineCache_);
         }
         if (result != VK_SUCCESS) {
-            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan pipeline cache creation failed: %d", int(result));
-            return false;
+            // Pipeline caching is an optimisation only; the renderer must still start without it.
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan pipeline cache unavailable (%d); continuing without disk cache", int(result));
+            pipelineCache_ = VK_NULL_HANDLE;
+            return true;
         }
         SDL_Log("Vulkan pipeline cache: %s", initialSize ? "loaded" : "new");
         return true;
@@ -1773,8 +1777,14 @@ private:
     VkCommandBuffer beginUploadBatch() {
         if (uploadBatchFailed_) return VK_NULL_HANDLE;
         if (uploadBatchOpen_) return uploadCmd_;
+        const VkCommandBuffer cb = beginOneTime();
+        if (!cb) {
+            uploadBatchFailed_ = true;
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan texture upload batch could not begin");
+            return VK_NULL_HANDLE;
+        }
         uploadBatchOpen_ = true;
-        return beginOneTime();
+        return cb;
     }
 
     bool flushUploads() {
@@ -1795,10 +1805,10 @@ private:
     }
 
     VkCommandBuffer beginOneTime() {
+        if (!uploadCmd_ || !ok(vkResetCommandBuffer(uploadCmd_, 0))) return VK_NULL_HANDLE;
         VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
-        vkResetCommandBuffer(uploadCmd_, 0);
-        vkBeginCommandBuffer(uploadCmd_, &bi);
+        if (!ok(vkBeginCommandBuffer(uploadCmd_, &bi))) return VK_NULL_HANDLE;
         return uploadCmd_;
     }
 
