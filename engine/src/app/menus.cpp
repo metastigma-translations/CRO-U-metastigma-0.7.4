@@ -4806,8 +4806,6 @@ void drawScenarios(App& app) {
         } else if (r.vitaScreen()) { // Vita layout: masks stay behind the TIME and OZ digits
             m.quad(-48, -32, 576, 80, black, black);
             m.quad(-48, 284, 576, 100, black, black);
-            m.quad(-43, 0, 43, 640, black, black);
-            m.quad(480, 0, 43, 640, black, black);
         } else {
             m.quad(-32 - ex, -32 - ey, 544 + 2 * ex, 80 + ey, black, black);
             m.quad(-32 - ex, 284, 544 + 2 * ex, 100 + ey, black, black);
@@ -4833,28 +4831,36 @@ void drawScenarios(App& app) {
         const float k = sheetScale(s.cardTex);
         m.imagePieceTo(s.cardTex, x, y, q[2], q[3], q[0] * k, q[1] * k, q[2] * k, q[3] * k, alpha);
     };
-    // A rate: its strip of 24 (picture 15) and the two lines under it (_C_84_13820: grey 0x565853
-    // at the ends to white in the middle, 1 high), its label and "Achievement NNN %"
-    // (__Common_LineDraw: the strips in window 3 / 4, the lines in window 3 - the second rate's
-    // line shows without its strip: Part 8 4893 s, the line at y 282 under the title's picture)
+    // Shared by the title (mode 0) and field (mode 1): calculate the full screen in menu
+    // coordinates so the overlay reaches the actual viewport edges despite the phone layout,
+    // UI origin and PhoneMenu's offset.
+    const float menuScale = r.phoneLayout() ? r.layoutScale() : 1.0f;
+    const float screenCentre = r.screenW() * 0.5f;
+    const float screenLeft = screenCentre * (1.0f - 1.0f / menuScale);
+    const float screenRight = screenCentre + (r.screenW() - screenCentre) / menuScale;
+    const float phoneOffsetX = phoneMenus(app) ? 16.0f : 0.0f;
+    const float rateBandX = (screenLeft - r.origin()) * 0.5f - phoneOffsetX;
+    const float rateBandW = (screenRight - screenLeft) * 0.5f;
+
+    // A rate: its translucent black strip, the thin lower rule, its label and Achievement NNN %.
+    // The title and field screens use the same full-width geometry.
     auto rateLine = [&](int which, float alpha) {
         const float y = which ? 248 : 131;
         const float edge[4] = {0x56 / 255.0f, 0x58 / 255.0f, 0x53 / 255.0f, alpha}, white[4] = {1, 1, 1, alpha};
-        m.quad(1, y + 34, 239, 1, edge, white);
-        m.quad(240, y + 34, 240, 1, white, edge);
+        const float half = rateBandW * 0.5f;
+        const float ruleY = y + (which ? 35.0f : 34.0f); // only the lower block's rule moves down one unit
+        m.quad(rateBandX, ruleY, half, 1, edge, white);
+        m.quad(rateBandX + half, ruleY, half, 1, white, edge);
     };
     auto rate = [&](int which, int value, float alpha) {
         const auto scenarioText = [&](const std::string& text, float x, float y, float size) {
             m.textCentred(text, x, y, false, alpha, size, true, false, false, 0, true);
         };
         const float y = which ? 248 : 131;
-        // The source atlas tile is uniform black RGBA(0, 0, 0, 156).
-        // Use the requested muted grey in the renderer, preserving the source alpha.
-        const float bandGrey[4] = {
-            0x56 / 255.0f, 0x58 / 255.0f, 0x53 / 255.0f,
-            alpha * (156.0f / 255.0f)
-        };
-        m.quad(0, y, 480, 34, bandGrey, bandGrey);
+        // The original atlas supplies the Vieg / Achievement artwork; this band is a
+        // runtime overlay. Draw 70%-opaque black across the viewport, before all foreground text.
+        const float bandBlack[4] = {0, 0, 0, alpha * 0.70f};
+        m.quad(rateBandX, y, rateBandW, 34, bandBlack, bandBlack);
         rateLine(which, alpha);
         // The three digits, Achievement and percent are rendered with the selected menu font.
         // Keep the original three fixed digit slots (including leading zeroes).
