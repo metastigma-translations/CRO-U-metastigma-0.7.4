@@ -3739,7 +3739,7 @@ float fitVitaBattleCamera(App& app, cr::Vec3& eye, const cr::Vec3& target, float
     const bool castCamera = b.cam >= 0x49 && b.cam <= 0x5c;
     const bool hitCamera = b.cam >= 0x5d && b.cam <= 0x66;
     const bool groupHitCamera = b.cam >= 0x67 && b.cam <= 0x76;
-    const bool attackTargetCamera = (b.cam >= 0x78 && b.cam <= 0x194) || (b.cam >= 0x1b0 && b.cam <= 0x20f);
+    const bool attackTargetCamera = (b.cam >= 0x78 && b.cam <= 0x1ae) || (b.cam >= 0x1b0 && b.cam <= 0x20f);
     if (!app.renderer.vitaScreen() ||
         (!targetCamera && !castCamera && !hitCamera && !groupHitCamera && !attackTargetCamera) ||
         (b.camActor < 0 && !attackTargetCamera) || SDL_getenv("CR_BATTLE_EYE"))
