@@ -2891,7 +2891,7 @@ void drawCampRow(App& app, cr::MenuPainter& m, float x, float y, int item, int c
         m.piece(x + 12, y + 8, float(p->icon % 16) * 32, 248 + float(p->icon / 16) * 32, 32, 32, a);
     plateText(m, item > 0 ? itemName(app, item) : std::string("-"), x + 56, y + 12, style, a);
     if (!label.empty()) m.text(label, x + 56, y + 30, false, a * 0.8f, 11);
-    if (count > 0) drawShopNumber(m, count, x + 222, y + 30, 2, 10, a, 0);
+    if (count > 0) drawStatusNumber(m, count, x + 222, y + 30, 2, 10, a, false);
 }
 
 // A plate's entry in the Camp (MuScrList type 7: ComUty_ComPlate_Equip_GeneAbility): the base plate,
@@ -2904,8 +2904,10 @@ void drawGeneAbilityRow(App& app, cr::MenuPainter& m, float x, float y, int it, 
     const cr::BattleActionDef* act = app.battleActions.get(cr::geneAction(it));
     if (!act) return;
     const int cost = ch >= 0 && ch < cr::kCharacters && cr::hasSkill(app.game, ch, 132) ? act->mp / 2 : act->mp;
-    m.picture(27, x + 188, y + 34, a);
-    drawShopNumber(m, cost, x + 218, y + 30, 3, 10, a, 0);
+    // MP is a text label in the selected font (Russian catalog: ОМ); other locales keep MP.
+    const std::string mpLabel = tr("MP") + "/";
+    m.textCentred(mpLabel, x + 188, y + 39, false, a, 11);
+    drawStatusNumber(m, cost, x + 218, y + 30, 3, 10, a, false);
 }
 
 // A gene plate's row (ComUty_ComPlate_Equip_GenePlate): plate 8 / 9, its icon and name - yellow (3)
