@@ -4445,9 +4445,15 @@ void drawFigureQueue(App& app, const cr::Mat4& vp) {
     // front while the body stands in front of it stays drawn (the original's per-pixel test cut it off
     // at the mattress - #12); behind the bed, a pillar or a door frame it's hidden as before
     const cr::Vec3 anchor = shownWalker(app).pos + cr::Vec3{0, kLeaderAnchorHeight, 0};
+    // The anchor only compensates for the field's depth-only alpha model / prop occluders.
+    // Without that geometry (or when --no-props is active), clamping the leader's rear vertices
+    // to the body depth collapses its own overlapping surfaces onto one depth and can make them
+    // fight while the camera or the leader moves.
+    const bool depthOccludersDrawn = app.showProps && !app.model.meshes.empty();
     for (int key : keys) {
         if (player) {
-            app.renderer.setDepthAnchor(vp, anchor);
+            if (depthOccludersDrawn) app.renderer.setDepthAnchor(vp, anchor);
+            else app.renderer.clearDepthAnchor();
             drawLoaded(app, app.player, vp * playerWorld(shownWalker(app)), nullptr, playerAlpha, -1.0f, 0, app.playerFaded, key);
             app.renderer.clearDepthAnchor();
         }
