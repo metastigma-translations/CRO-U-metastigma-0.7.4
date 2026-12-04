@@ -1403,6 +1403,8 @@ private:
             sceneQuadAddPipeline_ = makePipeline(true, kQuadAddKey | kScenePipeline);
         }
         warmCommonMeshPipelines();
+        // Pipeline recreation (e.g. an MSAA change) must restore model-specific keys too.
+        compilePrewarmedPipelines();
         return quadPipeline_ != VK_NULL_HANDLE && quadAddPipeline_ != VK_NULL_HANDLE;
     }
 
