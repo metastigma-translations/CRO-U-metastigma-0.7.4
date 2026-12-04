@@ -3737,10 +3737,12 @@ float fitVitaBattleCamera(App& app, cr::Vec3& eye, const cr::Vec3& target, float
     App::Battle& b = app.battle;
     const bool targetCamera = b.cam >= 0x1c && b.cam <= 0x35;
     const bool castCamera = b.cam >= 0x49 && b.cam <= 0x5c;
-    const bool hitCamera = b.cam >= 0x5d && b.cam <= 0x62;
+    const bool hitCamera = b.cam >= 0x5d && b.cam <= 0x66;
     const bool groupHitCamera = b.cam >= 0x67 && b.cam <= 0x76;
-    if (!app.renderer.vitaScreen() || (!targetCamera && !castCamera && !hitCamera && !groupHitCamera) ||
-        b.camActor < 0 || SDL_getenv("CR_BATTLE_EYE"))
+    const bool attackTargetCamera = (b.cam >= 0x78 && b.cam <= 0x194) || (b.cam >= 0x1b0 && b.cam <= 0x20f);
+    if (!app.renderer.vitaScreen() ||
+        (!targetCamera && !castCamera && !hitCamera && !groupHitCamera && !attackTargetCamera) ||
+        (b.camActor < 0 && !attackTargetCamera) || SDL_getenv("CR_BATTLE_EYE"))
         return baseFov;
 
     cr::Vec3 subjectCenter{};
@@ -3782,25 +3784,39 @@ float fitVitaBattleCamera(App& app, cr::Vec3& eye, const cr::Vec3& target, float
         }
     };
 
-    // The camera table has explicit solo / pair views. Include both party members there;
-    // formation and side-wide enemy views include the visible side rather than one arbitrary slot.
+    // Use the actual subject set for each camera family. A single enemy close-up must not
+    // accidentally frame every enemy merely because its camera ID lies in the same range.
     if (b.cam == 28 || b.cam == 29) {
         addActor(b.cam == 28 ? 0 : 1);
-    } else if (targetCamera && b.cam >= 0x26 && b.camActor >= 2) {
-        // A group-target view stores actor 2 as its subject marker; frame the whole enemy side.
+    } else if (targetCamera && b.camActor == 2 && b.cam == b.formation + 0x26) {
+        // The group-target chooser marks actor 2 and uses formation + 0x26.
         for (int fighter = 2; fighter <= 4; ++fighter) addActor(fighter);
-    } else if (b.cam == 30 || b.cam == 0x26 || b.cam == 0x27 || b.cam == 0x5f || b.cam == 0x68) {
+    } else if ((targetCamera && b.camActor == 0 && (b.cam == 0x26 || b.cam == 0x27)) ||
+               b.cam == 30 || b.cam == 0x5f) {
         addActor(0);
         addActor(1);
     } else if (castCamera && (b.cam == 0x4b || b.cam == 0x55)) {
         // Gene/item pair casts have one shared camera id; include both members in the fit.
         addActor(0);
         addActor(1);
-    } else if (groupHitCamera && b.cam >= 0x6b) {
-        for (int fighter = 2; fighter <= 4; ++fighter) addActor(fighter);
-    } else if (b.cam == 0x6a) {
+    } else if (groupHitCamera) {
+        // Side-wide gene/item hits carry the actual set of affected fighters in the turn.
+        for (int fighter : turnTargets(b.turn)) addActor(fighter);
+        if (!haveSubject && (b.cam == 0x67 || b.cam == 0x68)) {
+            addActor(0);
+            addActor(1);
+        } else if (!haveSubject && (b.cam == 0x69 || b.cam == 0x6a)) {
+            addActor(2);
+            if (b.cam == 0x6a) addActor(3);
+        }
+    } else if (hitCamera && b.cam == 0x62 && b.rules.enemyPair) {
         addActor(2);
         addActor(3);
+    } else if (attackTargetCamera) {
+        // Attack camera records are keyed to the current action's first target. Include every
+        // visible hit recipient when the original shot frames a multi-target attack.
+        for (int fighter : turnTargets(b.turn)) addActor(fighter);
+        if (!haveSubject) addActor(b.camActor);
     } else {
         addActor(b.camActor);
     }

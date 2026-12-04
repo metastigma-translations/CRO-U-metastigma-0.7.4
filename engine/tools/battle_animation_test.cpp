@@ -56,10 +56,11 @@ int main() {
         const cr::BattleCameraFit authoredWide = cr::fitBattleCamera(40.0f, 16.0f / 9.0f, 0, 0, 100, 8);
         problems += std::fabs(authoredWide.fovDegrees - 40.0f) > 1e-4f;
 
-        // At the same height, the wider Vita viewport gives more horizontal coverage than 4:3.
+        // At the same horizontal position, 4:3 needs a larger vertical FOV than Vita 16:9:
+        // the wider screen outpaints more scene at the same vertical composition.
         const cr::BattleCameraFit fourThree = cr::fitBattleCamera(28.5f, 4.0f / 3.0f, 25, 0, 60, 5, 1.0f, 50);
         const cr::BattleCameraFit vitaWide = cr::fitBattleCamera(28.5f, 16.0f / 9.0f, 25, 0, 60, 5, 1.0f, 50);
-        problems += vitaWide.fovDegrees > fourThree.fovDegrees + 1e-4f;
+        problems += vitaWide.fovDegrees >= fourThree.fovDegrees - 1e-4f;
 
         // A very large / close subject uses a limited FOV and pulls the camera back instead
         // of continuing to widen into a distorted ultra-wide shot.

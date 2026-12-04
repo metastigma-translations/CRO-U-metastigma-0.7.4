@@ -673,3 +673,10 @@ Native frame semantics отличаются ещё и на один счётчи
 - Одинаковая боковая позиция требует меньшего FOV в 16:9, чем в 4:3.
 - Для слишком крупной/близкой модели FOV ограничивается 50°, а недостающая дистанция компенсируется pull-back.
 - In-game verification on Vita is still required; CI verifies compilation and the pure camera-fit tests only.
+
+
+### Дополнительные камеры
+
+- Расширен диапазон fit с больших hit-camera видов до `0x66`, включая close-up крупных врагов.
+- Для cinematic attack camera IDs `0x78..0x194` и `0x1b0..0x20f` кадрирование берёт уникальные реальные цели из текущих `BattleTurn` hits; одиночная атака не расширяет кадр до всех врагов.
+- Групповые target cameras определяются точной парой camera ID + actor marker, одиночные enemy close-ups остаются привязаны к выбранному актёру. Side-wide hit/cast кадры используют список фактически затронутых бойцов.
