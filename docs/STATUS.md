@@ -16,6 +16,9 @@ listed is CR1:U's behaviour still (`docs/ENGINE.md` is CR1's notes).
       their destination stays in menu logical coordinates and is projected to the current output
       resolution (including 4K), not fixed to original atlas pixels or Vita 960x544; BC1/BC3
       sources are expanded once at load so UI mipmaps can be generated, other BC textures stay native
+- [x] the optional `font_battle_damage/` typeface fits its line box to the actual 0-9 glyph
+      bounds rather than trusting hhea ascent / descent alone; decorative display digits that
+      extend above the nominal ascent remain fully visible in floating damage numbers
 - [x] the title screen as `__menuu_TitlePut` draws it (logo, Please Touch, copyright, the two
       pictures down the left, the plates)
 - [x] selected menu labels use the port's chosen UI font instead of baked atlas lettering: title
