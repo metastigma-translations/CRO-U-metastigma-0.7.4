@@ -22,6 +22,9 @@ listed is CR1:U's behaviour still (`docs/ENGINE.md` is CR1's notes).
 - [x] the optional `font_battle_damage/` typeface fits its line box to the actual 0-9 glyph
       bounds rather than trusting hhea ascent / descent alone; decorative display digits that
       extend above the nominal ascent remain fully visible in floating damage numbers
+- [x] Camp slot and item-list scrolling keeps its 20 Hz interpolated timing but snaps the shared
+      row offset to the current output's physical-pixel grid, preventing cached text / atlas rows
+      from being linearly filtered between pixels while moving
 - [x] the title screen as `__menuu_TitlePut` draws it (logo, Please Touch, copyright, the two
       pictures down the left, the plates)
 - [x] selected menu labels use the port's chosen UI font instead of baked atlas lettering: title
