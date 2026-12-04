@@ -741,8 +741,15 @@ public:
 
     void setUpscaler(const UpscaleSettings& s) override {
         const bool hadScenePipelines = scenePipelinesEnabled();
+        const bool requestedScenePipelines = s.mode != Upscaler::Off && upscalerProblem(s.mode).empty();
         if (s.mode != upscale_.mode || s.ratio != upscale_.ratio) historyReset_ = true;
         upscale_ = s;
+        if (requestedScenePipelines && !createSceneQuadPipelines()) {
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan temporal-upscaler quad pipelines could not be created");
+            upscale_.mode = Upscaler::Off;
+            historyReset_ = true;
+            return;
+        }
         if (!hadScenePipelines && scenePipelinesEnabled()) {
             warmCommonMeshPipelines();
             warmSceneMeshVariants();
@@ -1395,13 +1402,18 @@ private:
     }
 
     // 2D quads: alpha blending (GL's BlendFunc applies to alpha too)
+    bool createSceneQuadPipelines() {
+        if (sceneQuadPipeline_ && sceneQuadAddPipeline_) return true;
+        if (!sceneMeshVert_ || !sceneMeshFrag_ || !sceneQuadVert_ || !sceneQuadFrag_) return false;
+        if (!sceneQuadPipeline_) sceneQuadPipeline_ = makePipeline(true, kQuadKey | kScenePipeline);
+        if (!sceneQuadAddPipeline_) sceneQuadAddPipeline_ = makePipeline(true, kQuadAddKey | kScenePipeline);
+        return sceneQuadPipeline_ && sceneQuadAddPipeline_;
+    }
+
     bool createQuadPipelines() {
         quadPipeline_ = makePipeline(true, kQuadKey);
         quadAddPipeline_ = makePipeline(true, kQuadAddKey);
-        if (upscaleCaps_) {
-            sceneQuadPipeline_ = makePipeline(true, kQuadKey | kScenePipeline);
-            sceneQuadAddPipeline_ = makePipeline(true, kQuadAddKey | kScenePipeline);
-        }
+        if (scenePipelinesEnabled() && !createSceneQuadPipelines()) return false;
         warmCommonMeshPipelines();
         // Pipeline recreation (e.g. an MSAA change) must restore model-specific keys too.
         compilePrewarmedPipelines();
