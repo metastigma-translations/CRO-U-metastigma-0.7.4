@@ -42,31 +42,27 @@ int main() {
     problems += cr::battleApproachEnabled(true, noWindow);
     problems += cr::battleApproachEnabled(true, invalidWindow);
 
-    // Keep the original 4:3 vertical composition on Vita's wider viewport. Side outpaint makes
-    // horizontal framing easier at 16:9; it must not change the vertical FOV or crop the top.
+    // Keep the model at its authored size: the close-shot correction is projection lens-shift
+    // only. It must not change FOV, dolly the eye, or alter the stage-space actor position.
     {
-        const cr::BattleCameraFit centred = cr::fitBattleCamera(28.5f, 960.0f / 544.0f, 0, 0, 100, 8);
-        problems += std::fabs(centred.fovDegrees - 28.5f) > 1e-4f;
-        problems += centred.pullBack > 1e-4f;
+        const float fov = 28.5f;
+        const float centred = cr::fitBattleCameraTopShift(fov, 0, 100, 8, 8);
+        problems += std::fabs(centred) > 1e-5f;
 
-        // A high subject in a close target shot widens the vertical FOV, but never narrows
-        // an already wider authored camera.
-        const cr::BattleCameraFit high = cr::fitBattleCamera(28.5f, 960.0f / 544.0f, 0, 6, 45, 8, 1.25f, 50);
-        problems += high.fovDegrees <= 28.5f || high.fovDegrees >= 50.0f;
-        const cr::BattleCameraFit authoredWide = cr::fitBattleCamera(40.0f, 960.0f / 544.0f, 0, 0, 100, 8);
-        problems += std::fabs(authoredWide.fovDegrees - 40.0f) > 1e-4f;
+        // A moderate top crop gets a small downwards image shift, not a zoom-out.
+        const float clipped = cr::fitBattleCameraTopShift(fov, 6.0f, 45.0f, 4.0f, 3.0f);
+        problems += clipped <= 0.0f || clipped >= 0.32f;
 
-        // At the same horizontal position, 4:3 needs a larger vertical FOV than Vita's exact 960:544:
-        // the wider screen outpaints more scene at the same vertical composition.
-        const cr::BattleCameraFit fourThree = cr::fitBattleCamera(28.5f, 4.0f / 3.0f, 25, 0, 60, 5, 1.0f, 50);
-        const cr::BattleCameraFit vitaWide = cr::fitBattleCamera(28.5f, 960.0f / 544.0f, 25, 0, 60, 5, 1.0f, 50);
-        problems += vitaWide.fovDegrees >= fourThree.fovDegrees - 1e-4f;
+        // Extreme close-ups are clamped: the camera position and authored FOV remain unchanged.
+        const float extreme = cr::fitBattleCameraTopShift(fov, 0, 20, 12, 12);
+        problems += std::fabs(extreme - 0.32f) > 1e-5f;
+        problems += std::fabs(fov - 28.5f) > 1e-5f;
 
-        // A very large / close subject uses a limited FOV and pulls the camera back instead
-        // of continuing to widen into a distorted ultra-wide shot.
-        const cr::BattleCameraFit huge = cr::fitBattleCamera(28.5f, 960.0f / 544.0f, 0, 0, 20, 12, 1.25f, 50);
-        problems += std::fabs(huge.fovDegrees - 50.0f) > 1e-4f;
-        problems += huge.pullBack <= 0.0f;
+        // Objects whose top is already within the safe frame are not shifted, even when their
+        // centre is below the reticle.
+        const float below = cr::fitBattleCameraTopShift(fov, -4.0f, 60.0f, 5.0f, 5.0f);
+        problems += std::fabs(below) > 1e-5f;
+        problems += cr::fitBattleCameraTopShift(0.0f, 10.0f, 20.0f, 4.0f, 2.0f) != 0.0f;
     }
 
     // Solo / Pair selection: orbit from the formation's rear camera to the front party camera.
