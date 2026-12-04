@@ -4410,8 +4410,9 @@ void drawNpcs(App& app, const cr::Mat4& vp) {
 // ones of draw order 0 and up, whichever slot comes first: the ship's waves (c152, draw orders 0..40,
 // blended with depth writes) no longer hide Vieg on the paddle wheel (map 70's opening). Meshes of
 // one key keep the slot order (the original sorts those by their depth from the camera)
-// The leader's depth anchor: its wall sphere's centre (CmpBasic's, the floor + 10 * 0.5)
-constexpr float kLeaderAnchorHeight = 5.0f;
+// Props have already populated the depth buffer in the preceding depth-only pass.
+// Keep the leader's per-vertex depth intact: collapsing every vertex behind a body anchor
+// onto one clip-space depth makes its own overlapping surfaces fight as it is skinned/moved.
 
 void drawFigureQueue(App& app, const cr::Mat4& vp) {
     const bool player = app.havePlayer && playerShown(app);
@@ -4441,15 +4442,9 @@ void drawFigureQueue(App& app, const cr::Mat4& vp) {
     const float spinAfter = app.texSpin;
     std::sort(keys.begin(), keys.end());
     keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-    // The leader against the room's occluders by its body, not its limbs: a leg reaching past the bed's
-    // front while the body stands in front of it stays drawn (the original's per-pixel test cut it off
-    // at the mattress - #12); behind the bed, a pillar or a door frame it's hidden as before
-    const cr::Vec3 anchor = shownWalker(app).pos + cr::Vec3{0, kLeaderAnchorHeight, 0};
     for (int key : keys) {
         if (player) {
-            app.renderer.setDepthAnchor(vp, anchor);
             drawLoaded(app, app.player, vp * playerWorld(shownWalker(app)), nullptr, playerAlpha, -1.0f, 0, app.playerFaded, key);
-            app.renderer.clearDepthAnchor();
         }
         for (size_t j = 0; j < app.npcDraws.size(); ++j) {
             if (app.npcDraws[j].alpha <= 0.001f) continue;
