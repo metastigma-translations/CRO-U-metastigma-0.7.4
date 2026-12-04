@@ -403,7 +403,7 @@ public:
 
     bool makeGlyphOutline(const Texture& source, int radius, Texture& output) override {
         output = {};
-        constexpr int kMaxGpuOutlineRadius = 12;
+        constexpr int kMaxGpuOutlineRadius = 32;
         if (!outlinePipeline_ || !outlinePool_ || uploadBatchFailed_ ||
             !samplers_[47] || radius <= 0 || radius > kMaxGpuOutlineRadius ||
             !source.id || source.id > textures_.size())
@@ -1423,6 +1423,13 @@ private:
         vkGetPhysicalDeviceFormatProperties(gpu_, kColorFormat, &format);
         if (!(format.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) {
             SDL_Log("Vulkan text outline: RGBA8 storage images unavailable; using CPU fallback");
+            return;
+        }
+        // The shader's 72x72 tile is 20,736 bytes at radius 32. Check the real device
+        // limit before creating the pipeline; Vulkan only guarantees 16 KiB.
+        constexpr uint32_t kOutlineSharedBytes = 5184u * sizeof(float);
+        if (props_.limits.maxComputeSharedMemorySize < kOutlineSharedBytes) {
+            SDL_Log("Vulkan text outline: compute shared-memory limit is too small; using CPU fallback");
             return;
         }
 

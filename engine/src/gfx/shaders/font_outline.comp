@@ -10,7 +10,7 @@ layout(push_constant) uniform OutlineParams {
     ivec4 sizeRadius; // width, height, radius, reserved
 } pc;
 
-shared float tile[1024]; // (8 + 2 * max radius 12)^2 = 32^2
+shared float tile[5184]; // (8 + 2 * max radius 32)^2 = 72^2
 
 void main() {
     const int radius = pc.sizeRadius.z;
