@@ -22,6 +22,11 @@ listed is CR1:U's behaviour still (`docs/ENGINE.md` is CR1's notes).
       choices, Save / Load and confirmation labels, dates and play time, section headings, Camp and
       Shop controls, character and Status boards, the Gene Board, Scenarios, battle commands and
       Options; the surrounding atlas artwork, icons and focus treatment remain texture-rendered
+- [x] Camp and battle item plates render owned-item quantities with the selected UI font; the
+      shared quantity picker and gene MP-cost numerals also use font glyphs. The remaining baked
+      `MP/` plate mark in Camp > Genes and Battle > Genes is replaced by `tr("MP")`: Russian uses
+      `ОМ`, while the other language catalogs retain `MP`. Shop prices, OZ and stat deltas remain
+      their existing numeric displays; they are not item-quantity labels
 - [x] the controller's `Swap` setting and `Button Layout` are independent: Swap changes the
       physical confirm / back buttons, while PlayStation / Xbox Button Layout changes only the
       on-screen prompt symbols. A connected gamepad hides the OS cursor; physical mouse activity

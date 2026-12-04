@@ -1037,6 +1037,22 @@ void drawStatusNumber(cr::MenuPainter& m, int value, float x, float y, int digit
     m.textCentred(text, textX, y + 7.0f, dark, alpha, size);
 }
 
+// A selected-font number fitted to a fixed logical slot. Used for item counts and gene costs
+// that were previously baked into the menu atlas; the slot geometry stays unchanged.
+void drawMenuFontNumber(cr::MenuPainter& m, int value, float x, float y, int digits, float step,
+                        float alpha, float fontSize, bool left = false, bool dark = false) {
+    const std::string text = std::to_string(std::abs(value));
+    const float slotWidth = float(digits) * step;
+    float size = fontSize;
+    float width = m.textWidth(text, size);
+    if (width > slotWidth - 2.0f && width > 0.0f) {
+        size *= (slotWidth - 2.0f) / width;
+        width = m.textWidth(text, size);
+    }
+    const float textX = left ? x : x + slotWidth - width;
+    m.textCentred(text, textX, y + 7.0f, dark, alpha, size);
+}
+
 // Numeric text whose visible baseline is locked to a supplied menu coordinate.
 void drawStatusNumberAtBaseline(cr::MenuPainter& m, int value, float x, float baselineY, int digits, float step,
                                 float alpha, bool left, bool dark = false) {
@@ -1239,10 +1255,11 @@ void drawNumCount(cr::MenuPainter& m, int count, int = 99, float dx = 0, float a
     m.quad(455 + dx, 60, 16, 31, pOn, pOff);
     m.picture(99, 348 + dx, 68, a);
     m.picture(100, 448 + dx, 68, a);
-    const short* big = cr::kMenuPicture[26];
     const int n = std::clamp(count, 1, 99);
-    m.piece(376 + dx, 62, big[0] + float(n / 10) * 28, big[1], 28, 28, a);
-    m.piece(404 + dx, 62, big[0] + float(n % 10) * 28, big[1], 28, 28, a);
+    const std::string tens = std::to_string(n / 10), ones = std::to_string(n % 10);
+    const float tensWidth = m.textWidth(tens, 24), onesWidth = m.textWidth(ones, 24);
+    m.textCentred(tens, 376 + dx + (28 - tensWidth) * 0.5f, 76, false, a, 24);
+    m.textCentred(ones, 404 + dx + (28 - onesWidth) * 0.5f, 76, false, a, 24);
 }
 
 // ComUty_GuageBarDraw at (x, y), len long, for n rows scrolled `scroll` (<= 0) of `step` each: the
@@ -2891,7 +2908,7 @@ void drawCampRow(App& app, cr::MenuPainter& m, float x, float y, int item, int c
         m.piece(x + 12, y + 8, float(p->icon % 16) * 32, 248 + float(p->icon / 16) * 32, 32, 32, a);
     plateText(m, item > 0 ? itemName(app, item) : std::string("-"), x + 56, y + 12, style, a);
     if (!label.empty()) m.text(label, x + 56, y + 30, false, a * 0.8f, 11);
-    if (count > 0) drawShopNumber(m, count, x + 222, y + 30, 2, 10, a, 0);
+    if (count > 0) drawMenuFontNumber(m, count, x + 222, y + 30, 2, 10, a, 14);
 }
 
 // A plate's entry in the Camp (MuScrList type 7: ComUty_ComPlate_Equip_GeneAbility): the base plate,
@@ -2904,8 +2921,10 @@ void drawGeneAbilityRow(App& app, cr::MenuPainter& m, float x, float y, int it, 
     const cr::BattleActionDef* act = app.battleActions.get(cr::geneAction(it));
     if (!act) return;
     const int cost = ch >= 0 && ch < cr::kCharacters && cr::hasSkill(app.game, ch, 132) ? act->mp / 2 : act->mp;
-    m.picture(27, x + 188, y + 34, a);
-    drawShopNumber(m, cost, x + 218, y + 30, 3, 10, a, 0);
+    const std::string mpLabel = std::string(tr("MP")) + "/";
+    const float mpLabelWidth = m.textWidth(mpLabel, 10);
+    m.textCentred(mpLabel, x + 188 + (32 - mpLabelWidth) * 0.5f, y + 39, false, a, 10);
+    drawMenuFontNumber(m, cost, x + 218, y + 30, 3, 10, a, 14);
 }
 
 // A gene plate's row (ComUty_ComPlate_Equip_GenePlate): plate 8 / 9, its icon and name - yellow (3)
