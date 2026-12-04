@@ -850,7 +850,9 @@ public:
     bool quadAdditive_ = false;
 
     void drawQuad(const Texture& tex, const float* v, const float* proj, const float* rgba) override {
-        flushUploads();
+        // Uploads can stay queued while this frame is recorded: endFrame submits and waits for
+        // the upload batch before it submits the frame command buffer on the same queue.
+        // Flushing here serialised every lazily rasterised menu label into its own GPU wait.
         if (uploadBatchFailed_ || !cmd_ || !tex.id || tex.id > textures_.size() || !textures_[tex.id - 1].image) return;
         VkBuffer buf;
         VkDeviceSize off;
@@ -872,7 +874,7 @@ public:
 
     void drawMesh(const GpuMesh& mesh, const Texture* tex, const float* mvp, const MeshShading& sh,
                   const DrawState& st) override {
-        flushUploads();
+        // As with quads, the upload batch is submitted before this frame's recorded draws.
         if (uploadBatchFailed_ || !cmd_ || !mesh.vao || mesh.vao > meshes_.size()) return;
         MeshRec& rec = meshes_[mesh.vao - 1];
         if (!rec.live || !rec.indexCount) return;
