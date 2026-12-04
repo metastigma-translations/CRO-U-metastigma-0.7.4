@@ -1,4 +1,5 @@
 #include "assets/gxt.hpp"
+#include "assets/hd_texture.hpp"
 
 #include <cstring>
 
@@ -56,6 +57,24 @@ bool decodeGxt(const std::vector<uint8_t>& f, Image& out, std::string* error) {
             if (bpp == 4 || paletteAlpha) o[3] = p[3];
         }
     return true;
+}
+
+void prepareGxtModelTexture(Image& image) {
+    // Limit this to model-package GXT textures. Standalone screen art is not routed here.
+    // Fractional-alpha effects keep their original one-level sampling.
+    bool binary = !image.alphaOnly &&
+                  image.rgba.size() == size_t(image.width) * size_t(image.height) * 4;
+    bool transparent = false;
+    for (size_t i = 3; binary && i < image.rgba.size(); i += 4) {
+        const uint8_t a = image.rgba[i];
+        binary = a == 0 || a == 255;
+        transparent |= a == 0;
+    }
+    if (!binary) return;
+
+    image.mipmaps = true;
+    image.cutout = transparent;
+    if (image.cutout) fillSeeThrough(image);
 }
 
 } // namespace cr
