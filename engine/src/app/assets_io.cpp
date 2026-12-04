@@ -601,6 +601,7 @@ void loadModelFile(App& app, const std::string& name, LoadedModel& out, bool cha
         }
     }
     for (const auto& mesh : m.meshes) out.meshes.push_back(app.renderer.upload(mesh));
+    app.renderer.warmupPipelines(m);
     out.triangles = m.stats.triangles;
 
     // Appearances that name a package action (refGid: segment 1 colour, 6 / 8 texture motion) -
@@ -713,6 +714,7 @@ LoadedModel& npcModel(App& app, const std::string& file) {
         LoadedModel lm;
         loadModelFile(app, file, lm, true);
         readMdlRules(lm, file);
+        app.renderer.warmupPipelines(lm.cpu); // NPC-specific glass/depth rules change some pipeline keys
         it = app.npcModels.emplace(file, std::move(lm)).first;
     }
     return it->second;

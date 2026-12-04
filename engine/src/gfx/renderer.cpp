@@ -105,6 +105,33 @@ Texture Renderer::upload(const Image& img) {
     return t;
 }
 
+Texture Renderer::makeGlyphOutline(const Texture& source, int radius) {
+    Texture output;
+    if (dev_) dev_->makeGlyphOutline(source, radius, output);
+    return output;
+}
+
+void Renderer::warmupPipelines(const Model& model) {
+    if (!dev_) return;
+    std::vector<DrawState> states;
+    states.reserve(model.materials.size() * 2);
+    for (const Material& mat : model.materials) {
+        DrawState state;
+        state.blend = mat.blended();
+        state.blendSrc = mat.blendSrc;
+        state.blendDst = mat.blendDst;
+        state.depthWrite = mat.depthWrite();
+        states.push_back(state);
+        // HD binary-alpha cut-outs can turn this material's blend off in drawMesh().
+        // Warm both states so its first appearance never has to create that variant in-frame.
+        if (state.blend) {
+            state.blend = false;
+            states.push_back(state);
+        }
+    }
+    dev_->warmupMeshes(states);
+}
+
 void Renderer::destroy(Texture& tex) {
     if (dev_ && tex.id) dev_->destroy(tex);
     tex = {};

@@ -1,0 +1,50 @@
+#version 450
+
+// One 8x8 workgroup computes 64 output pixels. The glyph mask plus its halo is loaded
+// once into shared memory; each output then evaluates the exact integer-radius disk.
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D sourceGlyph;
+layout(set = 0, binding = 1, rgba8) writeonly uniform image2D outlineImage;
+layout(push_constant) uniform OutlineParams {
+    ivec4 sizeRadius; // width, height, radius, reserved
+} pc;
+
+shared float tile[5184]; // (8 + 2 * max radius 32)^2 = 72^2
+
+void main() {
+    const int radius = pc.sizeRadius.z;
+    const int tileWidth = 8 + 2 * radius;
+    const int tilePixels = tileWidth * tileWidth;
+
+    // Cooperatively stage the 8x8 output tile with a radius-sized halo.
+    for (int i = int(gl_LocalInvocationIndex); i < tilePixels; i += 64) {
+        const ivec2 tilePos = ivec2(i % tileWidth, i / tileWidth);
+        const ivec2 sourcePos = ivec2(gl_WorkGroupID.xy) * 8 + tilePos - ivec2(radius);
+        float coverage = 0.0;
+        if (sourcePos.x >= 0 && sourcePos.y >= 0 &&
+            sourcePos.x < pc.sizeRadius.x && sourcePos.y < pc.sizeRadius.y) {
+            coverage = texelFetch(sourceGlyph, sourcePos, 0).a;
+        }
+        tile[i] = coverage;
+    }
+    barrier();
+
+    const ivec2 outputPos = ivec2(gl_GlobalInvocationID.xy);
+    if (outputPos.x >= pc.sizeRadius.x || outputPos.y >= pc.sizeRadius.y) return;
+
+    const ivec2 localPos = ivec2(gl_LocalInvocationID.xy) + ivec2(radius);
+    const float face = tile[localPos.y * tileWidth + localPos.x];
+    float expanded = face;
+    for (int dy = -radius; dy <= radius; ++dy) {
+        const int dxMax = int(floor(sqrt(float(radius * radius - dy * dy))));
+        for (int dx = -dxMax; dx <= dxMax; ++dx) {
+            const ivec2 p = localPos + ivec2(dx, dy);
+            expanded = max(expanded, tile[p.y * tileWidth + p.x]);
+        }
+    }
+
+    // Match makeGlyphOutline(): white RGB, alpha = max(disk) - original glyph coverage.
+    const float edge = max(expanded - face, 0.0);
+    imageStore(outlineImage, outputPos, vec4(1.0, 1.0, 1.0, edge));
+}

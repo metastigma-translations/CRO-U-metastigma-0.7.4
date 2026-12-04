@@ -438,6 +438,7 @@ LoadedModel* effectModel(App& app, int id) {
         out.textures.push_back(app.renderer.upload(t));
     }
     for (const auto& mesh : m.meshes) out.meshes.push_back(app.renderer.upload(mesh));
+    app.renderer.warmupPipelines(m);
     out.packageActions = m.actions;
     out.materialTable = boundActionTable(m.actions);
     // Its motion: the action table's action for the transform tree - one segment a node, and not one

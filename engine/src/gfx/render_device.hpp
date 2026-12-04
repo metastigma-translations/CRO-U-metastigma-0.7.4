@@ -91,7 +91,19 @@ public:
     virtual std::string description() const = 0;
 
     virtual Texture upload(const Image& img) = 0;
+    // Optional backend-side glyph dilation. OpenGL keeps the established CPU implementation.
+    virtual bool makeGlyphOutline(const Texture& source, int radius, Texture& output) {
+        (void)source;
+        (void)radius;
+        (void)output;
+        return false;
+    }
     virtual void destroy(Texture& tex) = 0;
+    // Prepare the GPU pipeline combinations used by a model before its first visible draw.
+    virtual void warmupMesh(const DrawState& /*state*/) {}
+    virtual void warmupMeshes(const std::vector<DrawState>& states) {
+        for (const DrawState& state : states) warmupMesh(state);
+    }
     // Interleaved vertices: position 3 f32, uv 2 f32, colour 4 u8 (24 bytes each)
     virtual GpuMesh upload(const std::vector<uint8_t>& vertices, const std::vector<uint32_t>& indices, int texture) = 0;
     virtual void updateVertices(GpuMesh& mesh, const std::vector<uint8_t>& vertices) = 0;

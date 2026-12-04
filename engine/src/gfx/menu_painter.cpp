@@ -39,8 +39,9 @@ constexpr float kCircleExclamationW = 96.0f, kCircleExclamationH = 96.0f;
 
 void MenuPainter::release(Renderer& r) {
     for (auto& [s, c] : text_) {
-        r.destroy(c.tex);
+        // The compute descriptor stored by edgeTex refers to the source glyph image.
         r.destroy(c.edgeTex);
+        r.destroy(c.tex);
     }
     text_.clear();
     for (auto& [key, tex] : gradients_) r.destroy(tex);
@@ -616,8 +617,9 @@ MenuPainter::Cached& MenuPainter::rasterise(const std::string& s, float size, bo
     Cached& c = text_[key];
     const int generation = font_ ? font_->generation() : -2;
     if (c.tex.id && c.density == density && c.generation == generation && (pad == 0 || c.edgeTex.id)) return c;
-    r_->destroy(c.tex);
+    // Release the compute output before its descriptor's source image.
     r_->destroy(c.edgeTex);
+    r_->destroy(c.tex);
     c = Cached();
     if (!font_ || !font_->loaded() || s.empty()) return c;
     Image img;
@@ -666,8 +668,13 @@ MenuPainter::Cached& MenuPainter::rasterise(const std::string& s, float size, bo
     c.density = density;
     c.generation = generation;
     if (pad > 0) {
-        Image outline;
-        if (makeGlyphOutline(img, pad, outline)) c.edgeTex = r_->upload(outline);
+        // Vulkan computes the disk dilation from the already-uploaded glyph image.
+        // Other backends and unsupported Vulkan devices retain the reference CPU path.
+        c.edgeTex = r_->makeGlyphOutline(c.tex, pad);
+        if (!c.edgeTex.id) {
+            Image outline;
+            if (makeGlyphOutline(img, pad, outline)) c.edgeTex = r_->upload(outline);
+        }
     }
     return c;
 }
@@ -803,7 +810,14 @@ void MenuPainter::button(float x, float y, int word, const std::string& label, b
                           bool verticalGradient) {
     // Options controls use the same pair as the main plates, scaled to their 112 x 40 footprint.
     // Keep the original segmented drawing as the fallback when the optional HD pair is absent.
-    if (!imageButton("button", x, y, 112, 40, selected || highlight, alpha, 1.0f, true)) {
+    bool hasHdButton = false;
+#if defined(SDL_PLATFORM_WINDOWS)
+    hasHdButton = imageButtonPair("button_normal_exe", "button_active_exe", x, y, 112, 40,
+                                  selected || highlight, alpha);
+#else
+    hasHdButton = imageButton("button", x, y, 112, 40, selected || highlight, alpha, 1.0f, true);
+#endif
+    if (!hasHdButton) {
         // Base: left cap, 14 slices, right cap
         piece(x + 4, y, 0, 184, 24, 40, alpha);
         for (int k = 0; k < 14; ++k) piece(x + 28 + 4 * k, y, 28, 184, 4, 40, alpha);
