@@ -2144,7 +2144,15 @@ float campScrollPx(const App& app) {
     // MuScrList moves 8 menu units per 20 Hz frame. Interpolate the next step so
     // the scroll stays continuous at the display refresh rate.
     const float next = std::clamp(target - c.scroll, -8.0f, 8.0f);
-    return c.scroll + next * campSubFrame(app);
+    const float interpolated = c.scroll + next * campSubFrame(app);
+    // The rows contain cached font and atlas textures. At fractional output-pixel positions
+    // linear texture sampling blends neighbouring pixels and makes the moving text look soft.
+    // Quantise the shared list offset (not each row independently) to the current drawable's
+    // physical pixel grid, retaining the 20 Hz timing and smoothest possible per-frame motion.
+    const float pixelsPerMenuUnit = 2.0f * app.renderer.pixelScale() * app.renderer.interfaceShrink();
+    return pixelsPerMenuUnit > 0.0f
+        ? std::round(interpolated * pixelsPerMenuUnit) / pixelsPerMenuUnit
+        : interpolated;
 }
 void stepCampScroll(App& app) {
     App::Camp& c = app.camp;
