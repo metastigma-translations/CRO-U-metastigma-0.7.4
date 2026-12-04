@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <vector>
 
 #include "core/file.hpp"
@@ -141,6 +142,36 @@ bool Font::load(const std::string& path) {
 }
 
 bool Font::loaded() const { return face_ != nullptr; }
+
+bool Font::setLineBoxToGlyphBounds(const std::string& sample, float paddingEm) {
+    if (!face_ || sample.empty()) return false;
+    const stbtt_fontinfo& info = face_->info;
+    const float unitScale = stbtt_ScaleForMappingEmToPixels(&info, 1.0f);
+    if (unitScale <= 0.0f) return false;
+
+    int top = std::numeric_limits<int>::min();
+    int bottom = std::numeric_limits<int>::max();
+    bool found = false;
+    for (size_t i = 0; i < sample.size();) {
+        const uint32_t codepoint = nextUtf8(sample, i);
+        if (codepoint < 0x20) continue;
+        const int glyph = glyphIndex(info, codepoint);
+        if (!glyph) return false;
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        if (stbtt_GetGlyphBox(&info, glyph, &x0, &y0, &x1, &y1)) {
+            top = std::max(top, y1);
+            bottom = std::min(bottom, y0);
+            found = true;
+        }
+    }
+    if (!found) return false;
+
+    // Include breathing room for outward pixel rounding and the outline. The same fitted
+    // box is used by rasterise() and glyph-ink centring, so tall display digits are not clipped.
+    const float margin = std::max(0.0f, paddingEm);
+    setLineBox(float(top) * unitScale + margin, float(bottom) * unitScale - margin);
+    return true;
+}
 
 float Font::baselineFromCentreEm() const {
     if (!face_) return 0.3f;
