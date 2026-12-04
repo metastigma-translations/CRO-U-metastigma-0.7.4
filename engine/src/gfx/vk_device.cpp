@@ -742,8 +742,23 @@ public:
     }
 
     void endFrame(bool present) override {
-        flushUploads();
+        const bool uploadsReady = flushUploads();
         if (!inFrame_) return;
+        if (!uploadsReady) {
+            // The frame may already contain draws referencing textures from the failed batch.
+            // End, but do not submit those draws; still signal this frame slot's fence so the next
+            // use of its command buffer cannot wait forever.
+            endScene();
+            vkCmdEndRendering(cmd_);
+            ok(vkEndCommandBuffer(cmd_));
+            inFrame_ = false;
+            cmd_ = VK_NULL_HANDLE;
+            haveFrame_ = false;
+            Frame& f = frames_[serial_ % kFrames];
+            VkSubmitInfo empty{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            ok(vkQueueSubmit(queue_, 1, &empty, f.fence));
+            return;
+        }
         endScene();
         inFrame_ = false;
         Frame& f = frames_[serial_ % kFrames];
