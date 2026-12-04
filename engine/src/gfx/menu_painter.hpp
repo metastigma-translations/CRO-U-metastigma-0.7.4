@@ -175,7 +175,6 @@ private:
     bool outline_ = true;
     bool cleanOutline_ = true;
     void edge(const Texture& tex, float x, float y, float w, float h, float k, float alpha);
-    void edgePadded(const Texture& tex, float x, float y, float w, float h, float tint, float alpha);
     bool loadIconAtlas(const std::string& name, float expectedAspect);
     void sheetPiece(float x, float y, float w, float h, float u, float v, float sourceW, float sourceH,
                     float alpha, float r, float g, float b);
