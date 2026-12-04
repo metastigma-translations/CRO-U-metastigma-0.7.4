@@ -365,6 +365,12 @@ if(Vulkan_FOUND AND GLSLC AND NOT ANDROID) # (Android: GLES 3; iOS: MoltenVK, GL
             COMMENT "glslc ${s} (scene)")
         list(APPEND SHADER_INCS ${SHADER_OUT}/scene_${s}.inc)
     endforeach()
+    add_custom_command(OUTPUT ${SHADER_OUT}/font_outline.comp.inc
+        COMMAND ${GLSLC} -fshader-stage=comp --target-env=vulkan1.2 -O -mfmt=c
+                ${SHADER_DIR}/font_outline.comp -o ${SHADER_OUT}/font_outline.comp.inc
+        DEPENDS ${SHADER_DIR}/font_outline.comp
+        COMMENT "glslc font outline compute")
+    list(APPEND SHADER_INCS ${SHADER_OUT}/font_outline.comp.inc)
     # AMD FidelityFX FSR 3.1.6 upscaler passes (third_party/fidelityfx, MIT), as AMD's Vulkan
     # back end builds them: 32-bit maths, Lanczos approximation, render-size motion vectors
     set(FFX_DIR ${THIRD_PARTY_DIR}/fidelityfx)

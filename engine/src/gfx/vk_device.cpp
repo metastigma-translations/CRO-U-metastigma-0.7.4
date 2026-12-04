@@ -49,6 +49,9 @@ const uint32_t kQuadVert[] =
 const uint32_t kQuadFrag[] =
 #include "quad.frag.inc"
     ;
+const uint32_t kFontOutlineComp[] =
+#include "font_outline.comp.inc"
+    ;
 const uint32_t kMeshVert[] =
 #include "mesh.vert.inc"
     ;
@@ -177,6 +180,8 @@ struct TextureRec {
     VkImageView view = VK_NULL_HANDLE;
     Alloc mem;
     std::array<VkDescriptorSet, 64> sets{}; // per sampler (16+: mipmaps, 32: 2D UI stays linear)
+    VkDescriptorSet outlineSet = VK_NULL_HANDLE; // compute input glyph + output storage image
+    VkImageView outlineSourceView = VK_NULL_HANDLE; // refresh the compute sampler after filter changes
     uint32_t mips = 1;
     bool live = false;
 };
@@ -241,8 +246,16 @@ public:
         }
         for (VkSemaphore s : presentSems_) vkDestroySemaphore(device_, s, nullptr);
         presentSems_.clear();
+        // Outline descriptor sets point at both the glyph and result images. Drop every set
+        // before freeing either image during shutdown.
+        if (outlinePool_) {
+            for (auto& t : textures_) {
+                if (t.outlineSet) vkFreeDescriptorSets(device_, outlinePool_, 1, &t.outlineSet);
+                t.outlineSet = VK_NULL_HANDLE;
+            }
+        }
         for (auto& t : textures_)
-            if (t.live) freeTexture(t);
+            if (t.live || t.image || t.view || t.mem.block >= 0) freeTexture(t);
         if (readback_.buffer) {
             vkDestroyBuffer(device_, readback_.buffer, nullptr);
             vkFreeMemory(device_, readback_.memory, nullptr);
@@ -256,6 +269,11 @@ public:
 #ifdef __APPLE__
         metalfx_.shutdown();
 #endif
+        if (outlinePipeline_) vkDestroyPipeline(device_, outlinePipeline_, nullptr);
+        if (fontOutlineComp_) vkDestroyShaderModule(device_, fontOutlineComp_, nullptr);
+        if (outlineLayout_) vkDestroyPipelineLayout(device_, outlineLayout_, nullptr);
+        if (outlineSetLayout_) vkDestroyDescriptorSetLayout(device_, outlineSetLayout_, nullptr);
+        if (outlinePool_) vkDestroyDescriptorPool(device_, outlinePool_, nullptr);
         vkDestroyPipelineLayout(device_, layout_, nullptr);
         if (sceneLayout_) vkDestroyPipelineLayout(device_, sceneLayout_, nullptr);
         vkDestroyDescriptorSetLayout(device_, setLayout_, nullptr);
@@ -381,6 +399,90 @@ public:
         // the whole group with one submit and one fence wait.
         if (pendingUploadBytes_ >= kUploadBatchLimit) flushUploads();
         return t;
+    }
+
+    bool makeGlyphOutline(const Texture& source, int radius, Texture& output) override {
+        output = {};
+        constexpr int kMaxGpuOutlineRadius = 12;
+        if (!outlinePipeline_ || !outlinePool_ || uploadBatchFailed_ ||
+            !samplers_[47] || radius <= 0 || radius > kMaxGpuOutlineRadius ||
+            !source.id || source.id > textures_.size())
+            return false;
+
+        const TextureRec& sourceRec = textures_[source.id - 1];
+        if (!sourceRec.live || !sourceRec.view || source.width <= 0 || source.height <= 0) return false;
+        const VkImageView sourceView = sourceRec.view; // textures_ may grow below and reallocate
+
+        size_t index = textures_.size();
+        for (size_t i = 0; i < textures_.size(); ++i)
+            if (!textures_[i].live) {
+                index = i;
+                break;
+            }
+        if (index == textures_.size()) textures_.emplace_back();
+        TextureRec& rec = textures_[index];
+        rec = TextureRec();
+
+        const VkImageUsageFlags usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (!createImage(source.width, source.height, kColorFormat, usage, rec.image, rec.mem)) {
+            if (rec.image) vkDestroyImage(device_, rec.image, nullptr);
+            if (rec.mem.block >= 0) freeAlloc(rec.mem);
+            rec = TextureRec();
+            return false;
+        }
+        rec.view = makeView(rec.image, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT);
+        if (!rec.view) {
+            freeTexture(rec);
+            return false;
+        }
+
+        VkDescriptorSetAllocateInfo allocateInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        allocateInfo.descriptorPool = outlinePool_;
+        allocateInfo.descriptorSetCount = 1;
+        allocateInfo.pSetLayouts = &outlineSetLayout_;
+        if (vkAllocateDescriptorSets(device_, &allocateInfo, &rec.outlineSet) != VK_SUCCESS) {
+            freeTexture(rec);
+            return false;
+        }
+        rec.outlineSourceView = sourceView;
+        const VkDescriptorImageInfo inputInfo{samplers_[47], sourceView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const VkDescriptorImageInfo outputInfo{VK_NULL_HANDLE, rec.view, VK_IMAGE_LAYOUT_GENERAL};
+        VkWriteDescriptorSet writes[2]{};
+        writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[0].dstSet = rec.outlineSet;
+        writes[0].dstBinding = 0;
+        writes[0].descriptorCount = 1;
+        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[0].pImageInfo = &inputInfo;
+        writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[1].dstSet = rec.outlineSet;
+        writes[1].dstBinding = 1;
+        writes[1].descriptorCount = 1;
+        writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        writes[1].pImageInfo = &outputInfo;
+        vkUpdateDescriptorSets(device_, 2, writes, 0, nullptr);
+
+        VkCommandBuffer computeCmd = beginUploadBatch();
+        if (!computeCmd) {
+            freeTexture(rec);
+            return false;
+        }
+        barrier(computeCmd, rec.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                0, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+        vkCmdBindPipeline(computeCmd, VK_PIPELINE_BIND_POINT_COMPUTE, outlinePipeline_);
+        vkCmdBindDescriptorSets(computeCmd, VK_PIPELINE_BIND_POINT_COMPUTE, outlineLayout_, 0, 1, &rec.outlineSet, 0, nullptr);
+        const int32_t params[4] = {source.width, source.height, radius, 0};
+        vkCmdPushConstants(computeCmd, outlineLayout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(params), params);
+        vkCmdDispatch(computeCmd, uint32_t((source.width + 7) / 8), uint32_t((source.height + 7) / 8), 1);
+        barrier(computeCmd, rec.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL,
+                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+
+        rec.live = true;
+        output.id = unsigned(index + 1);
+        output.width = source.width;
+        output.height = source.height;
+        return true;
     }
 
     void destroy(Texture& tex) override {
@@ -1303,7 +1405,75 @@ private:
             pli.pPushConstantRanges = &spcr;
             if (!ok(vkCreatePipelineLayout(device_, &pli, nullptr, &sceneLayout_))) upscaleCaps_ = fsrSupported_ = false;
         }
+        createGlyphOutlineResources(); // optional: a missing compute queue or storage format keeps the CPU fallback
         return true;
+    }
+
+    void createGlyphOutlineResources() {
+        uint32_t queueCount = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(gpu_, &queueCount, nullptr);
+        std::vector<VkQueueFamilyProperties> queueFamilies(queueCount);
+        vkGetPhysicalDeviceQueueFamilyProperties(gpu_, &queueCount, queueFamilies.data());
+        if (family_ >= queueFamilies.size() || !(queueFamilies[family_].queueFlags & VK_QUEUE_COMPUTE_BIT)) {
+            SDL_Log("Vulkan text outline: selected queue has no compute support; using CPU fallback");
+            return;
+        }
+
+        VkFormatProperties format{};
+        vkGetPhysicalDeviceFormatProperties(gpu_, kColorFormat, &format);
+        if (!(format.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT)) {
+            SDL_Log("Vulkan text outline: RGBA8 storage images unavailable; using CPU fallback");
+            return;
+        }
+
+        VkDescriptorSetLayoutBinding bindings[2]{};
+        bindings[0].binding = 0;
+        bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[0].descriptorCount = 1;
+        bindings[0].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        bindings[1].binding = 1;
+        bindings[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        bindings[1].descriptorCount = 1;
+        bindings[1].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        VkDescriptorSetLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        layoutInfo.bindingCount = 2;
+        layoutInfo.pBindings = bindings;
+        if (vkCreateDescriptorSetLayout(device_, &layoutInfo, nullptr, &outlineSetLayout_) != VK_SUCCESS) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan text outline: descriptor layout unavailable; using CPU fallback");
+            return;
+        }
+
+        const VkDescriptorPoolSize sizes[2] = {
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8192},
+            {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 8192}
+        };
+        VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        poolInfo.flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT;
+        poolInfo.maxSets = 8192;
+        poolInfo.poolSizeCount = 2;
+        poolInfo.pPoolSizes = sizes;
+        if (vkCreateDescriptorPool(device_, &poolInfo, nullptr, &outlinePool_) != VK_SUCCESS) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan text outline: descriptor pool unavailable; using CPU fallback");
+            vkDestroyDescriptorSetLayout(device_, outlineSetLayout_, nullptr);
+            outlineSetLayout_ = VK_NULL_HANDLE;
+            return;
+        }
+
+        const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, 16};
+        VkPipelineLayoutCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+        pipelineInfo.setLayoutCount = 1;
+        pipelineInfo.pSetLayouts = &outlineSetLayout_;
+        pipelineInfo.pushConstantRangeCount = 1;
+        pipelineInfo.pPushConstantRanges = &range;
+        if (vkCreatePipelineLayout(device_, &pipelineInfo, nullptr, &outlineLayout_) != VK_SUCCESS) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan text outline: pipeline layout unavailable; using CPU fallback");
+            vkDestroyDescriptorPool(device_, outlinePool_, nullptr);
+            vkDestroyDescriptorSetLayout(device_, outlineSetLayout_, nullptr);
+            outlinePool_ = VK_NULL_HANDLE;
+            outlineSetLayout_ = VK_NULL_HANDLE;
+            return;
+        }
+        outlineStorageSupported_ = true;
     }
 
     std::string pipelineCachePath() const {
@@ -1391,6 +1561,30 @@ private:
         meshVert_ = module(kMeshVert, sizeof kMeshVert);
         meshFrag_ = module(kMeshFrag, sizeof kMeshFrag);
         if (!quadVert_ || !quadFrag_ || !meshVert_ || !meshFrag_) return false;
+        if (outlineStorageSupported_ && outlineLayout_) {
+            VkShaderModuleCreateInfo shaderInfo{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+            shaderInfo.codeSize = sizeof(kFontOutlineComp);
+            shaderInfo.pCode = kFontOutlineComp;
+            if (vkCreateShaderModule(device_, &shaderInfo, nullptr, &fontOutlineComp_) == VK_SUCCESS) {
+                VkComputePipelineCreateInfo pipelineInfo{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+                pipelineInfo.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+                pipelineInfo.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+                pipelineInfo.stage.module = fontOutlineComp_;
+                pipelineInfo.stage.pName = "main";
+                pipelineInfo.layout = outlineLayout_;
+                const VkResult result = vkCreateComputePipelines(device_, pipelineCache_, 1, &pipelineInfo, nullptr,
+                                                                  &outlinePipeline_);
+                if (result != VK_SUCCESS) {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan text outline: compute pipeline unavailable (%d); using CPU fallback",
+                                int(result));
+                    outlinePipeline_ = VK_NULL_HANDLE;
+                } else {
+                    SDL_Log("Vulkan text outline: GPU compute enabled (radii 1-12)");
+                }
+            } else {
+                SDL_LogWarn(SDL_LOG_CATEGORY_RENDER, "Vulkan text outline: compute shader module unavailable; using CPU fallback");
+            }
+        }
         if (upscaleCaps_) {
             sceneQuadVert_ = module(kSceneQuadVert, sizeof kSceneQuadVert);
             sceneQuadFrag_ = module(kSceneQuadFrag, sizeof kSceneQuadFrag);
@@ -1744,7 +1938,7 @@ private:
         for (VkSampler& smp : samplers_) vkDestroySampler(device_, smp, nullptr), smp = VK_NULL_HANDLE;
         filtering_ = filteringWanted_;
         if (!createSamplers()) return;
-        for (TextureRec& t : textures_)
+        for (TextureRec& t : textures_) {
             for (size_t bits = 0; bits < t.sets.size(); ++bits) {
                 if (!t.sets[bits] || !t.view) continue;
                 VkDescriptorImageInfo ii{samplers_[bits], t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -1755,6 +1949,17 @@ private:
                 w.pImageInfo = &ii;
                 vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
             }
+            if (t.outlineSet && t.outlineSourceView && samplers_[47]) {
+                VkDescriptorImageInfo ii{samplers_[47], t.outlineSourceView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+                VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+                w.dstSet = t.outlineSet;
+                w.dstBinding = 0;
+                w.descriptorCount = 1;
+                w.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                w.pImageInfo = &ii;
+                vkUpdateDescriptorSets(device_, 1, &w, 0, nullptr);
+            }
+        }
     }
 
     // Samplers by bits: 1 clamp S, 2 clamp T, 4 linear min, 8 linear mag, 16 mipmaps (HD),
@@ -1944,6 +2149,7 @@ private:
     void freeTexture(TextureRec& t) {
         for (VkDescriptorSet& s : t.sets)
             if (s) vkFreeDescriptorSets(device_, pool_, 1, &s);
+        if (t.outlineSet && outlinePool_) vkFreeDescriptorSets(device_, outlinePool_, 1, &t.outlineSet);
         if (t.view) vkDestroyImageView(device_, t.view, nullptr);
         if (t.image) vkDestroyImage(device_, t.image, nullptr);
         freeAlloc(t.mem);
@@ -2001,8 +2207,9 @@ private:
         b.image = image;
         b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, mip, 1, 0, 1};
         vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             to == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
-                                                                             : VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             to == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+                                 ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT
+                                 : VK_PIPELINE_STAGE_TRANSFER_BIT,
                              0, 0, nullptr, 0, nullptr, 1, &b);
     }
 
@@ -2331,6 +2538,12 @@ private:
     VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
     VkDescriptorPool pool_ = VK_NULL_HANDLE;
     VkPipelineLayout layout_ = VK_NULL_HANDLE;
+    bool outlineStorageSupported_ = false;
+    VkDescriptorSetLayout outlineSetLayout_ = VK_NULL_HANDLE;
+    VkDescriptorPool outlinePool_ = VK_NULL_HANDLE;
+    VkPipelineLayout outlineLayout_ = VK_NULL_HANDLE;
+    VkShaderModule fontOutlineComp_ = VK_NULL_HANDLE;
+    VkPipeline outlinePipeline_ = VK_NULL_HANDLE;
     VkShaderModule quadVert_ = VK_NULL_HANDLE, quadFrag_ = VK_NULL_HANDLE, meshVert_ = VK_NULL_HANDLE,
                    meshFrag_ = VK_NULL_HANDLE;
     VkPipeline quadPipeline_ = VK_NULL_HANDLE, bound_ = VK_NULL_HANDLE;

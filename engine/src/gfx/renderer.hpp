@@ -53,6 +53,9 @@ public:
     std::string description() const;
 
     Texture upload(const Image& img);
+    // Vulkan may build the clean text outline directly into a sampled GPU image.
+    // An empty result means the caller should use the existing CPU fallback.
+    Texture makeGlyphOutline(const Texture& source, int radius);
     void destroy(Texture& tex);
     // Compile/cache the pipeline variants referenced by a model while it is being loaded.
     void warmupPipelines(const Model& model);

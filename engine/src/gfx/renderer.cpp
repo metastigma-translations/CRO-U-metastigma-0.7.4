@@ -105,6 +105,12 @@ Texture Renderer::upload(const Image& img) {
     return t;
 }
 
+Texture Renderer::makeGlyphOutline(const Texture& source, int radius) {
+    Texture output;
+    if (dev_) dev_->makeGlyphOutline(source, radius, output);
+    return output;
+}
+
 void Renderer::warmupPipelines(const Model& model) {
     if (!dev_) return;
     std::vector<DrawState> states;
