@@ -748,8 +748,11 @@ public:
             // The frame may already contain draws referencing textures from the failed batch.
             // End, but do not submit those draws; still signal this frame slot's fence so the next
             // use of its command buffer cannot wait forever.
-            endScene();
+            // The currently active dynamic-rendering scope is either the scene pass or
+            // the direct frame pass. Close it without running the upscaler or recording any more
+            // GPU work for a frame that must be discarded.
             vkCmdEndRendering(cmd_);
+            inScene_ = false;
             ok(vkEndCommandBuffer(cmd_));
             inFrame_ = false;
             cmd_ = VK_NULL_HANDLE;
