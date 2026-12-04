@@ -1527,6 +1527,7 @@ private:
         pi.pColorBlendState = &cb;
         pi.pDynamicState = &dy;
         pi.layout = scene ? sceneLayout_ : layout_;
+        pi.basePipelineIndex = -1;
         VkPipeline p = VK_NULL_HANDLE;
         ok(vkCreateGraphicsPipelines(device_, pipelineCache_, 1, &pi, nullptr, &p));
         return p;
@@ -1697,6 +1698,7 @@ private:
             b.info.pColorBlendState = &b.cb;
             b.info.pDynamicState = &b.dy;
             b.info.layout = scene ? sceneLayout_ : layout_;
+            b.info.basePipelineIndex = -1;
             infos.push_back(b.info);
         }
         std::vector<VkPipeline> created(keys.size(), VK_NULL_HANDLE);
