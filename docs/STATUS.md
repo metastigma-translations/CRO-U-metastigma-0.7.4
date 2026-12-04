@@ -13,8 +13,9 @@ listed is CR1:U's behaviour still (`docs/ENGINE.md` is CR1's notes).
 - [x] the Camp/menu's up/down arrow buttons and black/gold stars can each use their own optional
       `button_up`, `button_down`, `star_black` and `star` PNG/DDS in `textures/hd/`; absent files
       leave the original `window_hd` atlas artwork in place (the four source crops are independent)
-      BC1/BC3 versions of these four small sprites are expanded once at load so the UI gets a full
-      generated mip chain; the rest of the menu's BC textures retain native compressed uploads
+      their destination stays in menu logical coordinates and is projected to the current output
+      resolution (including 4K), not fixed to original atlas pixels or Vita 960x544; BC1/BC3
+      sources are expanded once at load so UI mipmaps can be generated, other BC textures stay native
 - [x] the title screen as `__menuu_TitlePut` draws it (logo, Please Touch, copyright, the two
       pictures down the left, the plates)
 - [x] selected menu labels use the port's chosen UI font instead of baked atlas lettering: title
