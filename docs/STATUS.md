@@ -270,3 +270,5 @@ separately with an isolated `XDG_DATA_HOME`, since it writes test settings.
       settings.ini across saves; Android's banner (checked against Part 15 507.8-509.9 s: the band,
       its four frames in and out, the lines) and Android's list from the title's trophy (Part 15
       3857.5-3876 s); self-test `achievements:`
+
+- [x] Camp item-list quantities and Gene/Skill MP-cost plates use the selected font instead of atlas digits; the MP cost label is localized through `tr("MP")` (Russian `ОМ/`, other languages retain `MP/`).
