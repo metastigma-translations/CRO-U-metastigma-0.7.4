@@ -153,6 +153,9 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
             !loadIconAtlas(name, sourceW / sourceH, true))
             return false;
         const Texture& tex = iconAtlases_.at(name).texture;
+        // Keep the menu's logical destination geometry (w/h). Renderer::mapScreen projects it
+        // to the current drawable/window resolution; do not clamp it to the atlas crop's texels
+        // or to the Vita's 960x544. Only the UVs follow the external image's actual dimensions.
         const float sx = float(tex.width) / sourceW, sy = float(tex.height) / sourceH;
         r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
                        (px - sourceX) * sx, (py - sourceY) * sy, pw * sx, ph * sy, r, g, b, alpha);
