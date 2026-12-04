@@ -162,7 +162,23 @@ void applyHd(App& app, cr::Image& img) {
         }
         hd.cutout = binary && some;
     }
-    if (hd.cutout) cr::fillSeeThrough(hd); // (only a cut-out: soft alpha keeps its own colours)
+    if (hd.cutout) {
+        if (hd.compression != cr::Image::Compression::None) {
+            // The edge-colour fill edits pixels, so retain the native BC path only for images
+            // that do not need this cut-out treatment.
+            std::vector<uint8_t> expanded;
+            if (cr::decodeCompressedImage(hd, expanded)) {
+                hd.rgba = std::move(expanded);
+                hd.compressed.clear();
+                hd.compression = cr::Image::Compression::None;
+                cr::fillSeeThrough(hd);
+            } else {
+                hd.cutout = false;
+            }
+        } else {
+            cr::fillSeeThrough(hd);
+        }
+    }
     hd.mipmaps = true;
     img = std::move(hd);
     ++app.hdLoaded;

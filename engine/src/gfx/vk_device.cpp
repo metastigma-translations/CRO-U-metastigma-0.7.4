@@ -11,6 +11,7 @@
 // DLSS, and the UI draws over that.
 
 #include "platform/ui_text.hpp" // (N_: the reasons shown in the Options, translated there)
+#include "assets/hd_texture.hpp"
 #include "gfx/renderer.hpp"
 #include "platform/paths.hpp"
 
@@ -310,7 +311,32 @@ public:
         t.width = img.width;
         t.height = img.height;
         t.alphaOnly = img.alphaOnly;
-        if (img.width <= 0 || img.height <= 0 || img.rgba.size() < size_t(img.width) * img.height * 4) return t;
+
+        // Native BC1/BC3 avoids CPU expansion and uploads only the DDS block payload.
+        // Devices without the required sampled/filtered BC format support use the RGBA path.
+        const bool nativeBc1 = img.compression == Image::Compression::BC1 && bc1Supported_;
+        const bool nativeBc3 = img.compression == Image::Compression::BC3 && bc3Supported_;
+        const bool nativeBc = nativeBc1 || nativeBc3;
+        std::vector<uint8_t> expanded;
+        const std::vector<uint8_t>* pixels = &img.rgba;
+        VkFormat imageFormat = kColorFormat;
+        if (nativeBc1) {
+            pixels = &img.compressed;
+            imageFormat = VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+        } else if (nativeBc3) {
+            pixels = &img.compressed;
+            imageFormat = VK_FORMAT_BC3_UNORM_BLOCK;
+        } else if (img.compression != Image::Compression::None) {
+            if (!decodeCompressedImage(img, expanded)) {
+                SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan: could not expand BC texture %dx%d", img.width, img.height);
+                return t;
+            }
+            pixels = &expanded;
+        }
+        if (img.width <= 0 || img.height <= 0 ||
+            (nativeBc ? pixels->empty() : pixels->size() < size_t(img.width) * size_t(img.height) * 4))
+            return t;
+
         size_t index = textures_.size();
         for (size_t i = 0; i < textures_.size(); ++i)
             if (!textures_[i].live) {
@@ -320,16 +346,21 @@ public:
         if (index == textures_.size()) textures_.emplace_back();
         TextureRec& rec = textures_[index];
         rec = TextureRec();
+
         VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         ii.imageType = VK_IMAGE_TYPE_2D;
-        ii.format = kColorFormat;
+        ii.format = imageFormat;
         ii.extent = {uint32_t(img.width), uint32_t(img.height), 1};
-        rec.mips = img.mipmaps ? 1 + uint32_t(std::floor(std::log2(float(std::max(img.width, img.height))))) : 1;
+        // DDS replacements retained as BC blocks contain only their base level.
+        rec.mips = !nativeBc && img.mipmaps
+                       ? 1 + uint32_t(std::floor(std::log2(float(std::max(img.width, img.height)))))
+                       : 1;
         ii.mipLevels = rec.mips;
         ii.arrayLayers = 1;
         ii.samples = VK_SAMPLE_COUNT_1_BIT;
         ii.tiling = VK_IMAGE_TILING_OPTIMAL;
-        ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        ii.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+                   (nativeBc ? 0u : VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
         if (!ok(vkCreateImage(device_, &ii, nullptr, &rec.image))) return t;
         VkMemoryRequirements req;
         vkGetImageMemoryRequirements(device_, rec.image, &req);
@@ -345,19 +376,21 @@ public:
             rec.mem = Alloc();
             return t;
         }
-        rec.view = makeView(rec.image, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT, rec.mips);
+        rec.view = makeView(rec.image, imageFormat, VK_IMAGE_ASPECT_COLOR_BIT, rec.mips);
         if (!rec.view) {
             freeTexture(rec);
             return t;
         }
-        // Staging copy
-        const VkDeviceSize bytes = VkDeviceSize(img.width) * img.height * 4;
+
+        // Staging storage joins the same deferred Vulkan upload batch as ordinary RGBA images.
+        // For BC textures the payload is a sequence of 4x4 blocks, not width*height RGBA pixels.
+        const VkDeviceSize bytes = VkDeviceSize(pixels->size());
         Alloc staging;
         if (!allocateBuffer(bytes, 16, staging)) {
             freeTexture(rec);
             return t;
         }
-        std::memcpy(blocks_[size_t(staging.block)].mapped + staging.offset, img.rgba.data(), size_t(bytes));
+        std::memcpy(blocks_[size_t(staging.block)].mapped + staging.offset, pixels->data(), size_t(bytes));
         VkCommandBuffer cb = beginUploadBatch();
         if (!cb) {
             freeAlloc(staging);
@@ -367,12 +400,13 @@ public:
         barrier(cb, rec.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                 0, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, rec.mips);
         VkBufferImageCopy region{};
-        region.bufferOffset = staging.offset;
+        region.bufferOffset = staging.offset; // 16-byte aligned; valid for BC1 and BC3 block payloads
         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         region.imageExtent = ii.extent;
-        vkCmdCopyBufferToImage(cb, blocks_[size_t(staging.block)].buffer, rec.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-                               &region);
-        // The mip chain: each level filtered down from the one above
+        vkCmdCopyBufferToImage(cb, blocks_[size_t(staging.block)].buffer, rec.image,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+
+        // Only RGBA fallbacks have an expanded mip chain; native BC uploads stay at level zero.
         int mw = img.width, mh = img.height;
         for (uint32_t m = 1; m < rec.mips; ++m) {
             barrierMip(cb, rec.image, m - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
@@ -384,8 +418,8 @@ public:
             mh = std::max(mh / 2, 1);
             blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, m, 0, 1};
             blit.dstOffsets[1] = {mw, mh, 1};
-            vkCmdBlitImage(cb, rec.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, rec.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
-                           &blit, VK_FILTER_LINEAR);
+            vkCmdBlitImage(cb, rec.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, rec.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
             barrierMip(cb, rec.image, m - 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                        VK_ACCESS_TRANSFER_READ_BIT, VK_ACCESS_SHADER_READ_BIT);
         }
@@ -395,8 +429,7 @@ public:
         pendingUploadBytes_ += bytes;
         rec.live = true;
         t.id = unsigned(index + 1);
-        // Bound staging memory on very large model/atlas loads; otherwise the next draw flushes
-        // the whole group with one submit and one fence wait.
+        // Keep the staging arena bounded while retaining batched submission and fence reuse.
         if (pendingUploadBytes_ >= kUploadBatchLimit) flushUploads();
         return t;
     }
@@ -1307,6 +1340,17 @@ private:
         // their own blend states, depth sampled afterwards
         VkPhysicalDeviceFeatures have;
         vkGetPhysicalDeviceFeatures(gpu_, &have);
+        const VkFormatFeatureFlags bcNeeds = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
+                                             VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT |
+                                             VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+        auto supportsBc = [&](VkFormat format) {
+            VkFormatProperties fp{};
+            vkGetPhysicalDeviceFormatProperties(gpu_, format, &fp);
+            return (fp.optimalTilingFeatures & bcNeeds) == bcNeeds;
+        };
+        bc1Supported_ = have.textureCompressionBC && supportsBc(VK_FORMAT_BC1_RGBA_UNORM_BLOCK);
+        bc3Supported_ = have.textureCompressionBC && supportsBc(VK_FORMAT_BC3_UNORM_BLOCK);
+        f2.features.textureCompressionBC = have.textureCompressionBC ? VK_TRUE : VK_FALSE;
         auto attachment = [&](VkFormat f, VkFormatFeatureFlags want) {
             VkFormatProperties fp;
             vkGetPhysicalDeviceFormatProperties(gpu_, f, &fp);
@@ -2521,6 +2565,7 @@ private:
     }
 
     bool surfaceStale_ = false, deviceLostLogged_ = false; // (surfaceChanged / a surface lost: made anew before the next present)
+    bool bc1Supported_ = false, bc3Supported_ = false;
     SDL_Window* window_ = nullptr;
     VkInstance instance_ = VK_NULL_HANDLE;
     VkSurfaceKHR surface_ = VK_NULL_HANDLE;

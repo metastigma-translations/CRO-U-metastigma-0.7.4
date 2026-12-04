@@ -75,12 +75,31 @@ int main() {
             return v;
         };
         auto write = [&](const std::vector<uint8_t>& v) { std::ofstream(dds, std::ios::binary).write(reinterpret_cast<const char*>(v.data()), std::streamsize(v.size())); };
-        auto pixel = [&](int i) { return std::vector<uint8_t>(out.rgba.begin() + i * 4, out.rgba.begin() + i * 4 + 4); };
+        auto pixel = [](const std::vector<uint8_t>& rgba, int i) {
+            return std::vector<uint8_t>(rgba.begin() + i * 4, rgba.begin() + i * 4 + 4);
+        };
         { // DXT1: colour 0 pure red (565 0xf800), every index 0
             std::vector<uint8_t> v = header(4, "DXT1", 8);
             v[128] = 0x00, v[129] = 0xf8;
             write(v);
-            check(cr::loadHdImage(dir, orig2, out, &why) && out.width == 4 && pixel(15) == std::vector<uint8_t>{255, 0, 0, 255}, "a DXT1 replacement");
+            std::vector<uint8_t> expanded;
+            check(cr::loadHdImage(dir, orig2, out, &why) && out.width == 4 &&
+                      out.compression == cr::Image::Compression::BC1 && out.rgba.empty() &&
+                      out.compressed.size() == 8 && cr::decodeCompressedImage(out, expanded) &&
+                      pixel(expanded, 15) == std::vector<uint8_t>{255, 0, 0, 255},
+                  "a DXT1 replacement kept compressed and decodable by the fallback");
+        }
+        { // DXT5: the first texel uses alpha palette index 2 (interpolated between 255 and 0).
+            std::vector<uint8_t> v = header(4, "DXT5", 16);
+            v[128] = 255, v[129] = 0, v[130] = 2;
+            write(v);
+            std::vector<uint8_t> expanded;
+            check(cr::loadHdImage(dir, orig2, out, &why) &&
+                      out.compression == cr::Image::Compression::BC3 && out.rgba.empty() &&
+                      out.compressed.size() == 16 && cr::decodeCompressedImage(out, expanded) &&
+                      pixel(expanded, 0)[3] >= 218 && pixel(expanded, 0)[3] <= 219 &&
+                      pixel(expanded, 1)[3] == 255,
+                  "a DXT5 replacement keeps blocks and decodes interpolated alpha in fallback");
         }
         { // BC7 mode 6: endpoints (c << 1 | p), the p-bit 1 on every channel - 255 on R and A, 1 on G and B; index 0
             std::vector<uint8_t> v = dx10(98, 16);
@@ -94,26 +113,26 @@ int main() {
             bits(127, 7), bits(127, 7);      // A
             bits(1, 1), bits(1, 1);          // p-bits
             write(v);
-            check(cr::loadHdImage(dir, orig2, out, &why) && pixel(5) == std::vector<uint8_t>{255, 1, 1, 255}, "a BC7 replacement");
+            check(cr::loadHdImage(dir, orig2, out, &why) && pixel(out.rgba, 5) == std::vector<uint8_t>{255, 1, 1, 255}, "a BC7 replacement");
         }
         { // DX10 B8G8R8A8: blue-green-red-alpha bytes
             std::vector<uint8_t> v = dx10(87, 64);
             for (int i = 0; i < 16; ++i) v[148 + size_t(i) * 4] = 10, v[149 + size_t(i) * 4] = 20, v[150 + size_t(i) * 4] = 30, v[151 + size_t(i) * 4] = 40;
             write(v);
-            check(cr::loadHdImage(dir, orig2, out, &why) && pixel(3) == std::vector<uint8_t>{30, 20, 10, 40}, "a 32-bit BGRA replacement");
+            check(cr::loadHdImage(dir, orig2, out, &why) && pixel(out.rgba, 3) == std::vector<uint8_t>{30, 20, 10, 40}, "a 32-bit BGRA replacement");
         }
         { // legacy 32-bit RGB by masks, no alpha: opaque
             std::vector<uint8_t> v = header(0x40, nullptr, 64);
             put32(v, 88, 32), put32(v, 92, 0xff), put32(v, 96, 0xff00), put32(v, 100, 0xff0000);
             for (int i = 0; i < 16; ++i) v[128 + size_t(i) * 4] = 50, v[129 + size_t(i) * 4] = 60, v[130 + size_t(i) * 4] = 70, v[131 + size_t(i) * 4] = 0;
             write(v);
-            check(cr::loadHdImage(dir, orig2, out, &why) && pixel(0) == std::vector<uint8_t>{50, 60, 70, 255}, "a legacy RGB replacement, opaque");
+            check(cr::loadHdImage(dir, orig2, out, &why) && pixel(out.rgba, 0) == std::vector<uint8_t>{50, 60, 70, 255}, "a legacy RGB replacement, opaque");
         }
         { // BC4: a grey - endpoints 200 / 200, its value on R, G and B
             std::vector<uint8_t> v = header(4, "ATI1", 8);
             v[128] = 200, v[129] = 200;
             write(v);
-            check(cr::loadHdImage(dir, orig2, out, &why) && pixel(7) == std::vector<uint8_t>{200, 200, 200, 255}, "a BC4 replacement as a grey");
+            check(cr::loadHdImage(dir, orig2, out, &why) && pixel(out.rgba, 7) == std::vector<uint8_t>{200, 200, 200, 255}, "a BC4 replacement as a grey");
         }
         { // a cube map: left out, saying so
             std::vector<uint8_t> v = header(4, "DXT1", 8 * 6);

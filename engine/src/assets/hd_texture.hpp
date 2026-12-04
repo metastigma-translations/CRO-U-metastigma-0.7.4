@@ -10,7 +10,7 @@
 // <hash>.crhd:  its replacement ("CRHD1\0", u32 width, height, original width, original height,
 //               flags, zlib-compressed RGBA8 rows, top first)
 // <hash>.dds:   a replacement from a texture tool - BC1 / BC2 / BC3 (DXT1 / 3 / 5), BC4 / BC5, BC7 or 32-bit
-//               RGBA / BGRA; its first mip, top row first
+//               RGBA / BGRA; its first mip, top row first (BC1 / BC3 blocks retained for native upload)
 
 #include "assets/texture.hpp"
 
@@ -34,6 +34,8 @@ bool savePngImage(const std::string& path, const Image& img);
 // <hash>.crhd, else <hash>.png (any upscale or edit, upright), else <hash>.dds - of a size hdShapeFits; one
 // that doesn't fit is left out, `why` saying why
 bool loadHdImage(const std::string& dir, const Image& original, Image& out, std::string* why = nullptr);
+// Expand a retained BC1 / BC3 image to RGBA8 for a device without native block-compression support.
+bool decodeCompressedImage(const Image& img, std::vector<uint8_t>& rgba);
 // A separately authored HD layer in dir: <stem>.dds or <stem>.png, not hash-matched to an MCT sheet.
 // DDS is preferred, with PNG fallback independently per layer, so a two-layer pair may mix formats.
 // Used by the Vita's named widescreen artwork; the image keeps its alpha channel.

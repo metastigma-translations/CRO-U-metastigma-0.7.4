@@ -1,6 +1,6 @@
 #pragma once
-// MCT texture container (see docs/FORMATS.md). Every pixel format is decoded to
-// RGBA8 on the CPU, since PVRTC and GL ES 1 paletted formats are not portable.
+// MCT texture container (see docs/FORMATS.md). MCT formats are expanded to RGBA8;
+// selected HD DDS replacements may retain BC1 / BC3 blocks for native GPU upload.
 
 #include <cstdint>
 #include <string>
@@ -11,7 +11,9 @@ namespace cr {
 struct Image {
     int width = 0;
     int height = 0;
-    std::vector<uint8_t> rgba; // top row first, 4 bytes per pixel
+    std::vector<uint8_t> rgba; // top row first, 4 bytes per pixel; empty for a native BC image
+    enum class Compression : uint8_t { None, BC1, BC3 } compression = Compression::None;
+    std::vector<uint8_t> compressed; // BC blocks, top block row first; the DDS base level only
     bool alphaOnly = false;    // GL_ALPHA source: texture has no colour of its own
     bool noAlpha = false;      // GL_RGB / GL_LUMINANCE source: GL_REPLACE keeps the fragment's alpha
     bool mipmaps = false;      // upload with a mip chain (HD textures: minified, they'd shimmer)
