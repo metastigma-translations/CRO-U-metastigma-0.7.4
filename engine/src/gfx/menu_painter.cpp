@@ -132,6 +132,24 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
                px + pw <= right + epsilon && py + ph <= bottom + epsilon;
     };
 
+    // These four source rectangles are kMenuPicture[145], [144], [10] and [11].
+    // Each can be replaced independently by a named image in textures/hd/.
+    auto namedPiece = [&](const char* name, float sourceX, float sourceY, float sourceW, float sourceH) {
+        if (!inside(sourceX, sourceY, sourceX + sourceW, sourceY + sourceH) ||
+            !loadIconAtlas(name, sourceW / sourceH))
+            return false;
+        const Texture& tex = iconAtlases_.at(name).texture;
+        const float sx = float(tex.width) / sourceW, sy = float(tex.height) / sourceH;
+        r_->drawQuadUV(tex, X(x) * kScale, Y(y) * kScale, w * K() * kScale, h * K() * kScale,
+                       (px - sourceX) * sx, (py - sourceY) * sy, pw * sx, ph * sy, r, g, b, alpha);
+        return true;
+    };
+    if (namedPiece("button_up", 1712.0f, 28.0f, 164.0f, 56.0f) ||
+        namedPiece("button_down", 1880.0f, 28.0f, 164.0f, 56.0f) ||
+        namedPiece("star_black", 1960.0f, 0.0f, 28.0f, 28.0f) ||
+        namedPiece("star", 1988.0f, 0.0f, 28.0f, 28.0f))
+        return;
+
     // Field action icons: MAP, CAMP, SAVE, encounters on and encounters off.
     // The source pieces have different native sizes; icons_field packs them into 112x112 cells,
     // centring the four 80x80 icons without resampling and keeping CAMP at its native 112x112.
