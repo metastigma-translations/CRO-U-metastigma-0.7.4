@@ -465,6 +465,7 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
             // The Vita release's packages: "MCT_", u32 texture id, a byte, then a GXT texture
             std::string gerr;
             if (tex.size() < 9 || !decodeGxt(tex, img, &gerr)) return fail("texture: " + terr + " / " + gerr);
+            prepareGxtModelTexture(img);
             uint32_t id = 0;
             std::memcpy(&id, &tex[4], 4);
             info.texId = int(id);
