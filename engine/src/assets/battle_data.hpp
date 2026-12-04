@@ -84,6 +84,43 @@ struct BattleCamera {
     int16_t raw[16] = {};
 };
 
+// A sphere around the subject model, projected into the current camera plane, determines whether
+// a close battle view needs a wider FOV or a small camera pull-back.
+struct BattleCameraFit {
+    float fovDegrees = 28.5f;
+    float pullBack = 0.0f;
+};
+
+inline BattleCameraFit fitBattleCamera(float baseFovDegrees, float aspect, float centerRight, float centerUp,
+                                       float depth, float radius, float margin = 1.25f, float maxFovDegrees = 50.0f) {
+    BattleCameraFit out{baseFovDegrees, 0.0f};
+    if (!std::isfinite(baseFovDegrees) || !std::isfinite(aspect) || !std::isfinite(centerRight) ||
+        !std::isfinite(centerUp) || !std::isfinite(depth) || !std::isfinite(radius) ||
+        aspect <= 0.0f || depth <= 0.0f || radius < 0.0f || baseFovDegrees <= 0.0f || baseFovDegrees >= 179.0f)
+        return out;
+
+    const float r = radius * std::max(1.0f, margin);
+    const float nearest = std::max(0.001f, depth - r);
+    const float verticalTangent = (std::fabs(centerUp) + r) / nearest;
+    const float horizontalTangent = (std::fabs(centerRight) + r) / (nearest * aspect);
+    constexpr float kRadToDeg = 57.29577951308232f;
+    const float required = 2.0f * std::atan(std::max(verticalTangent, horizontalTangent)) * kRadToDeg;
+    const float cap = std::max(baseFovDegrees, maxFovDegrees);
+    out.fovDegrees = std::max(baseFovDegrees, std::min(required, cap));
+
+    // If even the capped FOV cannot contain the subject, preserve the authored view direction
+    // and move its eye backwards until the sphere plus margin fits inside the frustum.
+    if (required > out.fovDegrees + 1e-4f) {
+        const float tanHalf = std::tan(out.fovDegrees / kRadToDeg * 0.5f);
+        if (tanHalf > 1e-4f) {
+            const float needVertical = (std::fabs(centerUp) + r) / tanHalf;
+            const float needHorizontal = (std::fabs(centerRight) + r) / (aspect * tanHalf);
+            out.pullBack = std::max(0.0f, r + std::max(needVertical, needHorizontal) - depth);
+        }
+    }
+    return out;
+}
+
 // Battle-menu camera travel uses a fixed simulation-frame duration with smooth start/stop.
 inline float targetCameraProgress(int frame, int frames) {
     if (frames <= 0) return 1.0f;

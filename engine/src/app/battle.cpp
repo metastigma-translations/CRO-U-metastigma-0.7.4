@@ -3730,8 +3730,104 @@ cr::Mat4 battleStageWorld(int stage) {
     return m;
 }
 
+// The native 28.5-degree vertical camera preserves the original 4:3 height. Vita's 16:9
+// viewport already adds horizontal scenery on both sides; only close target/cast/hit shots
+// need a model-aware fit when an authored camera is too close to a tall or large opponent.
+float fitVitaBattleCamera(App& app, cr::Vec3& eye, const cr::Vec3& target, float roll, float aspect, float baseFov) {
+    App::Battle& b = app.battle;
+    const bool targetCamera = b.cam >= 0x1c && b.cam <= 0x35;
+    const bool castCamera = b.cam >= 0x49 && b.cam <= 0x5c;
+    const bool hitCamera = b.cam >= 0x5d && b.cam <= 0x62;
+    const bool groupHitCamera = b.cam >= 0x67 && b.cam <= 0x76;
+    if (!app.renderer.vitaScreen() || (!targetCamera && !castCamera && !hitCamera && !groupHitCamera) ||
+        b.camActor < 0 || SDL_getenv("CR_BATTLE_EYE"))
+        return baseFov;
+
+    cr::Vec3 subjectCenter{};
+    float subjectRadius = 0.0f;
+    bool haveSubject = false;
+    auto addActor = [&](int fighter) {
+        const App::Battle::Actor* actor = battleActor(app, fighter);
+        if (!actor || actor->hidden || actor->alpha <= 0.001f) return;
+        const auto model = b.models.find(actor->model);
+        if (model == b.models.end()) return;
+        const LoadedModel& lm = model->second;
+        const float c = std::cos(actor->yaw), s = std::sin(actor->yaw);
+        const cr::Vec3 local = lm.center;
+        const cr::Vec3 center{
+            actor->pos.x + (c * local.x + s * local.z) * actor->scale,
+            actor->pos.y + local.y * actor->scaleY,
+            actor->pos.z + (-s * local.x + c * local.z) * actor->scale
+        };
+        const float radius = std::max(0.01f, lm.radius) * std::max(std::fabs(actor->scale), std::fabs(actor->scaleY));
+
+        if (!haveSubject) {
+            subjectCenter = center;
+            subjectRadius = radius;
+            haveSubject = true;
+            return;
+        }
+        const cr::Vec3 delta = center - subjectCenter;
+        const float distance = std::sqrt(cr::dot(delta, delta));
+        if (distance + radius <= subjectRadius) return;
+        if (distance + subjectRadius <= radius) {
+            subjectCenter = center;
+            subjectRadius = radius;
+            return;
+        }
+        if (distance > 1e-4f) {
+            const float merged = (distance + subjectRadius + radius) * 0.5f;
+            subjectCenter = subjectCenter + delta * ((merged - subjectRadius) / distance);
+            subjectRadius = merged;
+        }
+    };
+
+    // The camera table has explicit solo / pair views. Include both party members there;
+    // formation and side-wide enemy views include the visible side rather than one arbitrary slot.
+    if (b.cam == 28 || b.cam == 29) {
+        addActor(b.cam == 28 ? 0 : 1);
+    } else if (b.cam == 30 || b.cam == 0x27 || b.cam == 0x5f || b.cam == 0x68) {
+        addActor(0);
+        addActor(1);
+    } else if (targetCamera && b.camActor >= 2) {
+        for (int fighter = 2; fighter <= 4; ++fighter) addActor(fighter);
+    } else if (groupHitCamera && b.cam >= 0x6b) {
+        for (int fighter = 2; fighter <= 4; ++fighter) addActor(fighter);
+    } else if (b.cam == 0x6a) {
+        addActor(2);
+        addActor(3);
+    } else {
+        addActor(b.camActor);
+    }
+    if (!haveSubject) return baseFov;
+
+    float fittedFov = baseFov;
+    constexpr float kPi = 3.14159265358979323846f;
+    for (int iteration = 0; iteration < 3; ++iteration) {
+        const cr::Vec3 forward = cr::normalize(target - eye);
+        cr::Vec3 right = cr::normalize(cr::cross(forward, {0, 1, 0}));
+        if (cr::dot(right, right) < 1e-6f) right = cr::normalize(cr::cross(forward, {0, 0, 1}));
+        const cr::Vec3 up = cr::cross(right, forward);
+        const float radians = roll * kPi / 180.0f;
+        const float cs = std::cos(radians), sn = std::sin(radians);
+        const cr::Vec3 screenRight = right * cs + up * sn;
+        const cr::Vec3 screenUp = right * -sn + up * cs;
+        const cr::Vec3 offset = subjectCenter - eye;
+        const float depth = cr::dot(offset, forward);
+        if (depth <= 0.01f) break;
+        const cr::BattleCameraFit fit = cr::fitBattleCamera(
+            baseFov, aspect, cr::dot(offset, screenRight), cr::dot(offset, screenUp),
+            depth, subjectRadius, 1.25f, 50.0f);
+        fittedFov = fit.fovDegrees;
+        if (fit.pullBack <= 0.1f) break;
+        eye = eye - forward * fit.pullBack;
+    }
+    return fittedFov;
+}
+
 // btl_prc: the whole screen through the formation's camera (btl_main: camera formation - 2;
-// perspective 0.0792 turns = 28.5 degrees vertical, 4:3)
+// perspective 0.0792 turns = 28.5 degrees vertical, the original 4:3 height; Vita retains it
+// over the full 16:9 viewport, exposing extra horizontal scene area rather than cropping the top)
 void drawBattle(App& app, float dt) {
     App::Battle& b = app.battle;
     auto& r = app.renderer;
@@ -3769,7 +3865,8 @@ void drawBattle(App& app, float dt) {
     if (SDL_getenv("CR_BETWEEN_DEBUG"))
         std::printf("battle frame: valid %d alpha %.2f camera %s (cam %d %d now %d)\n", int(bt.valid), bt.alpha, camBetween ? "between" : "as is",
                     bt.cam[0], bt.cam[1], b.cam);
-    cr::Mat4 proj = cr::Mat4::perspective(b.fov * 3.14159265f / 180.0f, W / H, kBattleNear, kBattleFar);
+    const float viewFov = fitVitaBattleCamera(app, eye, target, roll, W / H, b.fov);
+    cr::Mat4 proj = cr::Mat4::perspective(viewFov * 3.14159265f / 180.0f, W / H, kBattleNear, kBattleFar);
     // btl_prc: the quake shifts the frustum by its offset in the 1024 x 768 screen's pixels
     proj.m[8] -= 2.0f * b.quake.off[0] / W;
     proj.m[9] -= 2.0f * b.quake.off[1] / H;
@@ -3785,7 +3882,7 @@ void drawBattle(App& app, float dt) {
     const cr::Mat4 vp = proj * view;
     b.vp = vp;
     b.proj = proj;
-    r.setCamera(kBattleNear, kBattleFar, app.battle.fov * 3.14159265f / 180.0f);
+    r.setCamera(kBattleNear, kBattleFar, viewFov * 3.14159265f / 180.0f);
     if (r.vitaScreen()) r.begin3D(); // (CRView: the Vita's whole screen)
     else r.begin3DRect(0, 0, W, H);
     // _mdl_put (11800): the stage (model 0) drawn at once - but stage 0xf's (d0555bt) goes into the
