@@ -105,6 +105,24 @@ Texture Renderer::upload(const Image& img) {
     return t;
 }
 
+void Renderer::warmupPipelines(const Model& model) {
+    if (!dev_) return;
+    for (const Material& mat : model.materials) {
+        DrawState state;
+        state.blend = mat.blended();
+        state.blendSrc = mat.blendSrc;
+        state.blendDst = mat.blendDst;
+        state.depthWrite = mat.depthWrite();
+        dev_->warmupMesh(state);
+        // HD binary-alpha cut-outs can turn this material's blend off in drawMesh().
+        // Warm both states so its first appearance never has to create that variant in-frame.
+        if (state.blend) {
+            state.blend = false;
+            dev_->warmupMesh(state);
+        }
+    }
+}
+
 void Renderer::destroy(Texture& tex) {
     if (dev_ && tex.id) dev_->destroy(tex);
     tex = {};

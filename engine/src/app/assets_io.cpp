@@ -601,6 +601,7 @@ void loadModelFile(App& app, const std::string& name, LoadedModel& out, bool cha
         }
     }
     for (const auto& mesh : m.meshes) out.meshes.push_back(app.renderer.upload(mesh));
+    app.renderer.warmupPipelines(m);
     out.triangles = m.stats.triangles;
 
     // Appearances that name a package action (refGid: segment 1 colour, 6 / 8 texture motion) -
