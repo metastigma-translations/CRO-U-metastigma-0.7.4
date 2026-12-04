@@ -2277,6 +2277,7 @@ void campOpenPage(App& app, int i, bool sound) {
         return;
     }
     if (sound) menuSound(app, se::kChoose);
+    c.mainFaceBoardsInPlace = false;
     c.anim = 0;
     c.member = 0;
     c.statusView = 0;
@@ -2335,6 +2336,8 @@ void campBack(App& app) {
         if (c.phase == App::Camp::Entries) { campCloseEntries(app); return; } // (0x1d's -1: the plate list again)
         if (c.phase == App::Camp::List) { c.phase = App::Camp::Slot, c.equipHow = 1; return; }
         if (c.phase == App::Camp::Slot) { c.phase = App::Camp::Member; return; }
+        // Equip's member-choice screen and Camp's main screen share the same face-board positions.
+        c.mainFaceBoardsInPlace = c.phase == App::Camp::Member;
         c.pageOut = 1;
         return;
     case App::Camp::Status:
@@ -2346,6 +2349,8 @@ void campBack(App& app) {
             c.statusViewT = 100;
             return;
         }
+        // The Status member-choice screen uses the main page's unchanged face-board positions too.
+        c.mainFaceBoardsInPlace = c.phase == App::Camp::Member;
         c.pageOut = 1;
         return;
     case App::Camp::Genes:
@@ -2581,6 +2586,10 @@ void stepCamp(App& app) {
         c.anim = 0;
         campTrackPhase(c);
     }
+    // The main page's four-frame entrance is still used for its controls, but these face boards
+    // have remained at their final coordinates throughout Equip / Status and must not slide in again.
+    if (c.page == App::Camp::Main && c.mainFaceBoardsInPlace && c.anim >= 4)
+        c.mainFaceBoardsInPlace = false;
     stepCampScroll(app);
     ++c.mark;
     if (c.notice && app.dialogue.empty()) { // the message closed: on to what was asked (CampMain 2)
@@ -3804,7 +3813,7 @@ void drawCamp(App& app) {
     const float statusPhaseProgress = statusPhaseTurning
         ? std::clamp((float(c.phaseT) + campSubFrame(app)) / 4.0f, 0.0f, 1.0f) : 1.0f;
     // The face boards leave left when details open and return from left when the member plates return.
-    const float faceOut = main ? std::max(1 - ease, leave)
+    const float faceOut = main ? (c.mainFaceBoardsInPlace ? leave : std::max(1 - ease, leave))
                           : items ? std::min(out, 1 - std::min(ease, campPhaseEase(app, App::Camp::Member)))
                           : c.page == App::Camp::Equip ? 1 - equipWins(app).faces.e
                           : c.page == App::Camp::Status

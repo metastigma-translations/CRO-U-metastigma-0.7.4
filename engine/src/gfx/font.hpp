@@ -47,6 +47,9 @@ public:
     void setLineBox(float ascentEm, float descentEm) {
         if (ascentEm != boxAscent_ || descentEm != boxDescent_) boxAscent_ = ascentEm, boxDescent_ = descentEm, ++generation_;
     }
+    // Fit a dedicated line box to the visible vertical bounds of the supplied glyphs.
+    // Useful for display fonts whose decorative glyphs extend beyond hhea ascent / descent.
+    bool setLineBoxToGlyphBounds(const std::string& sample, float paddingEm = 0.06f);
 
 private:
     float boxAscent_ = 0, boxDescent_ = 0;
