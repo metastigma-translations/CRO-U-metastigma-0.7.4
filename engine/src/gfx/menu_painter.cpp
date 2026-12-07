@@ -161,7 +161,13 @@ void MenuPainter::sheetPiece(float x, float y, float w, float h, float u, float 
                        (px - sourceX) * sx, (py - sourceY) * sy, pw * sx, ph * sy, r, g, b, alpha);
         return true;
     };
-    if (namedPiece("button_up", 1712.0f, 28.0f, 164.0f, 56.0f) ||
+    // Optional text-panel backgrounds from window_hd: kMenuPicture[12], [8], [9] and [17].
+    // Keep each atlas crop's original aspect ratio; missing files retain the built-in artwork.
+    if (namedPiece("text_panel_wide", 0.0f, 1408.0f, 960.0f, 192.0f) ||
+        namedPiece("text_panel_dark", 0.0f, 1600.0f, 512.0f, 96.0f) ||
+        namedPiece("text_panel_highlight", 512.0f, 1600.0f, 512.0f, 96.0f) ||
+        namedPiece("text_panel_light", 0.0f, 1696.0f, 672.0f, 136.0f) ||
+        namedPiece("button_up", 1712.0f, 28.0f, 164.0f, 56.0f) ||
         namedPiece("button_down", 1880.0f, 28.0f, 164.0f, 56.0f) ||
         namedPiece("star_black", 1960.0f, 0.0f, 28.0f, 28.0f) ||
         namedPiece("star", 1988.0f, 0.0f, 28.0f, 28.0f))

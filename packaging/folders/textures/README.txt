@@ -21,6 +21,10 @@ Chaos Rings Omega (CRO-U): HD textures.
   button_down.png / .dds               menu's down-arrow button: crop (1880, 28)-(2044, 84), 164x56
   star_black.png / .dds                black star: crop (1960, 0)-(1988, 28), 28x28
   star.png / .dds                      gold star: crop (1988, 0)-(2016, 28), 28x28
+  text_panel_wide.png / .dds            wide dark text panel: window_hd crop (0, 1408)-(960, 1600), 960x192
+  text_panel_dark.png / .dds            dark text panel: crop (0, 1600)-(512, 1696), 512x96
+  text_panel_highlight.png / .dds       cyan-highlighted text panel: crop (512, 1600)-(1024, 1696), 512x96
+  text_panel_light.png / .dds           light text panel: crop (0, 1696)-(672, 1832), 672x136
   These sprites retain the menu's logical destination size. The renderer projects that rectangle to
   the current drawable/window resolution (including 4K); an upscaled PNG/DDS is sampled down only
   to that current output size, never fixed to the atlas texel dimensions or Vita 960x544.
