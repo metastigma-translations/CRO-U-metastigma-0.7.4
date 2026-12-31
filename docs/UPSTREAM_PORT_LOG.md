@@ -64,10 +64,18 @@ The intent of this batch is the upstream's narrow input/bounds/format hardening 
 
 - [x] Created this integration branch from the pinned fork `main` baseline.
 - [x] Verified the fork/common-ancestor blob identity for the ten candidate files and their relevant headers.
-- [ ] Apply the ten upstream files in one reviewable commit.
+- [x] Apply the ten upstream files in one reviewable commit: `07698ca37f21073c6f9a3f8fdc2fb98ad30c9556`.
+- [x] Verify the branch diff against fork main: exactly these ten code/test files plus this log; 11 changed paths total. No other paths changed.
+- [x] Re-fetch all ten files by the integration commit SHA and verify each blob SHA matches the fetched upstream `platforms` file exactly.
 - [ ] Run/check GitHub Actions and available targeted tests.
 - [ ] Record commit SHA, exact test results, and any failures here.
-- [ ] Open a draft PR only after the diff and checks are inspected.
+- [ ] Open/inspect the draft PR after the first CI run is available.
+
+### Commit details
+- Journal commit: `ed6c564959ba7cd1344f42afd5459686b29a07f8`.
+- Parser-hardening commit: `07698ca37f21073c6f9a3f8fdc2fb98ad30c9556`.
+- The diff has no changes outside the ten explicitly approved paths and `docs/UPSTREAM_PORT_LOG.md`.
+- GitHub Actions has not yet reported a run for this branch. No compile, unit-test, CI, or runtime pass is claimed.
 
 ## Future batch ledger
 
