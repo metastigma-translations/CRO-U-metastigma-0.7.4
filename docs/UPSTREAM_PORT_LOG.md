@@ -1,0 +1,85 @@
+# Upstream integration log
+
+**Status:** in progress. This file is the durable handoff for the upstream port. Update it in every integration batch and after every verification run.
+
+## Repositories and pinned refs
+
+- Fork: `metastigma-translations/CRO-U-metastigma-0.7.4`
+- Fork target branch: `main`
+- Upstream: `DuIslingr/CRO-U`
+- Upstream integration branch: `platforms` (not upstream `main`: `main` is behind this branch)
+- Snapshot date: 2027-01-01
+- Fork `main` before this work: `bcaa15f01b3c34113c6c35ee028d1f7d74d9e7c0`
+- Upstream `platforms` at snapshot: `1f4a99c0bd62eb55d07ea4b962ac74354bc650cd` (v0.8.2)
+- Common ancestor used for file-ownership checks: `65e252c3e7dfce528b220d62ec22689b8d60e091`
+- Comparison at snapshot: 119 upstream-only commits and 616 fork-only commits from the common ancestor. The trees have substantial independent work; a wholesale merge is not the plan.
+
+## Non-negotiable preservation rules
+
+1. Never reset, rebase, force-push, or replace the fork's `main` as part of this port.
+2. Work on a dedicated integration branch. Bring changes to `main` only through a reviewed pull request.
+3. Before replacing any file with its upstream version, compare its fork blob SHA with the common-ancestor blob SHA. Whole-file replacement is permitted only when they are identical and its relevant headers/dependencies are also unchanged.
+4. Any file changed on both sides is protected. Do not copy upstream's whole file over it. Later integration must be by reviewed, minimal hunks with fork behavior explicitly preserved and tested.
+5. Keep fork-only features and assets: external music replacements and their decoders, HD art/text/menu additions, font and glyph changes, renderer/Vulkan performance work, translation content, and the fork's investigation documents.
+6. If a change depends on a protected/modified file, defer it until that dependency can be adapted safely. A green build does not waive these rules.
+
+## Existing upstream work already integrated
+
+The old integration branch `upstream/platforms-2026-11-24` was merged as PR #5 on 2026-11-24 (merge commit `368f0de99706bd51aade342f7af04f99bd518c9a`). PR #5 selectively integrated:
+- Voice Volume sample playback on keyboard/controller gauge steps and its self-test.
+- Vita Scenarios masks and their placement behind TIME/OZ digits.
+- `--new-game` routing through the normal title/new-save flow.
+- Viewer-only diagnostic window titles.
+- UI catalog/reference maintenance associated with those changes.
+
+PR #5 explicitly deferred upstream Quit-confirmation and iOS-only changes because the fork's title/menu rendering needed separate treatment. Do not re-port PR #5.
+
+## Current batch: Stage 1 — isolated core/resource parser hardening
+
+Working branch: `sync/upstream-v0.8.2-stage1-safe`
+
+The following files were checked against the common ancestor. For every listed file the fork blob SHA matched the common-ancestor blob SHA before integration. Their relevant headers were also checked unchanged in the fork. These are therefore eligible for a controlled upstream file update:
+
+- `engine/src/core/text.cpp`
+- `engine/src/core/lzw.cpp`
+- `engine/src/crypto/crypto.cpp`
+- `engine/src/assets/collision.cpp`
+- `engine/src/assets/event.cpp`
+- `engine/src/assets/gxt.cpp`
+- `engine/src/assets/obb.cpp`
+- `engine/src/assets/psarc.cpp`
+- `engine/src/assets/vita_pfs.cpp`
+- `engine/tools/vita_pfs_test.cpp`
+
+The intent of this batch is the upstream's narrow input/bounds/format hardening in low-level parsers plus the Vita PFS test update. No fork-modified feature file is in this list.
+
+### Explicitly deferred from this area
+
+- `engine/src/assets/battle_data.cpp`: depends on `engine/src/assets/battle_data.hpp`, which is fork-modified; do not replace until adapted against the fork's header.
+- `engine/src/assets/texture.cpp`: depends on `engine/src/assets/texture.hpp`, which is fork-modified for the fork's texture/HD work; do not replace until adapted.
+- `engine/src/assets/gltf_model.cpp` and rendering/font/UI files: defer for separate graphics/HD review.
+- Game/app files, audio/music, platform setup/import, language catalogs, and CI/build changes: separate batches with explicit dependency review.
+
+### Batch 1 progress
+
+- [x] Created this integration branch from the pinned fork `main` baseline.
+- [x] Verified the fork/common-ancestor blob identity for the ten candidate files and their relevant headers.
+- [ ] Apply the ten upstream files in one reviewable commit.
+- [ ] Run/check GitHub Actions and available targeted tests.
+- [ ] Record commit SHA, exact test results, and any failures here.
+- [ ] Open a draft PR only after the diff and checks are inspected.
+
+## Future batch ledger
+
+| Batch | Scope | Status |
+|---|---|---|
+| 1 | Isolated core/resource parser hardening + Vita PFS test | In progress |
+| 2 | Save/gameplay and remaining independent fixes | Not started |
+| 3 | Platform setup, paths, Vita/iOS save import | Not started |
+| 4 | Graphics, fonts, animations, UI: manual merge only | Not started |
+| 5 | Audio/music and fork-only external music compatibility | Not started |
+| 6 | Build, packaging, translations, documentation and final regression | Not started |
+
+## Verification record
+
+No build or runtime test has been claimed for this integration yet. Every subsequent result must say whether it is a local build, a GitHub Actions run, a targeted unit test, or a manual in-game check. Never label an unrun test as passed.
