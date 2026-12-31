@@ -69,7 +69,13 @@ The intent of this batch is the upstream's narrow input/bounds/format hardening 
 - [x] Re-fetch all ten files by the integration commit SHA and verify each blob SHA matches the fetched upstream `platforms` file exactly.
 - [ ] Run/check GitHub Actions and available targeted tests.
 - [ ] Record commit SHA, exact test results, and any failures here.
-- [ ] Open/inspect the draft PR after the first CI run is available.
+- [x] Opened draft PR #26: https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/pull/26 (not merged).
+- [ ] Inspect all seven CI jobs before treating Stage 1 as complete.
+
+### CI state at handoff
+- Workflow run: `53058805450`.
+- At last check, all seven jobs were queued: Windows, Windows-DLSS, Linux, Linux-DLSS, macOS, iOS and Android.
+- This is pending, not a pass. PR mergeability was reported true; merge state was `unstable` while checks were pending.
 
 ### Commit details
 - Journal commit: `ed6c564959ba7cd1344f42afd5459686b29a07f8`.
