@@ -426,8 +426,13 @@ msgstr "僅使用Vita版執行：{0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none"
-msgstr "確定：選擇Vita版的PCSG00499資料夾（使用其材質、語音、音樂與腳本）；左/右：無"
+"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "確定：選擇Vita版的PCSG00499資料夾（使用其材質、語音、音樂與腳本）；左/右：開啟或關閉"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "遊戲資料夾vita/中的Vita版（使用其材質、語音、音樂與腳本）；左/右：開啟或關閉"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -439,8 +444,13 @@ msgstr "僅使用Android版執行：{0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
-msgstr "確定：選擇含Android版main.*.obb與APK的資料夾（使用其材質與獨有美術）；左/右：無"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr "確定：選擇含Android版main.*.obb與APK的資料夾（使用其材質與獨有美術）；左/右：開啟或關閉"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr "遊戲資料夾android/中的Android版（使用其材質與獨有美術）；左/右：開啟或關閉"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"

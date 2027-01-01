@@ -941,3 +941,5 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 
 
 - Stage 17b UI follow-up: corrected the Vita/Android Assets hints so desktop clearly says Left / Right toggles On/Off, and Android shows the discovered `vita/` / `android/` source plus its Enter toggle instructions. Updated only the four corresponding catalog entries in the German, Spanish, French and template catalogs in this commit; the remaining catalogs follow in the next commit.
+
+- Stage 17b UI follow-up complete: the Japanese, Korean, Russian, Simplified Chinese and Traditional Chinese catalogs now use the same four On/Off hint entries as upstream. All eight locale catalogs plus `template.pot` have been updated without replacing unrelated translations.
