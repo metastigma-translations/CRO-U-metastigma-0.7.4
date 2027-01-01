@@ -936,3 +936,5 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - The Options Quit Game path keeps its existing UI and now shares the same answer handling. No camera, trajectory, render projection or field-camera logic was changed.
 - Adapted from upstream `a2d159c`; adapted to the fork's pre-existing `resetAsk == 4` state.
 - Verification: source-level routing reviewed; CI not yet run for this commit. No game-data runtime test claimed.
+
+- Follow-up to Stage 17c: the existing Options confirmation board now darkens the full viewport too, including the side bars; README's keyboard help now documents the new Esc / Android Back confirmation. This preserves the same whole-frame behavior for both entry points.

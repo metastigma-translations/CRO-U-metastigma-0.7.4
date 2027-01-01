@@ -1708,8 +1708,11 @@ void drawOptions(App& app, float, float) {
         std::vector<std::vector<std::string>> pages;
         if (app.resetAsk == 4) pages = {{std::string(tr("Quit the game?"))}}; // (ours: Quit Game)
         else app.systemText.message(app.resetAsk == 1 ? 57078 : app.resetAsk == 2 ? 57079 : 57060, textLanguage(app), nullptr, pages, nullptr);
+        float l = 0, t = 0, rr = 0, b = 0;
+        r.toLogical(0, 0, l, t);
+        r.toLogical(float(r.frameWidth()), float(r.frameHeight()), rr, b);
         r.setOrigin(0); // (the rows' window goes while it asks: WinDispOff(5))
-        r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 0.75f);
+        r.fillRect(l, t, rr - l, b - t, 0, 0, 0, 0.75f);
         r.setOrigin(r.uiX());
         m.picture(12, 0, 220, 1);
         if (!pages.empty())

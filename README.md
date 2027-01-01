@@ -147,7 +147,7 @@ in puzzle rooms are not treated as physical mouse activity.
 |---|---|
 | W A S D (Shift runs) | walk; in menus, the cursor as the arrow keys |
 | E / Enter / Space | examine, confirm, turn the page |
-| Esc / Backspace | cancel, back, answer No (on the field itself Esc quits) |
+| Esc / Backspace | cancel, back, answer No (on the field and title, Esc / Android Back ask “Quit the game?” first) |
 | K | the Camp |
 | R | the corner bar |
 | X | skip a scene's text (hold) |
