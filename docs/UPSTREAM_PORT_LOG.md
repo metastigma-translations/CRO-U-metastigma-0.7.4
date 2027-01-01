@@ -905,3 +905,14 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Corrected the fixture to store `{0,1,0,0}` bone slots and two weights plus two zero padding values for each of the three positions. This now represents the intended 75/25, 50/50 and 25/75 two-bone blends.
 - Removed temporary array dumps and retained per-assertion failure messages. No runtime skinning, GLB import/export, camera or presentation source was changed.
 - Fixture correction commit: `f97eb6ed6b470ca3215867833ee0705cefa1c2d5`. CI/CTest for the corrected fixture is pending; no pass is claimed yet.
+
+
+## Stage 17a — resume, modal-input, viewport bars and Android diagnostics
+
+- `menus.cpp`: answering No to the Progress Tracker now leaves `resume.dat` intact; the existing save and Reset Data paths remain responsible for ending the resume point.
+- `scene_fx.cpp` / `menus.cpp`: added `dropHeldInput` when Options or the manual opens. A held skip cannot be reacquired by keyboard repeat while either modal is open; pad direction, touch-pad, drag and pending tap state are released.
+- `renderer.cpp`: black bars are cleared in every layout, with zero-area bars still skipped. No camera, projection, or trajectory logic was changed.
+- `main.cpp`: Android now writes `chaosrings.log` in the game folder (iOS keeps its game-folder log; desktop keeps the profile log); capture and test runs remain excluded.
+- `vk_device.cpp`: log effective Vulkan swapchain dimensions, window pixel dimensions, surface transform and present mode when the extent/transform changes.
+- Adapted from upstream commits `915ada0` (resume), `f122584` (held input), `7e64ba3` (bars), and `996fc5b` (Android/Vulkan diagnostics). The fork's camera and renderer-specific code paths were preserved.
+- Verification: source-level guards checked during patch creation; CI not yet run for this commit. No game-data runtime test is claimed.

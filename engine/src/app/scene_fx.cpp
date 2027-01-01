@@ -3,12 +3,22 @@
 namespace crapp {
 
 void holdSkip(App& app, unsigned source, bool held) {
+    // A held skip must not start behind Options or the manual; repeats count as held too.
+    if (held && (app.optionsOpen || app.manualOpen)) return;
     app.skipHeld = held ? app.skipHeld | source : app.skipHeld & ~source;
     app.skipScene = app.skipHeld != 0;
 }
 void clearSkip(App& app) {
     app.skipHeld = 0;
     app.skipScene = false;
+}
+// Release every field input captured before a modal menu opened.
+void dropHeldInput(App& app) {
+    clearSkip(app);
+    app.padHeld = -1, app.padHeldFor = 0;
+    app.padHeldOver.cancel();
+    app.touchPad = App::TouchPad();
+    app.dragging = app.tapPending = false;
 }
 // The skip button's corner, top right, in logical units
 bool skipCorner(const App& app, float lx, float ly) {
@@ -1467,6 +1477,7 @@ void openOptions(App& app, int page) {
     const bool first = !app.optionsOpen;
     if (first) {
         app.optionsFromTitle = app.titleOpen, app.resetAsk = 0;
+        dropHeldInput(app);
         app.swapPromptTicks = 0;
         app.swapPromptReversed = false;
     }

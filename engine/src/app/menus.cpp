@@ -4320,7 +4320,6 @@ void answerResume(App& app, bool yes, bool cancelled) {
     if (app.resumePrompt != 1) return;
     app.resumePrompt = 2; // 0x1c: the windows go
     app.resumeYes = yes;
-    SDL_RemovePath(savePath(app, "resume.dat").c_str()); // used up either way, as the original's
     menuSound(app, cancelled ? se::kBack : se::kChoose); // Yes and No alike (ComUty_YesNoChoicePosProc's SE 0x93; the Vita's × 0x94)
     if (!yes) { app.resumeIn = 7; return; } // 0x1d: 4, counted below zero in 0x1e, then TitleClr
     // Yes (0x1d): the music off, black over 10 frames, ten counted below zero, then the load (stepResume)
@@ -5410,6 +5409,7 @@ void manualTap(App& app) {
 }
 
 void openManual(App& app, int intro) { // intro: a page shown before any topic (OptionSet's 56040), 0 none
+    if (!app.manualOpen) dropHeldInput(app);
     app.manualOpen = true;
     app.manualIntro = intro;
     app.manualCursor = 0;

@@ -324,7 +324,7 @@ void Renderer::endFrame(bool present) {
     endScene();
     // the iPad layout's margins land outside the 3:2 screen, and Camera Cutout's Black Bars box the picture (a
     // painted room reaches past the screen otherwise - over the cutout): keep the bars black
-    if (phone_ || cutoutBars_) {
+    {
         const float l = -offX_ / scaleX_, r = (drawableW_ - offX_) / scaleX_;
         const float t = -offY_ / scaleY_, b = (drawableH_ - offY_) / scaleY_;
         auto bar = [&](float x0, float y0, float x1, float y1) {

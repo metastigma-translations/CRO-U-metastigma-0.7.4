@@ -290,16 +290,13 @@ void output(void* userdata, int category, SDL_LogPriority priority, const char* 
     std::fflush(file);
 }
 void start(int argc, char** argv) {
-#if defined(SDL_PLATFORM_ANDROID)
-    (void)argc, (void)argv;
-#else // (iOS's too: into the app's Documents - the game folder, seen in the Files app and over USB - no console there)
-    if (file) return; // (a start run again - after the setup, Look again -: the same log)
+    if (file) return;
     for (int i = 1; i < argc; ++i)
         for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
             if (SDL_strcmp(argv[i], f) == 0) return;
-#ifdef SDL_PLATFORM_IOS
-    const std::vector<std::string> g = cr::gameFolders();
-    const std::string dir = g.empty() ? cr::saveDir() : g.front();
+#if defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_ANDROID)
+    const std::vector<std::string> folders = cr::gameFolders();
+    const std::string dir = folders.empty() ? cr::saveDir() : folders.front();
 #else
     const std::string dir = cr::saveDir();
 #endif
@@ -311,7 +308,6 @@ void start(int argc, char** argv) {
     if (!file) return;
     SDL_GetLogOutputFunction(&chained, &chainedData);
     SDL_SetLogOutputFunction(output, nullptr);
-#endif
 }
 } // namespace logfile
 
