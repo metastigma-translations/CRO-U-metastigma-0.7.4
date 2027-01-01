@@ -1026,8 +1026,7 @@ msgstr "эта сборка не может расшифровать прогр�
 msgid ""
 "Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
 msgstr ""
-"Другая версия Chaos Rings настраивает трилогию Vita в этой папке. "
-"Дождитесь завершения, затем повторите попытку."
+"Другая версия Chaos Rings настраивает трилогию Vita в этой папке. Дождитесь завершения, затем повторите попытку."
 
 #: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"
