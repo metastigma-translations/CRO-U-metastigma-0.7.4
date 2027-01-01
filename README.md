@@ -241,9 +241,12 @@ Android release's banner. The list opens from the title screen's achievements bu
 
 ## Saves and Vita/iOS save import
 
-Settings and saves go to the `ChaosRingsOmegaHD` profile folder, separate from CR1:U's:
+On Windows and Linux, settings (`settings.ini`), saves (`data.dat`) and the log go in a writable
+`user/` folder beside the program by default. On macOS, iOS and Android, or when the program folder
+cannot be written to, they use the per-user profile below. `--portable`, `--per-user` and
+`--user-dir <folder>` choose the location for one run.
 
-| Platform | Profile folder |
+| Platform | Per-user profile folder |
 |---|---|
 | Linux | `~/.local/share/preservation/ChaosRingsOmegaHD/` |
 | Windows | `%APPDATA%\preservation\ChaosRingsOmegaHD\` |
