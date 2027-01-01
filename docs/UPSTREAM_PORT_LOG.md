@@ -720,3 +720,12 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Added real `msgstr` translations for both messages in `de.po`, `es.po`, `fr.po`, `ja.po`, `ko.po`, `zh-Hans.po` and `zh-Hant.po`. The two Russian translations were already present. Both strings are now translated in all eight supported locales; English remains the source text in `template.pot`.
 - Translation commit: `9ddc8420e13aaf98faadbeceb33378051154b06c`. Checked each of the eight catalogs directly: 341 message entries each, and non-empty translations for both new messages.
 - CI run `53077245717` was created for this commit; its status was pending when this note was written. Run `53075162744` for the preceding code/catalog commit is still separate and does not include these seven locale translations.
+
+## Stage 16e — correct the remaining UI catalog ordering mismatch (2027-01-01)
+
+- CI run `53077245717` failed `ui-strings` on Linux, Linux-DLSS and Windows. The Windows exit code 1 was the same CTest failure as Linux exit code 8; it was not a Windows-only compiler or linker failure.
+- Reproduced the exact source ordering used by `tools/ui_strings.py` for the modified UI-bearing source set. Found one remaining mismatch shared by all nine catalogs: `not a zip (no central directory) - an .ipa is one` must precede `can't be read`, matching their first occurrences in `src/platform/setup.cpp`. The two entries had been reversed in the baseline catalog; correcting only the new strings had not fixed this inherited ordering defect.
+- Swapped those two existing catalog blocks in `template.pot` and all eight `.po` files in commit `5138ff7a03d3841b5049d2b1351fffa497c97a13`. No translations or other entries were changed.
+- Post-edit structural verification: all nine files have 341 msgids in the same order as `template.pot`; both new setup messages have non-empty translations in all eight locales. The order of strings whose first source reference is `src/platform/setup.cpp` now matches the first-occurrence order in source.
+- CI run `53080770462` was created for the ordering fix. At the time of this log entry it was pending and had not exposed jobs yet; `ui-strings` is not claimed as passed until its CTest output confirms it.
+- Fork `main` remains `bcaa15f01b3c34113c6c35ee028d1f7d74d9e7c0`.
