@@ -687,3 +687,12 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - The current GitHub Actions limits reference lists 20 concurrent standard hosted jobs for the Free plan. This repository's seven-job matrix can saturate that allowance when multiple matrices overlap. Account-wide concurrent job use is not visible from this repository's run data, so treat this as a contributing capacity constraint, not a fully confirmed sole cause.
 - No build or CTest pass is claimed. Preserve `main`; it remains the PR base and has not been updated by this integration.
 
+## Stage 16 — first full-matrix test failure and catalog correction (2027-01-01)
+
+- Run `53068755116`, Windows-DLSS job `164331048629`: MSVC setup, Vulkan SDK, DLSS SDK, CMake configure and the full Build step all succeeded. The failure occurred in step 13, `Native Vita importer tests`, when CTest returned exit code 1.
+- CTest ran 18 tests: 17 passed, `gl-context-recovery` was skipped by its configured skip code, and only `ui-strings` failed. `font-outline`, Vita import/shared/PFS, Android font, atomic-file, UI text, HD texture, pose blend, input cancel, battle animation, lifecycle clock, external-music PCM, music CAF, audio lifecycle and ATRAC9 bits passed.
+- Exact `ui-strings` output: all eight locale catalogs had 339 entries while current source requires 341; `template.pot` and all eight `.po` files were reported out of date. The last catalog-generation commit was `37cb206e`.
+- Audited the complete file diff since that catalog generation. The source changes affecting the UI-string scan introduced two strings: `not an iOS app` and `Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again.`. No previously translated msgids became obsolete.
+- Corrected `engine/lang/template.pot` and all eight locale catalogs in commit `636d1e1afb005becfd5c5acb11ccbb6bb6f933b4`. Existing translations were retained; both new Russian entries were translated. No test was disabled or bypassed.
+- New full-matrix push run for the corrected code: `53070839396`, head `636d1e1a`. At handoff it is queued; no success is claimed until Windows-DLSS and all other jobs complete.
+
