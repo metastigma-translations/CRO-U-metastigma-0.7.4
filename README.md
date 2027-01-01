@@ -239,7 +239,7 @@ picks one elsewhere; `--language 8` starts in it.
 **Achievements:** the original's 32 achievements are earned as in 3.1.0 and announced with the
 Android release's banner. The list opens from the title screen's achievements button (or A).
 
-## Saves and Vita save import
+## Saves and Vita/iOS save import
 
 Settings and saves go to the `ChaosRingsOmegaHD` profile folder, separate from CR1:U's:
 
@@ -253,9 +253,11 @@ Both scenarios share one save, `data.dat`, as in the original; `save1.dat` / `sa
 versions are folded into it once. The "resume from last saved point" offer on the title uses what
 the end of a scene or an encounter saved, as the original does.
 
-**Vita saves:** on the title screen open Options, then **Game → Import Vita Saves**, choose your
-decrypted, exported save folder and confirm. Existing saves are backed up first, and no Python is
-needed. Details and the optional command-line converter: [docs/VITA_SAVES.md](docs/VITA_SAVES.md).
+**Vita/iOS saves:** on the title screen open Options, then **Game → Import Vita/iOS Saves**. On desktop
+choose the decrypted exported save folder; on Android choose a `.zip`, `.7z` or `.rar` archive.
+The same importer accepts the iPhone/iPad games' own `data.dat` / `cont.dat` files.
+Existing saves are backed up first, and no Python is needed. Details and the optional command-line
+converter: [docs/VITA_SAVES.md](docs/VITA_SAVES.md).
 
 ## HD textures and HD models
 
