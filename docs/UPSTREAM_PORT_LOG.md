@@ -212,9 +212,11 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 9c | Shared Vita recovery regression test | Added; CI pending; CMake adapted to fork crcore |
 | 10a | Diagnostic tools, crtool, gettext checker and analysis scripts | Ported; CI pending |
 | 10b | EVT/MCA/LZW/MCT tools and Android/Vita utilities | Ported; CI pending |
-| 11 | Graphics, fonts, animation, menu/UI fixes | Not started; protected/manual merge only |
-| 12 | External music / audio integration follow-ups | Not started; protected/manual merge only |
-| 13 | Build, packaging and final regression | Not started; after all source batches |
+| 11a | SDL 3.5.0 on every platform and Android version/SDK | Ported; CMake/Gradle/workflow narrow edits |
+| 11b | RecompLauncher integration and release packaging | Not started; manual main.cpp/paths review |
+| 12 | Graphics, fonts, animation, menu/UI fixes | Not started; protected/manual merge only |
+| 13 | External music / audio integration follow-ups | Not started; protected/manual merge only |
+| 14 | Build, packaging and final regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
 
@@ -312,6 +314,22 @@ CMake correction: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
 - No claim of successful build or tests: GitHub Actions for previous heads were queued; check the workflow run for this exact head before merging.
 
 
+### Batch 11a — SDL 3.5.0 platform alignment and Android build versioning
+
+Commit: `6424d196d5da5d42d4ecc71c622affd13167ef44`.
+
+Changed only four paths:
+- `engine/CMakeLists.txt` — bumped `CR_VERSION` from `0.7.4` to `0.8.2`, and replaced only the SDL discovery/fetch block with a pinned SDL 3.5.0 commit (`59ccf612c1ee00e3845947503ead7da3f46f6615`) on every platform. This removes the Linux/macOS system SDL 3.4.20 fallback while retaining the fork's external music decoders, FAAD2, Opus, all CMake targets and other build options.
+- `android/app/build.gradle` — compileSdk 36; versionName/versionCode now derive from `CR_VERSION` (0.8.2 -> code 80200), avoiding the stale hard-coded 0.5.0/code 11. Existing applicationId, ABI filters, NDK selection and signing configuration remain.
+- `android/build.gradle` — Android Gradle Plugin 8.9.1, matching the upstream 8.11.1 Gradle runner.
+- `.github/workflows/build.yml` — only the Android SDL checkout step changed: fetch and checkout the exact same SDL commit as CMake, so the Java glue and native SDL sources match. Existing signing/secrets, matrix, packaging and checks remain.
+- `AndroidManifest.xml` and the fork's custom launcher icon assets were not changed: the fork already has its own app label, round icon, game category and adaptive icon.
+
+Static checks:
+- The Android Gradle regex reads `CR_VERSION` from `engine/CMakeLists.txt`; the generated versionName is `0.8.2`, versionCode is `80200`.
+- CMake and the Android workflow both pin SDL to exactly `59ccf612c1ee00e3845947503ead7da3f46f6615`.
+- No build or test pass is claimed; current Actions run must be checked.
+
 ### Stage 9c CMake correction — target reuses fork's existing core path object
 
 Commit: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
@@ -394,3 +412,12 @@ Verification:
 - GitHub Actions run for the current tool commit: `53062592426`, queued; no complete build or test pass claimed.
 - Protected mod code remains excluded: external music, HD model/texture source and data headers, battle animation/camera helper header, font rendering, menus, Vulkan, and user research reports.
 - Next: review packaging/build fixes (SDL, release packaging, Android identity/icons and RecompLauncher) one file/dependency at a time; don't replace CMake wholesale.
+
+
+## Latest handoff update — Stage 11a
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest build commit: `6424d196d5da5d42d4ecc71c622affd13167ef44`
+- SDL commit pinned on all platforms: `59ccf612c1ee00e3845947503ead7da3f46f6615`.
+- Android compileSdk 36, Gradle Plugin 8.9.1, Gradle runner 8.11.1, versionName from CMake `CR_VERSION`; Android package ID, custom icon resources and signing config remain.
+- CI for the preceding head is pending. No new build result is claimed yet.
