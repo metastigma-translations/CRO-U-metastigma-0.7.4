@@ -83,6 +83,22 @@ Deliberately excluded:
 
 Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
 
+### Batch 6 — original audio decoders and sound playback
+
+Imported:
+- `engine/src/audio/at9.cpp`
+- `engine/src/audio/scream.cpp`
+- `engine/src/audio/sound.cpp`
+- `engine/src/audio/sound.hpp`
+
+All four files were unchanged in the fork relative to the common ancestor before import; their own include dependencies `at9.hpp`, `scream.hpp`, and `sound.hpp` were checked unchanged before the source updates (the included headers' public signatures remain compatible).
+- ATRAC9 decoder reserve size is capped by the actual superframe capacity, and negative sample counts are refused.
+- HE-VAG sound bank parsing now checks offsets without integer wrap, deduplicates repeated waves, and applies a bounded PCM memory budget.
+- CAF parsing rejects invalid sample rates and bounds chunk lengths; reinitialising sound shuts down the old bank/voices first; failed CAF samples remain silent in their slot.
+- Updating volume mid-fade preserves the fade envelope; Vita voice clip count follows the Vita voice table when present.
+- The external music feature was not modified: `music.cpp`, `music.hpp`, and `external_music.*` remain untouched.
+- Commit: `37e87f145fa7f9cf1663b32270b15acc2eb28d6e`.
+
 ### Batch 5 — GLTF/GLB HD-model importer/exporter hardening
 
 - Imported only `engine/src/assets/gltf_model.cpp`.
@@ -145,7 +161,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 ### CI state at handoff
 - Initial workflow run: `53058805450`, triggered for the earlier journal commit `c904928c258a9bbb1628fbb1af65de1e4114755a`.
 - At last inspection it had begun several jobs (Android build, MSVC/configure and Linux package preparation); no final result was available.
-- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`; Batch 4 to `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`; Batch 5 to `fabd2982e57e13d9cd26652636e74aa139532096`.
+- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`; Batch 4 to `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`; Batch 5 to `fabd2982e57e13d9cd26652636e74aa139532096`; Batch 6 to `37e87f145fa7f9cf1663b32270b15acc2eb28d6e`.
 - CI is pending, not a pass. Inspect Actions runs for the latest head before calling any batch verified.
 
 ### Commit details
@@ -163,10 +179,11 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 3 | Atomic save staging path portability + focused test | Ported; CI pending |
 | 4 | Battle rules and battle data | Ported; CI pending; fork header preserved |
 | 5 | GLTF/GLB HD-model importer/exporter hardening | Ported; CI pending; fork model/texture/pose files preserved |
-| 6 | Platform setup, paths, Vita/iOS save import | Not started; high-risk review |
-| 7 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
-| 8 | Audio/music and fork-only external music compatibility | Not started; protected |
-| 9 | Build, packaging, translations, documentation and final regression | Not started |
+| 6 | Original audio decoders and sound effects | Ported; CI pending; external music preserved |
+| 7 | Platform setup, paths, Vita/iOS save import | Not started; high-risk review |
+| 8 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
+| 9 | External music integration fixes | Not started; requires manual merge of protected music files |
+| 10 | Build, packaging, translations, documentation and final regression | Not started |
 
 ## Verification record
 
