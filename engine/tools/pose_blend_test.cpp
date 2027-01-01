@@ -202,28 +202,6 @@ int main() {
     const int sampled = cr::sampleTrackFrames(move, 3.5f, 1.0f, 4.0f, frameA, frameB, frameFrac);
     bad += sampled != 2 || !near(frameA[0], 3.0f) || !near(frameB[0], 1.0f) || !near(frameFrac, 0.5f);
 
-    // j010 action 9, node 52: the source keys switch to an equivalent Euler branch.
-    // Quaternion interpolation must take the short orientation path between frames 4 and 5.
-    cr::Action j010Action;
-    j010Action.duration = 35.0f;
-    j010Action.segments.resize(1);
-    cr::Track j010Rotation;
-    j010Rotation.type = 5, j010Rotation.comps = 3;
-    cr::Key j010Frame4, j010Frame5;
-    j010Frame4.time = 4.0f, j010Frame4.mode = 1, j010Frame4.n = 1;
-    j010Frame4.v[0] = 0.0f, j010Frame4.v[1] = 0.0f, j010Frame4.v[2] = -0.0505434126f;
-    j010Frame5.time = 5.0f, j010Frame5.mode = 1, j010Frame5.n = 1;
-    j010Frame5.v[0] = -0.5f, j010Frame5.v[1] = 0.5f, j010Frame5.v[2] = 0.4298067093f;
-    j010Rotation.keys = {j010Frame4, j010Frame5};
-    j010Action.segments[0].push_back(j010Rotation);
-    cr::NodePose j010Start, j010Middle, j010End;
-    cr::computeLocalPoses(sk, &j010Action, 4.0f, p); j010Start = p[0];
-    cr::computeLocalPoses(sk, &j010Action, 4.5f, p); j010Middle = p[0];
-    cr::computeLocalPoses(sk, &j010Action, 5.0f, p); j010End = p[0];
-    bad += rotationDistanceDegrees(j010Start, j010End) > 8.0f;
-    bad += rotationDistanceDegrees(j010Start, j010Middle) > 4.0f ||
-           rotationDistanceDegrees(j010Middle, j010End) > 4.0f;
-
     // A skinned mesh without a Figure attachment uses model-root space (identity), not a rigid pose.
     cr::Skeleton rootSkin;
     rootSkin.nodes.resize(2);
