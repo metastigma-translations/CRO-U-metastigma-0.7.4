@@ -227,6 +227,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 15c | Remaining low-conflict gameplay safety hunks | Ported; Linux/Windows/Android/iOS compile and desktop CTest pass; macOS cancelled |
 | 15d | Field warp cuts, Toughness duplicate-tap guard, no-player script clock | Ported; CI pending |
 | 15e | Loop-aware quaternion animation sampling + malformed skin index guard | Ported; CI pending |
+| 15f | Self-test settings sandbox + remaining explore bounds guards | Ported; CI pending |
 | 16 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
@@ -800,3 +801,12 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Retained fork-specific `MotionBlend` behavior and unpaired root-space skinning. Added a bounds check for malformed `mesh.posOf` entries; invalid render vertices are set to the origin instead of reading beyond the deformed-position buffer.
 - `engine/tools/pose_blend_test.cpp`: added loop-frame pair assertions, the j010 equivalent-Euler-branch regression, and an out-of-range skin-index regression. Existing root-space and motion-blend tests remain.
 - No whole-file replacement was used. No local build has been run for this batch; the branch-push CI must run `pose-blend` and all platform builds before this batch is marked verified.
+
+
+## Stage 15f — isolate self-test settings writes and guard explore indices (2027-01-01)
+
+- Added `SettingsSandbox` to `engine/src/app/explore.cpp`. It owns a unique temporary directory, redirects `CR_SAVE_DIR`, verifies that `settingsPath()` resolves to its exact `settings.ini`, restores the previous environment and removes only its own file/directory. Tests do not write when the redirect fails.
+- Replaced ad-hoc settings redirection/cleanup in `achievementsSelfTest` and `controlHintsSelfTest`; applied the same verified sandbox to mobile orientation persistence and the Progress Tracker self-test. The latter is important because `saveDirOverride` redirects game saves but not `settingsPath()`.
+- Added two upstream bounds checks in the explore/self-test code: `fieldRenderSelfTest` validates `mapIndex` before indexing `app.maps`, and the treasure-box model lookup validates `n.model` against `kNumNpcModels` before indexing `kNpcModelFile`.
+- Self-test cleanup now removes only the sandbox's explicit file path, never whatever `settingsPath()` happens to resolve to after a failed environment redirect.
+- No local build has been run for this batch; CI must compile all platform variants and run the native tests before marking it verified.
