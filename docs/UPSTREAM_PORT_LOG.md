@@ -224,7 +224,9 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 14c | Portable profile documentation | Ported; README profile section narrowly updated |
 | 15a | CAF/AAC/Vita/Ogg music stream safety + CAF parser regression test | Adapted in fork-modified music.cpp; external music preserved; CI pending |
 | 15b | External music codec/features follow-ups | Protected; manual review only, no whole-file replacement |
-| 15c | Remaining low-conflict gameplay safety hunks | Ported narrowly; CI compile/test pending |
+| 15c | Remaining low-conflict gameplay safety hunks | Ported; Linux/Windows/Android/iOS compile and desktop CTest pass; macOS cancelled |
+| 15d | Field warp cuts, Toughness duplicate-tap guard, no-player script clock | Ported; CI pending |
+| 15e | Loop-aware quaternion animation sampling + malformed skin index guard | Ported; CI pending |
 | 16 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
@@ -788,3 +790,13 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Linux, Linux-DLSS, Windows, Windows-DLSS, Android and iOS completed successfully. Desktop CTest on Linux, Linux-DLSS, Windows and Windows-DLSS reports 18 tests, 17 passed, `gl-context-recovery` skipped by its configured skip result, 0 failed. Android `assembleRelease` succeeded. iOS job completed successfully and uploaded its workflow artifact.
 - macOS job was cancelled; the run's overall conclusion is therefore not a full matrix pass. No macOS archive or `chaosrings.app` artifact was verified.
 - The 15c gameplay safety hunks compile in the six completed platform jobs, but only desktop CTest and Android/iOS builds were exercised; no manual gameplay runtime test was run.
+
+
+## Stage 15e — quaternion loop sampling and skin-index safety (2027-01-01)
+
+- `engine/src/assets/animation.cpp`: reject a fixed MCA action header whose read cursor has crossed the declared record end; expose `sampleTrackFrames` so translation tracks and pose rotations share the same adjacent-frame / exclusive-loop-boundary rules.
+- Retained the fork's alternate-Euler-branch selection in `interpolateSamples`; `evaluateTrackLooped` now uses the shared sampler rather than duplicating frame-selection logic.
+- `engine/src/scene/pose.cpp`: rotation tracks are converted to matrices and interpolated with quaternion slerp between adjacent authored frames. The same loop range is applied independently to each side of a motion blend. This prevents a visually large rotation detour when two keys encode nearly the same turn using different Euler branches.
+- Retained fork-specific `MotionBlend` behavior and unpaired root-space skinning. Added a bounds check for malformed `mesh.posOf` entries; invalid render vertices are set to the origin instead of reading beyond the deformed-position buffer.
+- `engine/tools/pose_blend_test.cpp`: added loop-frame pair assertions, the j010 equivalent-Euler-branch regression, and an out-of-range skin-index regression. Existing root-space and motion-blend tests remain.
+- No whole-file replacement was used. No local build has been run for this batch; the branch-push CI must run `pose-blend` and all platform builds before this batch is marked verified.
