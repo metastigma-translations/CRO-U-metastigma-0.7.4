@@ -611,6 +611,7 @@ public:
         }
         if (w != targetW_ || h != targetH_) {
             vkDeviceWaitIdle(device_);
+            dlss_.sizesChanged();
             destroyTarget();
             createTarget(w, h);
         }
@@ -877,6 +878,7 @@ public:
     void setUpscaler(const UpscaleSettings& s) override {
         const bool hadScenePipelines = scenePipelinesEnabled();
         const bool requestedScenePipelines = s.mode != Upscaler::Off && upscalerProblem(s.mode).empty();
+        if (s.ratio != upscale_.ratio) dlss_.sizesChanged();
         if (s.mode != upscale_.mode || s.ratio != upscale_.ratio) historyReset_ = true;
         upscale_ = s;
         if (requestedScenePipelines && !createSceneQuadPipelines()) {
@@ -1259,6 +1261,7 @@ private:
         // (MoltenVK: each vkQueueSubmit committed to its Metal queue before it returns - the order
         // MetalFX's scaler, committed between two, relies on)
         setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "1", 1);
+        ci.pNext = MetalFx::instanceExportInfo();
 #endif
 #if defined(__linux__) && !defined(__ANDROID__)
         // (RADV, Mesa's AMD driver: no DCC compression on storage images, a driconf option read at

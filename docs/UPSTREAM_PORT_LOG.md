@@ -972,3 +972,11 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - After `vkCmdCopyImageToBuffer`, add a `VkBufferMemoryBarrier` from transfer-write to host-read before submitting/waiting for the one-time command buffer and copying from `readback_.mapped`. A fence alone does not provide the required memory dependency for host visibility.
 - This only affects the explicit pixel-readback path used by capture/readback consumers. It does not change rendering, frame pacing, camera paths/trajectories, projection, or animation.
 - No local Vulkan runtime test was run. Cross-platform compile/CTest and capture readback behavior require CI and runtime verification; no hardware readback pass is claimed.
+
+
+## Stage 17h — DLSS size recovery and MetalFX instance exports (2027-01-01)
+
+- `vk_dlss.hpp/.cpp`: distinguish a resolution-specific DLSS creation failure from persistent NGX/driver failures. When the output size or upscale ratio changes, clear only the size-specific failure so the next frame retries DLSS at the new dimensions.
+- `vk_device.cpp`: trigger that retry on target-size and ratio changes. Other DLSS failures (initialization, unsupported GPU/driver, evaluation failure) remain reported and are not cleared by this path.
+- `vk_metalfx.hpp/.mm` and the Apple instance-create path in `vk_device.cpp`: declare Metal-device and command-queue exports through `VkInstanceCreateInfo::pNext`, as required before `vkExportMetalObjectsEXT` retrieves them. Existing texture export and MetalFX scaling code remain unchanged.
+- No camera, projection, trajectory, render transform, or animation logic changed. This is source integration only; macOS/Windows/Linux/Android CI and Apple MetalFX runtime verification remain pending.
