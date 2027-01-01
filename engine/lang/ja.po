@@ -899,7 +899,7 @@ msgstr "Payload/<name>.appがありません（iOSアプリではありません
 
 #: src/platform/setup.cpp
 msgid "not an iOS app"
-msgstr ""
+msgstr "iOSアプリではありません"
 
 #: src/platform/setup.cpp
 msgid "{0}: can't be made"
@@ -995,7 +995,7 @@ msgstr "このビルドではVitaのプログラムを復号できません"
 #: src/platform/setup.cpp
 msgid ""
 "Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
-msgstr ""
+msgstr "別のChaos Rings移植版がこのフォルダーでVita三部作をセットアップしています。完了するまで待ってから、もう一度お試しください。"
 
 #: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"

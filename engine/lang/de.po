@@ -923,7 +923,7 @@ msgstr "kein Payload/<name>.app darin – keine iOS-App"
 
 #: src/platform/setup.cpp
 msgid "not an iOS app"
-msgstr ""
+msgstr "keine iOS-App"
 
 #: src/platform/setup.cpp
 msgid "{0}: can't be made"
@@ -1025,6 +1025,7 @@ msgstr "dieser Build kann die Programme der Vita nicht entschlüsseln"
 msgid ""
 "Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
 msgstr ""
+"Eine andere Chaos-Rings-Portierung richtet die Vita-Trilogie in diesem Ordner ein. Warte, bis der Vorgang abgeschlossen ist, und versuche es dann erneut."
 
 #: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"

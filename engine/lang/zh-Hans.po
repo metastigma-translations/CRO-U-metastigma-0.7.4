@@ -900,7 +900,7 @@ msgstr "其中没有Payload/<name>.app，不是iOS应用"
 
 #: src/platform/setup.cpp
 msgid "not an iOS app"
-msgstr ""
+msgstr "不是 iOS 应用"
 
 #: src/platform/setup.cpp
 msgid "{0}: can't be made"
@@ -996,7 +996,7 @@ msgstr "此版本无法解密Vita的程序"
 #: src/platform/setup.cpp
 msgid ""
 "Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
-msgstr ""
+msgstr "另一个 Chaos Rings 移植版本正在此文件夹中设置 Vita 三部曲。请等待设置完成后重试。"
 
 #: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"

@@ -904,7 +904,7 @@ msgstr "Payload/<name>.app이 없습니다(iOS 앱이 아님)"
 
 #: src/platform/setup.cpp
 msgid "not an iOS app"
-msgstr ""
+msgstr "iOS 앱이 아닙니다"
 
 #: src/platform/setup.cpp
 msgid "{0}: can't be made"
@@ -1001,6 +1001,7 @@ msgstr "이 빌드에서는 Vita 프로그램을 복호화할 수 없습니다"
 msgid ""
 "Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
 msgstr ""
+"다른 Chaos Rings 포트가 이 폴더에서 Vita 3부작을 설정하고 있습니다. 작업이 끝날 때까지 기다린 후 다시 시도하세요."
 
 #: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"
