@@ -47,7 +47,25 @@ std::string texturesFolder(const char* which);
 // models/<which>/ in the game folder (the model bridge's export / hd)
 std::string modelsFolder(const char* which);
 
-// Writable per-user directory for saves and settings (ends with a separator).
+// Writable directory for saves, settings.ini and the log (ends with a separator).
+// Defaults to user/ beside the program when writable, else the platform's per-user folder.
+// --portable, --per-user and --user-dir select a different location for one run.
 std::string saveDir();
+
+// The selected profile directory: Auto (portable where possible), Portable, PerUser, or an explicit Folder.
+struct UserDirChoice {
+    enum Mode { Auto, Portable, PerUser, Folder } mode = Auto;
+    std::string dir;
+};
+void setUserDirChoice(const UserDirChoice& choice);
+
+// True for a temporary/staged folder belonging to a setup, never a game copy or translation.
+bool leftoverFolder(const std::string& name);
+
+// Finds the shallowest fan translation in the supplied roots (folder or sys.evt/cro.psarc file).
+std::string findFanTranslation(const std::vector<std::string>& roots, bool& loose);
+
+// RecompLauncher's data folder (empty when not launched by it).
+std::string launcherDataDir();
 
 } // namespace cr

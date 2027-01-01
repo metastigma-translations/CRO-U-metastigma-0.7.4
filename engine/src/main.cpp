@@ -21,6 +21,9 @@
 #define SDL_MAIN_USE_CALLBACKS 1
 #include "app/app.hpp"
 #include <SDL3/SDL_main.h>
+#include <filesystem>
+#include <memory>
+#include <system_error>
 
 namespace crapp {
 
@@ -201,6 +204,22 @@ void start(int argc, char** argv) {
 } // namespace logfile
 
 SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
+    { // choose the profile before the log, settings or saves are read
+        cr::UserDirChoice choice;
+        bool test = false;
+        for (int i = 1; i < argc; ++i) {
+            if (SDL_strcmp(argv[i], "--portable") == 0) choice.mode = cr::UserDirChoice::Portable;
+            else if (SDL_strcmp(argv[i], "--per-user") == 0) choice.mode = cr::UserDirChoice::PerUser;
+            else if (SDL_strcmp(argv[i], "--user-dir") == 0 && i + 1 < argc)
+                choice.mode = cr::UserDirChoice::Folder, choice.dir = argv[++i];
+            for (const char* flag : {"--selftest", "--capture", "--capture-model", "--explore",
+                                     "--export-textures", "--export-models"})
+                test = test || SDL_strcmp(argv[i], flag) == 0;
+        }
+        // Diagnostic runs use the per-user profile unless the caller chose one explicitly.
+        if (test && choice.mode == cr::UserDirChoice::Auto) choice.mode = cr::UserDirChoice::PerUser;
+        cr::setUserDirChoice(choice);
+    }
     logfile::start(argc, argv);
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetAppMetadata("Chaos Rings Omega HD (reimplementation)", "0.1", "local.preservation.chaosringsomega");
