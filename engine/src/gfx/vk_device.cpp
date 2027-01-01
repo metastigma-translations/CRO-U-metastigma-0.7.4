@@ -1816,7 +1816,7 @@ private:
         rci.colorAttachmentCount = scene ? 3 : 1;
         rci.pColorAttachmentFormats = colorFormats;
         rci.depthAttachmentFormat = depthFormat_;
-        if (depthAspect_ & VK_IMAGE_ASPECT_STENCIL_BIT) rci.stencilAttachmentFormat = depthFormat_;
+        // Depth-only rendering passes do not provide a stencil attachment, even for D24S8.
         VkGraphicsPipelineCreateInfo pi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
         pi.pNext = &rci;
         pi.stageCount = 2;

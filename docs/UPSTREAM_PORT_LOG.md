@@ -1028,3 +1028,10 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - A successful submission clears the pending rollback list; staging allocations remain owned by the submitted slot until its fence is reclaimed. A threshold-triggered flush failure now returns texture id 0.
 - This is an adaptation for the fork's asynchronous upload slots and deferred resource lifetimes; no whole-file upstream replacement, camera, projection, trajectory, render transform, or animation changes.
 - No forced Vulkan queue-submit failure or GPU runtime test was run. Cross-platform CI/CTest remains pending.
+
+
+## Stage 17n — Vulkan depth-only dynamic rendering format compatibility
+
+- Removed the pipeline's `stencilAttachmentFormat` declaration even when the selected depth format is D24S8. The fork's dynamic-rendering passes supply `pDepthAttachment` only and do not provide `pStencilAttachment`; declaring a stencil format anyway is incompatible unless unused attachments are explicitly enabled.
+- Preserved the selected depth format, depth aspect barriers, and all depth testing/writes. This changes pipeline compatibility metadata only, not depth values, camera transforms, projection, trajectories, or animation.
+- Adapted the narrow fix from upstream `cc9b0a4`. No local GPU validation-layer run was performed; CI compile/test and runtime validation remain pending.
