@@ -565,7 +565,7 @@ if(NOT ANDROID AND NOT IOS)
     endif()
     add_test(NAME vita-import COMMAND vita-import-tests)
     # The game's setup and path code: recovery of the Prequel Trilogy's shared Vita folder.
-    add_executable(vita-shared-tests tools/vita_shared_test.cpp src/platform/setup.cpp src/platform/paths.cpp)
+    add_executable(vita-shared-tests tools/vita_shared_test.cpp src/platform/setup.cpp)
     target_include_directories(vita-shared-tests PRIVATE src)
     target_link_libraries(vita-shared-tests PRIVATE crcore SDL3::SDL3)
     target_compile_definitions(vita-shared-tests PRIVATE CR_HAVE_VITA_DECRYPT=1)
