@@ -231,6 +231,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 15g | Battle Defend preview, item command availability and transactional stage change | Ported; CI pending |
 | 15h | Capture CLI input/event validation and settle-frame write failures | Ported; CI run 53135678404 pending |
 | 15i | MCM model parser bounds and index-run limits | Ported; CI pending |
+| 15j | DDS row-pitch handling and atomic HD image exports | Ported; CI pending |
 | 16 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
@@ -841,4 +842,14 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Preserved the fork's `skinFitsBuffer` checks, paired-skin selection, duplicate-position mapping and all existing skeleton/animation handling. Did not port the upstream parent-cycle rewrite: this batch does not change skeleton hierarchy or camera anchor transforms.
 - Added desktop CTest `model-loader` for the wrapped MCM offset and truncated fixed-header regressions. CMake registers the test alongside the existing native tests.
 - No changes to camera trajectories, camera interpolation, battle presentation, HD BC1/BC3 upload, HD image decoding, or Vita art.
-- Code/test source commit: `a44aa7ab0f59e608f7f4cab5bf292a4a09abf5d6`; CTest registration commit: `22949ab0314e7cd4cdb74377c7b70d926ce18959`. Full-matrix run `53136225611` is pending for the final HEAD; no test result is claimed yet.
+- Code/test source commit: `a44aa7ab0f59e608f7f4cab5bf292a4a09abf5d6`; CTest registration commit: `22949ab0314e7cd4cdb74377c7b70d926ce18959`. In CI run `53136225611`, Linux build+CTest and Linux-DLSS build passed; other platform jobs were still running when the following batch was prepared.
+
+
+## Stage 15j — DDS row pitch and atomic HD-image exports (2027-01-01)
+
+- `engine/src/assets/hd_texture.cpp`: 32-bit uncompressed DDS now honours `DDSD_PITCH` row alignment. A declared pitch smaller than a row is ignored in favour of tightly packed rows; a padded image is rejected when its final row is incomplete, using a subtraction-based bounds check to avoid size arithmetic overflow.
+- PNG and CRRAW export now use the fork's existing `crstorage::replaceFile` staging path. The destination is published only after the staged write, flush and close succeed; previous file contents are not replaced by a partial output.
+- Added two regressions to the existing `hd-texture` CTest: a 4x4 image with 20-byte rows (including padding) decodes to the expected pixels, and an otherwise plausible but truncated padded image is rejected.
+- Preserved the fork's BC1/BC3 native compressed-image retention and fallback decoder; BC2/BC4/BC5/BC7 support, named Vita layers, DDS validation and HD image metadata remain intact.
+- No changes to original texture formats, model skinning, camera/pose interpolation, battle UI, or external music.
+- Source/test commit: `b4f3fee942bb1512af49ab5982464c43938d9c8a`. The next branch update is expected to start the full cross-platform CI matrix; no result is claimed yet.
