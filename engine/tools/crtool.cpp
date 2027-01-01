@@ -1109,7 +1109,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
     float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
     for (size_t k = 0; k + 2 < a0.size(); k += 3)
         for (int c = 0; c < 3; ++c) lo[c] = std::min(lo[c], a0[k + c]), hi[c] = std::max(hi[c], a0[k + c]);
-    const float size = std::max({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-6f});
+    const double size = std::max({double(hi[0]) - lo[0], double(hi[1]) - lo[1], double(hi[2]) - lo[2], 1e-6});
     if (a0.empty() || b0.empty() || a0.size() % 3 || b0.size() % 3) {
         std::fprintf(stderr, "%s: GLB round trip produced an empty or malformed vertex set\n", name);
         return 1;
@@ -1121,7 +1121,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
     for (size_t i = 0; i < nb && same; ++i) {
         match[i] = i;
         double d = 0;
-        for (int c = 0; c < 3; ++c) d += double(b0[i * 3 + c] - a0[i * 3 + c]) * (b0[i * 3 + c] - a0[i * 3 + c]);
+        for (int c = 0; c < 3; ++c) d += (double(b0[i * 3 + c]) - double(a0[i * 3 + c])) * (b0[i * 3 + c] - a0[i * 3 + c]);
         same = std::sqrt(d) < 1e-4 * size;
         restWorst = std::max(restWorst, std::sqrt(d));
     }
@@ -1131,7 +1131,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
             double d = 0;
             for (int c = 0; c < 3; ++c) d += double(b0[i * 3 + c] - a0[j * 3 + c]) * (b0[i * 3 + c] - a0[j * 3 + c]);
             if (j * 2 + 1 < ua.size() && i * 2 + 1 < ub.size())
-                d += 1e-3 * (double(ub[i * 2] - ua[j * 2]) * (ub[i * 2] - ua[j * 2]) + double(ub[i * 2 + 1] - ua[j * 2 + 1]) * (ub[i * 2 + 1] - ua[j * 2 + 1]));
+                d += 1e-3 * ((double(ub[i * 2]) - double(ua[j * 2])) * (ub[i * 2] - ua[j * 2]) + (double(ub[i * 2 + 1]) - double(ua[j * 2 + 1])) * (ub[i * 2 + 1] - ua[j * 2 + 1]));
             if (d < best) best = d, match[i] = j;
         }
         restWorst = std::max(restWorst, std::sqrt(best));
@@ -1140,7 +1140,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
     std::string worstAt = "rest";
     for (const auto& a : acts) {
         if (!std::isfinite(a.duration) || a.duration < 0) {
-            std::fprintf(stderr, "%s: motion %s has invalid duration\\n", name, a.name.c_str());
+            std::fprintf(stderr, "%s: motion %s has invalid duration\n", name, a.name.c_str());
             return 1;
         }
         for (int sample = 0; sample <= 8; ++sample) {
@@ -1149,12 +1149,12 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
             skinAll(m, &a, t, pa, nullptr);
             skinAll(r, &a, t, pb, nullptr);
             if (pa.size() != na * 3 || pb.size() != nb * 3) {
-                std::fprintf(stderr, "%s: motion %s at %.3f changed the skinning vertex count (source %zu, replacement %zu)\\n",
+                std::fprintf(stderr, "%s: motion %s at %.3f changed the skinning vertex count (source %zu, replacement %zu)\n",
                              name, a.name.c_str(), double(t), pa.size() / 3, pb.size() / 3);
                 return 1;
             }
             if (!finiteValues(pa) || !finiteValues(pb)) {
-                std::fprintf(stderr, "%s: motion %s at %.3f produced non-finite skinned positions\\n",
+                std::fprintf(stderr, "%s: motion %s at %.3f produced non-finite skinned positions\n",
                              name, a.name.c_str(), double(t));
                 return 1;
             }
@@ -1166,7 +1166,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
                 }
                 const double distance = std::sqrt(d);
                 if (!std::isfinite(distance)) {
-                    std::fprintf(stderr, "%s: motion %s at %.3f produced an invalid vertex delta\\n",
+                    std::fprintf(stderr, "%s: motion %s at %.3f produced an invalid vertex delta\n",
                                  name, a.name.c_str(), double(t));
                     return 1;
                 }
