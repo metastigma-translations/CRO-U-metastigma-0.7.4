@@ -228,6 +228,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 15d | Field warp cuts, Toughness duplicate-tap guard, no-player script clock | Ported; CI pending |
 | 15e | Loop-aware quaternion animation sampling + malformed skin index guard | Ported; CI pending |
 | 15f | Self-test settings sandbox + remaining explore bounds guards | Ported; CI pending |
+| 15g | Battle Defend preview, item command availability and transactional stage change | Ported; CI pending |
 | 16 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
@@ -810,3 +811,12 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Added two upstream bounds checks in the explore/self-test code: `fieldRenderSelfTest` validates `mapIndex` before indexing `app.maps`, and the treasure-box model lookup validates `n.model` against `kNumNpcModels` before indexing `kNpcModelFile`.
 - Self-test cleanup now removes only the sandbox's explicit file path, never whatever `settingsPath()` happens to resolve to after a failed environment redirect.
 - No local build has been run for this batch; CI must compile all platform variants and run the native tests before marking it verified.
+
+
+## Stage 15g — battle command and stage-transition corrections (2027-01-01)
+
+- `battleCommandBarred` now requires both a held battle item and its matching battle action (`n + 79`), matching the Items page's actual availability test; an unusable item no longer leaves the Items command enabled.
+- Added `dropGuardPreview`: returning to the top command page clears both members' pre-round Defend pose; choosing a new command clears that member's preview. The actual round guard still starts in `battleStartRound` and ends in `endRound`.
+- `stepSetPiece` now loads a replacement stage into a temporary `LoadedModel` first. The current stage is unloaded only after the new model has meshes, so a missing/corrupt replacement resource no longer leaves an empty battle floor.
+- This is a narrow edit to the fork's existing `battle.cpp`; the fork's `playSlot` / `MotionBlend`, battle animation timing, effects, and other renderer additions remain intact.
+- No local build or in-game battle test was run for these hunks; the current branch-push CI must provide compile and CTest results. Manual battle-menu and set-piece runtime verification remains separate.

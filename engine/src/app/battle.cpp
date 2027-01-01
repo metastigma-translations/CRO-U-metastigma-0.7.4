@@ -1238,13 +1238,22 @@ bool battleTopBarred(const App& app, int i) {
 bool battleCommandBarred(const App& app, int i) {
     if (i != 2) return false;
     for (int n = 21; n <= 47; ++n)
-        if (auto it = app.game.items.find(n); it != app.game.items.end() && it->second > 0) return false;
+        if (auto it = app.game.items.find(n); it != app.game.items.end() && it->second > 0 &&
+            app.battleActions.get(n + 79)) return false;
     return true;
+}
+
+// Defend's guard pose is only a preview until the round starts. If the player returns to
+// the top page or chooses another command, clear the preview so hits can flinch normally.
+void dropGuardPreview(App& app, int member) {
+    if (App::Battle::Actor* a = battleActor(app, member); a && a->slot == btlui::kSlotGuard)
+        playSlot(app, *a, btlui::kSlotIdle);
 }
 
 void battleChooseTop(App& app, int i) {
     App::Battle& b = app.battle;
     b.topCursor = i;
+    dropGuardPreview(app, 0), dropGuardPreview(app, 1);
     b.cmds[0] = b.cmds[1] = cr::BattleCommand();
     b.pendingItem = b.pendingGene = 0;
     switch (i) {
@@ -1329,6 +1338,7 @@ void battleChooseCommand(App& app, int i) {
     b.cmdCursor[b.rules.pair ? 0 : std::clamp(b.member, 0, 1)] = i;
     cr::BattleCommand& c = b.cmds[b.rules.pair ? 0 : b.member];
     c = cr::BattleCommand();
+    dropGuardPreview(app, b.member);
     b.pendingItem = 0;
     switch (i) {
     case 0: battleOpenTargets(app, b.rules.attackAction(b.member)); break;
@@ -2993,10 +3003,14 @@ void stepSetPiece(App& app) {
     }
     if (f == 1) setFlash(app, 0, 255, 1000), app.sound.play(0xcb);
     if (f == 22 && b.setPieceStage >= 0 && b.setPieceStage < cr::kNumBattleStages) {
-        unloadLoaded(app, b.stage);
-        loadModelFile(app, cr::kBattleStageFile[b.setPieceStage], b.stage, false);
-        readMdlHdRules(b.stage, b.setPieceStage);
-        b.start.stage = b.rules.stage = b.setPieceStage; // (G+0x8a53d)
+        LoadedModel next;
+        loadModelFile(app, cr::kBattleStageFile[b.setPieceStage], next, false);
+        if (!next.meshes.empty()) {
+            unloadLoaded(app, b.stage);
+            b.stage = std::move(next);
+            readMdlHdRules(b.stage, b.setPieceStage);
+            b.start.stage = b.rules.stage = b.setPieceStage; // (G+0x8a53d)
+        }
         setFlash(app, 255, 0, 1000);
     }
     if (f == 44) {
