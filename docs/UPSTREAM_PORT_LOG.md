@@ -218,10 +218,12 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 12a | Ghidra analysis scripts and Windows cross-toolchain guidance | Ported; all files unchanged in fork before replacement |
 | 12b | HD texture processing tool | Ported; outputs/assets not regenerated |
 | 13a | OpenType cmap glyph delta and Android font test bounds | Ported; user font renderer untouched |
-| 13b | Outline/animation/rendering integration | Not started; manual merge only |
+| 13b | Glyph outline / text rendering | Already implemented in fork: optimized CPU + Vulkan compute + CTest; upstream code not copied |
 | 14a | FSR 4 SDK files in Linux/Windows archives and license metadata | Ported; workflow/script checks pending |
 | 14b | Vita/iOS save documentation | Ported; README save section narrowly updated |
-| 15 | External music / audio integration follow-ups | Not started; protected/manual merge only |
+| 14c | Portable profile documentation | Ported; README profile section narrowly updated |
+| 15a | CAF/AAC/Vita/Ogg music stream safety + CAF parser regression test | Adapted in fork-modified music.cpp; external music preserved; CI pending |
+| 15b | External music codec/features follow-ups | Protected; manual review only, no whole-file replacement |
 | 16 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
@@ -416,6 +418,43 @@ Commit: `ea585ec59353a8299985fc632703b83dccc3db6`.
 - No Android/iOS archive was given a desktop-only launcher descriptor.
 - JSON was parsed successfully as valid JSON; no release was built or uploaded in this step.
 
+### Stage 13b — glyph outline / menu text rendering audit (no upstream replacement)
+
+Audited the current fork implementation against upstream's new outline code and the fork's renderer/backend dependencies. No upstream graphics/font files were copied because this subsystem is already implemented in the fork and heavily overlaps its custom menu/HD UI/rendering changes.
+
+The existing fork implementation is retained:
+- `engine/src/gfx/font_outline.hpp`: optimized CPU circular grayscale dilation, implemented as nested horizontal/vertical sliding maxima (O(radius × pixels)), including fractional antialias coverage.
+- `engine/tools/font_outline_test.cpp`: CTest regression target compares the optimized sliding-window result against a direct circular-neighbourhood reference across multiple dimensions/radii and fractional alpha inputs.
+- `engine/CMakeLists.txt`: `font-outline-tests` / CTest `font-outline` already registered.
+- `engine/src/gfx/menu_painter.cpp`: caches the glyph edge texture, prefers `Renderer::makeGlyphOutline()`, then falls back to the CPU outline path; existing gradient text, HD icon atlas, button and localized UI behavior remain.
+- `engine/src/gfx/renderer.hpp/.cpp` and `engine/src/gfx/vk_device.cpp`: Vulkan compute implementation of the glyph dilation; unsupported devices/backends fall back to CPU.
+
+The upstream `font_outline.hpp` implementation is simpler and slower (per-pixel neighbourhood scan); its `menu_painter.cpp`, `font.cpp`, `renderer.cpp`, `gl_device.cpp`, `vk_device.cpp`, `menus.cpp`, shaders and `pose.cpp` overlap user-modified renderer, HD UI, fonts and animation. They remain protected and were not replaced. This batch is marked already covered by the fork, not ported from upstream. The existing CTest has not yet been executed in this session; CI must run it.
+
+### Batch 15a — shared CAF/AAC/Vita/Ogg music playback hardening
+
+Commits:
+- `e6e27c3b6dcfcdf412b7310539e600c0473a2818` — adapted shared decoder and stream handling in the fork-modified `engine/src/audio/music.cpp`.
+- `9a520611613776c1cd8a7dc0b9f28132836b65e8` — added `engine/tools/music_caf_test.cpp`, registered CTest `music-caf`, and required the CAF packet-size count to match the declared packet count.
+- `f0d9abbace9200ac9fd929929cb8aa6022546d26` — reject unterminated/overflowing CAF packet-size varints and cover an unterminated-varint regression case.
+
+The fork's `music.cpp` was changed in the fork relative to the common ancestor (it owns the external-music integration), so only targeted hunks were adapted manually. No upstream whole-file replacement was performed.
+
+Safety changes:
+- Bounded ESDS descriptor recursion and validated descriptor-body/optional-field lengths before dereferencing AAC DecoderSpecificInfo.
+- Validated CAF sample rate, packet table extent, nonzero packet sizes, 32-bit data-offset limit, declared packet count and termination/overflow of each variable-length packet-size integer.
+- Checked FAAD2 decoder allocation/configuration and rejected decoded channel counts that differ from the CAF track's expected channel count.
+- Corrected the 64-bit FNV-1a offset basis used by the full-track PCM hash.
+- Probed Vita ATRAC9 decoder availability before stopping a currently playing track.
+- Added a per-pass queued-audio guard so invalid/empty Ogg, AT9 or AAC loop ranges cannot spin indefinitely; checked SDL audio-stream queue failures.
+- External user music remains first priority and still uses the existing `ExternalMusic` decoder and `externalVolume_` gain path. The external branch now also checks SDL queue failures. Existing `music.hpp` APIs, `external_music.cpp/.hpp`, codec implementations and external PCM tests were not replaced or modified by these commits.
+- No audio resources, decoder libraries, or external music files were regenerated or changed.
+
+CAF parser test:
+- New `music_caf_tests` builds synthetic in-memory CAF data, validates raw and nested ESDS AAC configuration, and checks rejection of invalid sample rates, zero-sized packets, packet overrun, packet-count/table mismatch, incomplete packet varints and over-nested ESDS descriptors.
+- The target links the existing `crcore` and does not require the original game's CAF resources or FAAD2 playback tests; the parser is exercised regardless of whether the optional FAAD2 decoder is available.
+- The test and CMake target have only been statically reviewed here; no local execution or CI pass is claimed.
+
 ### Batch 11a — SDL 3.5.0 platform alignment and Android build versioning
 
 Commit: `6424d196d5da5d42d4ecc71c622affd13167ef44`.
@@ -578,3 +617,13 @@ Verification:
 - Latest docs commit: `5c9a0f74f274e765a9966933f165dda7e1e1b5c2`
 - README now reflects the actual portable/per-user profile behavior from Stage 9; only the profile intro and column label were changed.
 - CI is still queued; no successful build/test result is claimed.
+
+
+## Latest handoff update — Stage 13b and 15a
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest code/test commit: `f0d9abbace9200ac9fd929929cb8aa6022546d26`
+- Stage 13b is already implemented by the fork's optimized CPU/Vulkan outline path and existing differential CTest; no upstream rendering/animation code was copied.
+- Stage 15a is adapted in fork-modified `music.cpp`; user external music and its decoder subsystem remain intact. New `music-caf` CTest covers CAF/ESDS parsing and packet table edge cases.
+- Latest GitHub Actions run for this exact head: `53065548929`, queued. Do not mark the code or tests as passing until the full matrix completes.
+- PR #26 remains draft; `main` remains untouched.
