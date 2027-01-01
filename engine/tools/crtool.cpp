@@ -1022,8 +1022,8 @@ int sysmsg(const char* dirArg, int lang, int argc, char** argv) {
 // edges (cracks), original vertices unmoved, bone weights summing to 1, the rest pose skinned
 // back onto the smoothed positions, and how far new vertices move off the flat triangles
 // gltfcheck <dataHD> <model.bin> [file.glb]: the model bridge's round trip - the package exported
-// (or the .glb given, e.g. Blender's re-export) loaded back as its replacement, then both skinned in
-// every motion (start, middle, end): each replacement vertex against the original's nearest at rest
+// (or the .glb given, e.g. Blender's re-export) loaded back as its replacement, then both skinned at
+// nine evenly spaced times per motion: each replacement vertex against the original's nearest at rest
 int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::vector<std::string>* companionFiles = nullptr) {
     std::string dir = dirArg;
     if (dir.back() != '/') dir += '/';
@@ -1099,6 +1099,13 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
     std::vector<float> a0, b0, ua, ub;
     skinAll(m, nullptr, 0, a0, &ua);
     skinAll(r, nullptr, 0, b0, &ub);
+    const auto finiteValues = [](const std::vector<float>& values) {
+        return std::all_of(values.begin(), values.end(), [](float value) { return std::isfinite(value); });
+    };
+    if (!finiteValues(a0) || !finiteValues(b0) || !finiteValues(ua) || !finiteValues(ub)) {
+        std::fprintf(stderr, "%s: non-finite rest-pose positions or UVs in GLB round trip\\n", name);
+        return 1;
+    }
     float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
     for (size_t k = 0; k + 2 < a0.size(); k += 3)
         for (int c = 0; c < 3; ++c) lo[c] = std::min(lo[c], a0[k + c]), hi[c] = std::max(hi[c], a0[k + c]);
@@ -1131,17 +1138,42 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
     }
     double worst = 0;
     std::string worstAt = "rest";
-    for (const auto& a : acts)
-        for (float t : {0.0f, a.duration / 2, a.duration}) {
+    for (const auto& a : acts) {
+        if (!std::isfinite(a.duration) || a.duration < 0) {
+            std::fprintf(stderr, "%s: motion %s has invalid duration\\n", name, a.name.c_str());
+            return 1;
+        }
+        for (int sample = 0; sample <= 8; ++sample) {
+            const float t = a.duration * float(sample) / 8.0f;
             std::vector<float> pa, pb;
             skinAll(m, &a, t, pa, nullptr);
             skinAll(r, &a, t, pb, nullptr);
+            if (pa.size() != na * 3 || pb.size() != nb * 3) {
+                std::fprintf(stderr, "%s: motion %s at %.3f changed the skinning vertex count (source %zu, replacement %zu)\\n",
+                             name, a.name.c_str(), double(t), pa.size() / 3, pb.size() / 3);
+                return 1;
+            }
+            if (!finiteValues(pa) || !finiteValues(pb)) {
+                std::fprintf(stderr, "%s: motion %s at %.3f produced non-finite skinned positions\\n",
+                             name, a.name.c_str(), double(t));
+                return 1;
+            }
             for (size_t i = 0; i < nb; ++i) {
                 double d = 0;
-                for (int c = 0; c < 3; ++c) d += double(pb[i * 3 + c] - pa[match[i] * 3 + c]) * (pb[i * 3 + c] - pa[match[i] * 3 + c]);
-                if (std::sqrt(d) > worst) worst = std::sqrt(d), worstAt = a.name + " at " + std::to_string(int(t));
+                for (int c = 0; c < 3; ++c) {
+                    const double delta = double(pb[i * 3 + c]) - pa[match[i] * 3 + c];
+                    d += delta * delta;
+                }
+                const double distance = std::sqrt(d);
+                if (!std::isfinite(distance)) {
+                    std::fprintf(stderr, "%s: motion %s at %.3f produced an invalid vertex delta\\n",
+                                 name, a.name.c_str(), double(t));
+                    return 1;
+                }
+                if (distance > worst) worst = distance, worstAt = a.name + " at " + std::to_string(t);
             }
         }
+    }
     std::printf("size %.2f: at rest the replacement lies within %.5f (%.4f%%) of the original; in %zu motions within %.5f (%.4f%%, %s)\n",
                 size, restWorst, 100 * restWorst / size, acts.size(), worst, 100 * worst / size, worstAt.c_str());
     return worst / size < 1e-3 ? 0 : 2;
