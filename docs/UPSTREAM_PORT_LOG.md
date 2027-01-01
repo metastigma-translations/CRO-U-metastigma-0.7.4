@@ -957,3 +957,10 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - When the GPU also exposes `VK_EXT_cooperative_matrix_maintenance1` and its conversion feature, enable it for device creation and set `FFXVK_COOPMAT_MAINTENANCE1=1` for the Linux `ffx-vk-linux` bridge without overwriting an existing user value.
 - Updated the FSR 4 fallback message to identify the Linux bridge requirement. The existing FSR 4 loader, FSR 3 path, `vk_device.cpp`, camera/render paths and HD renderer were not replaced.
 - Compile/CI verification pending; no RX 9000 hardware runtime test is claimed.
+
+## Stage 17f — FSR 3 push descriptors at one-level mip sizes (2027-01-01)
+
+- Adapted the two `vk_fsr3.cpp` fixes from upstream `cc9b0a4`: create all six SPD mip views when the image's requested mip count is automatic (`mips <= 0`), including a 1x1 image whose actual mip count is one; and include immutable sampler bindings 1000/1001 in each pushed descriptor set.
+- This prevents the FSR 3 compute path from omitting the one-level SPD views or leaving immutable sampler bindings absent from a push-descriptor update.
+- Only `engine/src/gfx/vk_fsr3.cpp` changed; `vk_device.cpp`, camera/render paths, and the custom menu/texture code were not changed.
+- CI/CTest pending; no GPU runtime result is claimed.
