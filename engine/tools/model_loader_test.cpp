@@ -1,4 +1,7 @@
-#include "assets/model.hpp"
+#include "assets/gltf_model.hpp"
+
+#include <chrono>
+#include <filesystem>
 
 #include <cstdint>
 #include <cstdio>
@@ -68,6 +71,61 @@ std::vector<uint8_t> transformTreePackage(uint16_t parent0, uint16_t parent1) {
     std::memcpy(package.data() + 24, modelData.data(), modelData.size());
     return package;
 }
+int exerciseGlbBridge(cr::Model& model) {
+    cr::Mesh triangle;
+    triangle.positions = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    triangle.uvs = {0, 0, 1, 0, 0, 1};
+    triangle.indices = {0, 1, 2};
+    triangle.posOf = {0, 1, 2};
+    triangle.bindPositions = triangle.positions;
+    triangle.attachNode = 0; // a rigid mesh attached to the recovered skeleton
+
+    model.meshes.push_back(std::move(triangle));
+
+    std::error_code ec;
+    const auto temp = std::filesystem::temp_directory_path(ec);
+    if (ec) {
+        std::fprintf(stderr, "model-loader: no temporary directory: %s\\n", ec.message().c_str());
+        return 1;
+    }
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const std::string path = (temp / ("cr-model-loader-" + std::to_string(stamp) + ".glb")).string();
+
+    int problems = 0;
+    std::string error;
+    cr::GltfExportStats exported;
+    if (!cr::exportGlb(model, {}, path, &error, &exported)) {
+        std::fprintf(stderr, "model-loader: GLB export failed: %s\\n", error.c_str());
+        return 1;
+    }
+    problems += exported.meshes != 1 || exported.triangles != 1 || exported.bytes < 32;
+
+    cr::Model replacement = model;
+    cr::GltfImportStats imported;
+    error.clear();
+    if (!cr::applyGltfReplacement(replacement, path, &error, &imported)) {
+        std::fprintf(stderr, "model-loader: GLB round-trip import failed: %s\\n", error.c_str());
+        std::filesystem::remove(path, ec);
+        return problems + 1;
+    }
+    problems += imported.meshes != 1 || imported.vertices != 3 || imported.triangles != 1;
+    problems += replacement.meshes.size() != 1;
+    if (replacement.meshes.size() == 1) {
+        const cr::Mesh& mesh = replacement.meshes.front();
+        problems += mesh.indices != std::vector<uint32_t>({0, 1, 2});
+        problems += mesh.positions.size() != 9 || mesh.bindPositions.size() != 9;
+        problems += mesh.attachNode != 0 || mesh.skinned;
+    }
+    // The exported node hierarchy must still be the two-node tree, not a cycle.
+    problems += replacement.skeleton.nodes.size() != 2;
+    if (replacement.skeleton.nodes.size() == 2) {
+        problems += replacement.skeleton.nodes[0].parent != 1;
+        problems += replacement.skeleton.nodes[1].parent != -1;
+    }
+    std::filesystem::remove(path, ec);
+    return problems;
+}
+
 } // namespace
 
 int main() {
@@ -105,6 +163,8 @@ int main() {
         if (cyclic.skeleton.nodes.size() == 2) {
             problems += cyclic.skeleton.nodes[0].parent != 1;
             problems += cyclic.skeleton.nodes[1].parent != -1;
+            // Exercise the same export/import bridge used by crtool gltfcheck and HD replacements.
+            problems += exerciseGlbBridge(cyclic);
         }
     }
 
