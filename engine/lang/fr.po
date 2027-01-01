@@ -408,16 +408,16 @@ msgid "None"
 msgstr "Aucune"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "Données du jeu"
-
-#: src/app/scene_fx.cpp
 msgid "{0} (next start)"
 msgstr "{0} (au redémarrage)"
 
 #: src/app/scene_fx.cpp
 msgid "{0} (not found)"
 msgstr "{0} (introuvable)"
+
+#: src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "Données du jeu"
 
 #: src/app/scene_fx.cpp
 msgid "Vita Assets"
