@@ -14,6 +14,16 @@ bool fail(const char* message) {
     return false;
 }
 
+uint8_t expectedEdgeAlpha(uint8_t coverage, uint8_t face) {
+    if (coverage <= face) return 0;
+    const unsigned remaining = 255u - unsigned(face);
+    return uint8_t((unsigned(coverage - face) * 255u + remaining / 2u) / remaining);
+}
+
+uint8_t compositeAlpha(uint8_t face, uint8_t edge) {
+    return uint8_t(unsigned(face) + ((255u - unsigned(face)) * unsigned(edge) + 127u) / 255u);
+}
+
 } // namespace
 
 int main() {
@@ -31,7 +41,9 @@ int main() {
     if (!cr::makeGlyphOutline(glyph, 2, edge)) return fail("outline generation failed") ? 0 : 1;
     if (edge.width != glyph.width || edge.height != glyph.height) return fail("outline dimensions changed") ? 0 : 1;
     if (alphaAt(edge, 3, 3) != 0) return fail("outline filled the glyph interior") ? 0 : 1;
-    if (alphaAt(edge, 4, 3) != 127) return fail("antialiased edge coverage was not preserved") ? 0 : 1;
+    if (alphaAt(edge, 4, 3) != 255) return fail("outline under an antialiased face pixel left the background visible") ? 0 : 1;
+    if (compositeAlpha(128, alphaAt(edge, 4, 3)) != 255)
+        return fail("outline and antialiased face did not reproduce full dilated coverage") ? 0 : 1;
     if (alphaAt(edge, 5, 3) != 255) return fail("outline did not reach the requested radius") ? 0 : 1;
     if (alphaAt(edge, 5, 5) != 0) return fail("outline exceeded its circular radius") ? 0 : 1;
     // The antialiased source pixel at (4, 3) is exactly two pixels from (6, 3),
@@ -73,9 +85,12 @@ int main() {
                                 maximum = std::max(maximum, sample.rgba[source]);
                             }
                         }
-                        const uint8_t expected = maximum > face ? uint8_t(maximum - face) : uint8_t(0);
-                        if (alphaAt(actual, x, y) != expected)
+                        const uint8_t expected = expectedEdgeAlpha(maximum, face);
+                        const uint8_t actualEdge = alphaAt(actual, x, y);
+                        if (actualEdge != expected)
                             return fail("sliding-window outline differs from circular reference") ? 0 : 1;
+                        if (compositeAlpha(face, actualEdge) != maximum)
+                            return fail("outline/face composite differs from dilated glyph coverage") ? 0 : 1;
                     }
                 }
             }
