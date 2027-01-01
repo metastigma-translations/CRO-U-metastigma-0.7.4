@@ -337,6 +337,14 @@ msgid "Graphics"
 msgstr "Gráficos"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "Importado, pero no se pudo reemplazar {0}."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "Revisa la carpeta de partidas y vuelve a importar."
+
+#: src/app/scene_fx.cpp
 msgid "Japanese"
 msgstr ""
 
@@ -372,6 +380,16 @@ msgid "Import Vita Saves"
 msgstr "Importar partidas Vita"
 
 #: src/app/scene_fx.cpp
+msgid "Choose Archive"
+msgstr "Elegir archivo comprimido"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr ""
+"Elige la exportación descifrada de las partidas de Vita/iOS en .zip, .7z o .rar. Se hará una copia de seguridad de las existentes."
+
+#: src/app/scene_fx.cpp
 msgid "Choose Folder"
 msgstr "Examinar"
 
@@ -380,6 +398,16 @@ msgid ""
 "Choose your decrypted Vita save export. Existing saves will be backed up."
 msgstr ""
 "Elige la exportación descifrada de las partidas de Vita. Se hará una copia de seguridad de las existentes."
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr ""
+"Elige la exportación descifrada de las partidas de Vita/iOS. Se hará una copia de seguridad de las existentes."
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita/iOS Saves"
+msgstr "Importar partidas Vita/iOS"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -1448,6 +1476,10 @@ msgstr "¿Importar ahora?"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "Error al importar: {0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "No se puede abrir el selector de archivos: {0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"

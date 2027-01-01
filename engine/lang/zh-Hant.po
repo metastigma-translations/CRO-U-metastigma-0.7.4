@@ -337,6 +337,14 @@ msgid "Graphics"
 msgstr "圖形"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "已匯入，但無法取代{0}。"
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "請檢查存檔資料夾，然後再次匯入。"
+
+#: src/app/scene_fx.cpp
 msgid "Japanese"
 msgstr ""
 
@@ -371,6 +379,15 @@ msgid "Import Vita Saves"
 msgstr "匯入Vita存檔"
 
 #: src/app/scene_fx.cpp
+msgid "Choose Archive"
+msgstr "選擇壓縮檔"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr "選擇已解密匯出的Vita/iOS存檔的.zip、.7z或.rar壓縮檔。現有存檔將會備份。"
+
+#: src/app/scene_fx.cpp
 msgid "Choose Folder"
 msgstr "選擇資料夾"
 
@@ -378,6 +395,15 @@ msgstr "選擇資料夾"
 msgid ""
 "Choose your decrypted Vita save export. Existing saves will be backed up."
 msgstr "選擇已解密匯出的Vita存檔。現有存檔將會備份。"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr "選擇已解密匯出的Vita/iOS存檔。現有存檔將會備份。"
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita/iOS Saves"
+msgstr "匯入Vita/iOS存檔"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -1397,6 +1423,10 @@ msgstr "現在匯入嗎？"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "匯入失敗：{0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "無法開啟檔案選擇器：{0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"
