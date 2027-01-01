@@ -44,7 +44,8 @@ void main() {
         }
     }
 
-    // Match makeGlyphOutline(): white RGB, alpha = max(disk) - original glyph coverage.
-    const float edge = max(expanded - face, 0.0);
+    // Draw beneath the face: normalise by the remaining face transparency so the
+    // composite alpha equals the dilated glyph coverage, including antialiased rim pixels.
+    const float edge = expanded > face ? clamp((expanded - face) / (1.0 - face), 0.0, 1.0) : 0.0;
     imageStore(outlineImage, outputPos, vec4(1.0, 1.0, 1.0, edge));
 }
