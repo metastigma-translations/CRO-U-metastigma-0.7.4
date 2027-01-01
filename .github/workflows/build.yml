@@ -119,7 +119,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp build/*.exe dist/
+          cp build/chaosringsomega.exe build/crtool.exe dist/
           cp build/*.dll dist/ 2>/dev/null || true
           cp README.md LICENSE THIRD_PARTY.md recomplauncher.json dist/
       - name: FSR 4 (Windows)
