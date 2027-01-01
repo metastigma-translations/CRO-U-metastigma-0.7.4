@@ -971,7 +971,7 @@ void saveImportAnswer(App& app, bool yes) {
         if (!SDL_RemovePath(dataPath(app).c_str())) { // the import wrote save1 / save2 / resume: fold them anew - data.dat
             SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "save import: %s: %s", dataPath(app).c_str(), SDL_GetError());
             app.saveImport.succeeded = false;
-            app.saveImport.message = trf("Imported, but {0} could not be replaced.", {std::string("data.dat")}) + "\\n" +
+            app.saveImport.message = trf("Imported, but {0} could not be replaced.", {std::string("data.dat")}) + "\n" +
                                      tr("Check the save folder, then import again.");
             app.saveImport.state = vitaimport::Session::Result;
             app.saveImport.focus = 0;
