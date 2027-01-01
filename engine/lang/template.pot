@@ -404,15 +404,15 @@ msgid "None"
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr ""
-
-#: src/app/scene_fx.cpp
 msgid "{0} (next start)"
 msgstr ""
 
 #: src/app/scene_fx.cpp
 msgid "{0} (not found)"
+msgstr ""
+
+#: src/app/scene_fx.cpp
+msgid "The game's data"
 msgstr ""
 
 #: src/app/scene_fx.cpp
