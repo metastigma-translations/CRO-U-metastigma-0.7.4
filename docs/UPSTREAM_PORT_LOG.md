@@ -770,3 +770,21 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - `engine/src/app/field_puzzle.cpp`: refuse to apply a warp when `showMap` did not load the requested collision map/area; validate the computed puzzle-grid index against the vector size so cleared rooms with an empty grid return no slot.
 - No changes to `app.hpp`, battle data tables, animation/pose code, menus, font/rendering/Vulkan, HD assets, or external-music files.
 - No targeted test was added for these file-local branches. The code edits have not been built or run locally here; the branch-push CI must provide the compile and regression result. Do not mark this batch verified until the new run completes.
+
+
+## Stage 15d — field transition and puzzle input follow-ups (2027-01-01)
+
+- Applied the next low-conflict group of upstream gameplay fixes without replacing fork files.
+- Added an explicit `App::Between::cut` flag. Warps set it, each new simulation-step snapshot clears it, and `shownWalker` skips interpolation across a cut; short warps can no longer be rendered as a walk across the old/new field boundary.
+- `toughTap` now ignores another Toughness tap while any object's previous `hit` message is still waiting for `stepTough`, preventing a second ESP charge before the first simulation update.
+- Included the adjacent field-state corrections from the same upstream patch: hide the field-menu trigger during quit confirmation, freeze player input while `quitAsk` is active, and keep field scripts/fades ticking when no player actor exists.
+- Files changed: `engine/src/app/app.hpp`, `engine/src/app/field_puzzle.cpp`, and this log. Existing fork-specific field, menu, puzzle, and input code was preserved.
+- No local build or dedicated gameplay test was run for these hunks; the new branch-push CI run is the compile/regression check. No runtime/gameplay pass is claimed.
+
+
+## Stage 16i — verification update for gameplay batch 15c (2027-01-01)
+
+- Run `53084891795` tested code commit `061c9a45c1eb60fec1c3d6066c9eb8bfca99c0a7`.
+- Linux, Linux-DLSS, Windows, Windows-DLSS, Android and iOS completed successfully. Desktop CTest on Linux, Linux-DLSS, Windows and Windows-DLSS reports 18 tests, 17 passed, `gl-context-recovery` skipped by its configured skip result, 0 failed. Android `assembleRelease` succeeded. iOS job completed successfully and uploaded its workflow artifact.
+- macOS job was cancelled; the run's overall conclusion is therefore not a full matrix pass. No macOS archive or `chaosrings.app` artifact was verified.
+- The 15c gameplay safety hunks compile in the six completed platform jobs, but only desktop CTest and Android/iOS builds were exercised; no manual gameplay runtime test was run.

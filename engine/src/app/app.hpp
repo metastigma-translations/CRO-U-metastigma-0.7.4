@@ -1208,6 +1208,7 @@ struct App {
         std::vector<Npc> npcs;
         cr::Vec3 eye[2], target[2];
         float scroll[2][2] = {{0, 0}, {0, 0}};
+        bool cut = false; // a warp: don't interpolate the leader across the transition
     } between;
     float walkExpDistance = 0;             // G+0x35520: walked with skill 174 worn, 10 units = 1 EXP banked
     struct FieldMenu {                     // menuf_mainPut / Prc: the corner button and the bar it opens
