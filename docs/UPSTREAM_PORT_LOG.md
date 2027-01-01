@@ -964,3 +964,11 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - This prevents the FSR 3 compute path from omitting the one-level SPD views or leaving immutable sampler bindings absent from a push-descriptor update.
 - Only `engine/src/gfx/vk_fsr3.cpp` changed; `vk_device.cpp`, camera/render paths, and the custom menu/texture code were not changed.
 - CI/CTest pending; no GPU runtime result is claimed.
+
+
+## Stage 17g — Vulkan host visibility for pixel readback (2027-01-01)
+
+- Adapted the narrow readback synchronization fix from upstream `cc9b0a4` in `engine/src/gfx/vk_device.cpp`.
+- After `vkCmdCopyImageToBuffer`, add a `VkBufferMemoryBarrier` from transfer-write to host-read before submitting/waiting for the one-time command buffer and copying from `readback_.mapped`. A fence alone does not provide the required memory dependency for host visibility.
+- This only affects the explicit pixel-readback path used by capture/readback consumers. It does not change rendering, frame pacing, camera paths/trajectories, projection, or animation.
+- No local Vulkan runtime test was run. Cross-platform compile/CTest and capture readback behavior require CI and runtime verification; no hardware readback pass is claimed.
