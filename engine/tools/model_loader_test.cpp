@@ -151,6 +151,21 @@ int exerciseGlbBridge(cr::Model& model) {
     check(imported.unmatchedJoints != 0, "GLB import has unmatched skeleton joints");
     check(replacement.meshes.size() != 1, "replacement mesh vector size");
     if (replacement.meshes.size() == 1) {
+        const auto dumpMesh = [](const char* label, const cr::Mesh& value) {
+            std::fprintf(stderr, "model-loader: %s skinned=%d attach=%d positions=%zu bind=%zu\\n",
+                         label, int(value.skinned), value.attachNode, value.positions.size(), value.bindPositions.size());
+            std::fprintf(stderr, "model-loader: %s boneNodes", label);
+            for (int v : value.boneNodes) std::fprintf(stderr, " %d", v);
+            std::fprintf(stderr, "\\nmodel-loader: %s influenceCount", label);
+            for (uint8_t v : value.influenceCount) std::fprintf(stderr, " %u", unsigned(v));
+            std::fprintf(stderr, "\\nmodel-loader: %s influenceBone", label);
+            for (uint8_t v : value.influenceBone) std::fprintf(stderr, " %u", unsigned(v));
+            std::fprintf(stderr, "\\nmodel-loader: %s influenceWeight", label);
+            for (float v : value.influenceWeight) std::fprintf(stderr, " %.6f", double(v));
+            std::fprintf(stderr, "\\n");
+        };
+        dumpMesh("source", model.meshes.front());
+        dumpMesh("replacement", replacement.meshes.front());
         const cr::Mesh& mesh = replacement.meshes.front();
         check(mesh.indices != std::vector<uint32_t>({0, 1, 2}), "triangle indices not preserved");
         check(mesh.positions.size() != 9, "replacement position count");
