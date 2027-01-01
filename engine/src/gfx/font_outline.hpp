@@ -87,7 +87,12 @@ inline bool makeGlyphOutline(const Image& glyph, int radius, Image& out) {
     for (size_t i = 0; i < pixelCount; ++i) {
         const uint8_t face = glyph.rgba[i * 4u + 3u];
         const uint8_t coverage = std::max(face, expanded[i]);
-        const uint8_t edge = coverage > face ? uint8_t(coverage - face) : uint8_t(0);
+        // The outline is drawn beneath the face. Normalise by the face's remaining transparency
+        // so their alpha composite reproduces the dilated coverage instead of leaving a halo.
+        const unsigned remaining = 255u - unsigned(face);
+        const uint8_t edge = coverage > face
+            ? uint8_t((unsigned(coverage - face) * 255u + remaining / 2u) / remaining)
+            : uint8_t(0);
         out.rgba[i * 4u] = out.rgba[i * 4u + 1u] = out.rgba[i * 4u + 2u] = 255;
         out.rgba[i * 4u + 3u] = edge;
     }
