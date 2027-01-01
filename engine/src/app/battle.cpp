@@ -4427,7 +4427,8 @@ void drawBattleHud(App& app, float W, float H) {
     }
     if (g != 0 && b.breakPop > 1.0f) { // the label pops in large: tex2d_add_sca at (32 (s - 1), 10 (s - 1)), x s about its centre, opaque
         const float s = b.breakPop, sz = 64 * s, cx = 32 + (s - 1) * 32, cy = 32 + (s - 1) * 10;
-        m.pieceTo(cx - sz / 2, cy - sz / 2, sz, sz, g < 0 ? 512 : 384, 240, 128, 128, 1);
+        // The popup is the badge's label piece, not the adjacent item-icon region of the HD atlas.
+        m.pieceTo(cx - sz / 2, cy - sz / 2, sz, sz, g < 0 ? 256 : 192, 120, 64, 64, 1);
     } else {
         const std::string label = g > 0 ? tr("Player") : g < 0 ? tr("Enemy") : tr("Even");
         float size = 18.0f;

@@ -980,3 +980,10 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - `vk_device.cpp`: trigger that retry on target-size and ratio changes. Other DLSS failures (initialization, unsupported GPU/driver, evaluation failure) remain reported and are not cleared by this path.
 - `vk_metalfx.hpp/.mm` and the Apple instance-create path in `vk_device.cpp`: declare Metal-device and command-queue exports through `VkInstanceCreateInfo::pNext`, as required before `vkExportMetalObjectsEXT` retrieves them. Existing texture export and MetalFX scaling code remain unchanged.
 - No camera, projection, trajectory, render transform, or animation logic changed. This is source integration only; macOS/Windows/Linux/Android CI and Apple MetalFX runtime verification remain pending.
+
+
+## Stage 17i — Break badge popup uses its own atlas piece (2027-01-01)
+
+- Adapted the narrow rendering correction from upstream `af44bc1` in `engine/src/app/battle.cpp`: the enlarged Break badge now samples its own label region (`192/256, 120, 64, 64`) instead of the doubled HD-atlas coordinates that pointed at the neighbouring item-icon region.
+- The fork's text labels, battle HUD drawing, combat state and custom capture tooling remain intact. Only the popup source rectangle changed; no camera paths, camera interpolation, scene transforms, or character animation were touched.
+- No local screenshot/runtime capture was run. CI compile/CTest and an in-game Break popup visual check remain pending.
