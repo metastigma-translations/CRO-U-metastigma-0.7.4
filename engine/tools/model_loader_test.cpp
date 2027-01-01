@@ -1,4 +1,5 @@
 #include "assets/gltf_model.hpp"
+#include "scene/pose.hpp"
 
 #include <chrono>
 #include <cmath>
