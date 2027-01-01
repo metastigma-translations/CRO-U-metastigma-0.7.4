@@ -696,3 +696,10 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Corrected `engine/lang/template.pot` and all eight locale catalogs in commit `636d1e1afb005becfd5c5acb11ccbb6bb6f933b4`. Existing translations were retained; both new Russian entries were translated. No test was disabled or bypassed.
 - New full-matrix push run for the corrected code: `53070839396`, head `636d1e1a`. At handoff it is queued; no success is claimed until Windows-DLSS and all other jobs complete.
 
+## Stage 16b — UI catalog generator correction (2027-01-01)
+
+- CI run `53070839396` built both Linux configurations successfully, but `linux` and `linux-dlss` failed the same CTest: `ui-strings`. The remaining native tests passed; `gl-context-recovery` was skipped by its configured skip result.
+- The previous catalog update was not an exact output of `engine/tools/ui_strings.py`: it wrote absolute-looking `/src/platform/setup.cpp` references (the generator requires repo-relative `src/platform/setup.cpp`), duplicated those references on existing entries, and placed the two new messages at the top rather than at their source-order positions. Consequently the generator's `--check` rejected all nine catalogs even though the message count and Russian translation count looked correct.
+- Corrected all nine files in one commit, `6814064496ad8c6b69ad6092487c1cf655733d36`: removed duplicate references, restored relative paths, and placed `not an iOS app` after `no Payload/<name>.app in it - not an iOS app`, and the shared Vita-folder lock message after `this build can't decrypt the Vita's programs`. Existing translations were retained; Russian keeps both new translations. Each catalog now contains 341 unique message identifiers.
+- Verification after the correction: PR #26 head is `6814064496ad8c6b69ad6092487c1cf655733d36`; corrected push run `53072805913` was created, but all seven jobs were queued at the time of this log entry. This is not a CI pass yet.
+- Fork `main` remains `bcaa15f01b3c34113c6c35ee028d1f7d74d9e7c0`; no merge or main-branch change was made.
