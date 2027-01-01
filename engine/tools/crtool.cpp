@@ -1024,7 +1024,7 @@ int sysmsg(const char* dirArg, int lang, int argc, char** argv) {
 // gltfcheck <dataHD> <model.bin> [file.glb]: the model bridge's round trip - the package exported
 // (or the .glb given, e.g. Blender's re-export) loaded back as its replacement, then both skinned in
 // every motion (start, middle, end): each replacement vertex against the original's nearest at rest
-int gltfcheck(const char* dirArg, const char* name, const char* glb) {
+int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::vector<std::string>* companionFiles = nullptr) {
     std::string dir = dirArg;
     if (dir.back() != '/') dir += '/';
     std::vector<uint8_t> data;
@@ -1032,14 +1032,17 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
     std::string err;
     if (!cr::readFile(dir + name, data) || !cr::loadModelPackage(data, m, &err)) { std::fprintf(stderr, "%s: %s\n", name, err.c_str()); return 1; }
     // Companion <model>e*.mca files are part of the model's real animation set too.
-    AnimCheck inputs;
-    if (!SDL_EnumerateDirectory(dir.c_str(), listAnimInputs, &inputs)) {
-        std::fprintf(stderr, "%s: cannot list companion animations: %s\n", name, SDL_GetError());
-        return 1;
+    AnimCheck localInputs;
+    if (!companionFiles) {
+        if (!SDL_EnumerateDirectory(dir.c_str(), listAnimInputs, &localInputs)) {
+            std::fprintf(stderr, "%s: cannot list companion animations: %s\n", name, SDL_GetError());
+            return 1;
+        }
+        companionFiles = &localInputs.mcaFiles;
     }
     const std::string stem = std::string(name).substr(0, std::strlen(name) >= 4 ? std::strlen(name) - 4 : 0);
     int sidecarFiles = 0;
-    for (const auto& file : inputs.mcaFiles) {
+    for (const auto& file : *companionFiles) {
         if (file.rfind(stem + "e", 0) != 0) continue;
         std::vector<uint8_t> animation;
         std::string animationError;
@@ -1051,6 +1054,12 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
         ++sidecarFiles;
     }
     if (sidecarFiles) std::printf("loaded %d companion animation files\n", sidecarFiles);
+    const bool hasTriangleMesh = std::any_of(m.meshes.begin(), m.meshes.end(),
+                                             [](const cr::Mesh& mesh) { return !mesh.posOf.empty() && !mesh.indices.empty(); });
+    if (!hasTriangleMesh) {
+        std::printf("%s: SKIP no exportable triangle meshes\n", name);
+        return 3;
+    }
 
     std::vector<cr::Action> acts;
     for (const auto& a : m.actions)
@@ -1153,7 +1162,7 @@ int gltfcheckAll(const char* dirArg) {
     }
     std::sort(inputs.binFiles.begin(), inputs.binFiles.end());
 
-    int packages = 0, passed = 0, failed = 0, other = 0;
+    int packages = 0, passed = 0, skipped = 0, failed = 0, other = 0;
     for (const std::string& name : inputs.binFiles) {
         std::vector<uint8_t> data;
         if (!cr::readFile(dir + name, data)) {
@@ -1167,16 +1176,17 @@ int gltfcheckAll(const char* dirArg) {
         }
         ++packages;
         std::printf("\n[%d] %s\n", packages, name.c_str());
-        const int result = gltfcheck(dir.c_str(), name.c_str(), nullptr);
+        const int result = gltfcheck(dir.c_str(), name.c_str(), nullptr, &inputs.mcaFiles);
         if (result == 0) ++passed;
+        else if (result == 3) ++skipped;
         else {
             ++failed;
             std::printf("FAIL %s: GLB round trip returned %d\n", name.c_str(), result);
         }
     }
 
-    std::printf("\nGLB model sweep: %d packages, %d passed, %d failed, %d other .bin files skipped; %zu companion .mca files discovered\n",
-                packages, passed, failed, other, inputs.mcaFiles.size());
+    std::printf("\nGLB model sweep: %d packages, %d passed, %d no-mesh skipped, %d failed, %d other .bin files skipped; %zu companion .mca files discovered\n",
+                packages, passed, skipped, failed, other, inputs.mcaFiles.size());
     if (packages == 0) {
         std::fprintf(stderr, "gltfcheck-all: no model packages found in %s\n", dir.c_str());
         return 1;
