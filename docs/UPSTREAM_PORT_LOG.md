@@ -677,3 +677,13 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - GitHub's current Actions limits documentation lists 20 concurrent standard hosted jobs on the Free plan. The exact owner-level concurrency consumption could not be inspected from repository run data; do not claim that the plan cap is the confirmed cause. The repo's burst of repeated seven-job matrices clearly amplified queued work.
 - The initial `paths-ignore` attempt was ineffective for later docs-only commits in this PR and must be removed from the PR trigger. Do not mark CI passed until actual compile and CTest jobs finish.
 
+### CI follow-up after the workflow correction
+
+- Final workflow trigger/concurrency change: commit `b9573cb35406e449b47f30af65066dcb0835b587`.
+- Canonical full-matrix run created by the branch push: `53068755116`, event `push`, head `b9573cb35406e449b47f30af65066dcb0835b587`. At handoff it is still queued; all seven jobs are queued and no compilation has begun.
+- A PR-synchronize run `53068749397` for the preceding documentation commit was also queued before the final trigger configuration took effect. Earlier runs `53068616030` and `53068637555` were confirmed cancelled after the first concurrency mitigation.
+- Old queued runs created before concurrency was installed may remain in GitHub's queue; concurrency is not retroactive. The final workflow avoids generating more PR-synchronize matrices and sends actual branch code updates through one push-triggered matrix. Markdown/docs-only pushes are filtered. A fresh PR-open/reopen/ready-for-review event still runs the full matrix.
+- Official GitHub Status now reports all systems operational and the Dec 30–31 Actions runner-start-delay incident resolved. GitHub's incident notes confirm that runner assignment delays came from a backlog of runner-update events, with one partition still clearing shortly before resolution.
+- The current GitHub Actions limits reference lists 20 concurrent standard hosted jobs for the Free plan. This repository's seven-job matrix can saturate that allowance when multiple matrices overlap. Account-wide concurrent job use is not visible from this repository's run data, so treat this as a contributing capacity constraint, not a fully confirmed sole cause.
+- No build or CTest pass is claimed. Preserve `main`; it remains the PR base and has not been updated by this integration.
+
