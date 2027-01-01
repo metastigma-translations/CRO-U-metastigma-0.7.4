@@ -546,9 +546,12 @@ public:
         if (index == meshes_.size()) meshes_.emplace_back();
         MeshRec& rec = meshes_[index];
         rec = MeshRec();
-        if (!allocateBuffer(std::max<VkDeviceSize>(vertices.size(), 4), 16, rec.vertices) ||
-            !allocateBuffer(std::max<VkDeviceSize>(indices.size() * 4, 4), 16, rec.indices))
+        if (!allocateBuffer(std::max<VkDeviceSize>(vertices.size(), 4), 16, rec.vertices)) return g;
+        if (!allocateBuffer(std::max<VkDeviceSize>(indices.size() * 4, 4), 16, rec.indices)) {
+            freeAlloc(rec.vertices);
+            rec = MeshRec();
             return g;
+        }
         if (!vertices.empty())
             std::memcpy(blocks_[size_t(rec.vertices.block)].mapped + rec.vertices.offset, vertices.data(), vertices.size());
         if (!indices.empty())
@@ -1041,7 +1044,8 @@ public:
         VkBuffer buf;
         VkDeviceSize off;
         if (!ringWrite(v, sizeof(float) * 24, buf, off)) return;
-        bind(quadAdditive_ ? (inScene_ ? sceneQuadAddPipeline_ : quadAddPipeline_) : inScene_ ? sceneQuadPipeline_ : quadPipeline_);
+        if (!bind(quadAdditive_ ? (inScene_ ? sceneQuadAddPipeline_ : quadAddPipeline_) : inScene_ ? sceneQuadPipeline_ : quadPipeline_))
+            return;
         vkCmdSetCullMode(cmd_, VK_CULL_MODE_NONE);
         vkCmdSetFrontFace(cmd_, VK_FRONT_FACE_COUNTER_CLOCKWISE);
         vkCmdSetDepthTestEnable(cmd_, VK_FALSE);
@@ -1051,7 +1055,7 @@ public:
         toVulkanClip(proj, pc.base.matrix);
         std::memcpy(pc.base.color, rgba, sizeof pc.base.color);
         pushConstants(pc);
-        bindTexture(tex.id - 1, 15 | 32); // clamp, linear; don't apply the world's Sharp / LOD-bias settings to UI
+        if (!bindTexture(tex.id - 1, 15 | 32)) return; // clamp, linear; don't apply the world's Sharp / LOD-bias settings to UI
         vkCmdBindVertexBuffers(cmd_, 0, 1, &buf, &off);
         vkCmdDraw(cmd_, 6, 1, 0, 0);
     }
@@ -1073,7 +1077,7 @@ public:
             voff = rec.dynOffset;
         }
         const uint32_t key = meshPipelineKey(st, colorWrite_, inScene_);
-        bind(meshPipeline(key));
+        if (!bind(meshPipeline(key))) return;
         vkCmdSetCullMode(cmd_, st.cull == 0 ? VK_CULL_MODE_NONE : st.cull == 1 ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT);
         vkCmdSetFrontFace(cmd_, VK_FRONT_FACE_COUNTER_CLOCKWISE);
         vkCmdSetDepthTestEnable(cmd_, st.depthTest ? VK_TRUE : VK_FALSE);
@@ -1118,8 +1122,9 @@ public:
         const bool textured = tex && tex->id && tex->id <= textures_.size() && textures_[tex->id - 1].image;
         const unsigned samplerBits = (st.clampS ? 1u : 0u) | (st.clampT ? 2u : 0u) | (st.minLinear ? 4u : 0u) |
                                      (st.magLinear ? 8u : 0u);
-        bindTexture(textured ? tex->id - 1 : white_.id - 1, textured ? samplerBits : 15);
-        bindTexture(second ? sh.tex2->id - 1 : white_.id - 1, second ? (samplerBits & ~3u) : 15, 1); // (repeating)
+        if (!bindTexture(textured ? tex->id - 1 : white_.id - 1, textured ? samplerBits : 15) ||
+            !bindTexture(second ? sh.tex2->id - 1 : white_.id - 1, second ? (samplerBits & ~3u) : 15, 1)) // (repeating)
+            return;
         const VkBuffer bufs[2] = {vb, prevBuf};
         const VkDeviceSize offs[2] = {voff, prevOff};
         vkCmdBindVertexBuffers(cmd_, 0, inScene_ ? 2 : 1, bufs, offs);
@@ -1204,8 +1209,10 @@ public:
     // next frame: pipelines and target are rebuilt)
     void setSamples(int n) override {
         int want = 1;
+        const VkSampleCountFlags supported =
+            props_.limits.framebufferColorSampleCounts & props_.limits.framebufferDepthSampleCounts;
         for (int k : {2, 4, 8})
-            if (n >= k && k <= maxSamples()) want = k;
+            if (n >= k && (supported & VkSampleCountFlags(k))) want = k;
         wantSamples_ = want;
     }
 
@@ -1980,8 +1987,9 @@ private:
         return p;
     }
 
-    void bind(VkPipeline p) {
-        if (p == bound_ || !p) return;
+    bool bind(VkPipeline p) {
+        if (!p) return false;
+        if (p == bound_) return true;
         vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
         bound_ = p;
         const VkPipelineLayout layout = inScene_ ? sceneLayout_ : layout_;
@@ -1989,6 +1997,7 @@ private:
             boundLayout_ = layout;
             boundSet_[0] = boundSet_[1] = VK_NULL_HANDLE;
         }
+        return true;
     }
 
     void setFiltering(const TextureFiltering& f) override { filteringWanted_ = f; }
@@ -1997,10 +2006,18 @@ private:
     // rewritten), once the GPU is done with the old ones
     void applyFiltering() {
         if (filteringWanted_ == filtering_ || !device_) return;
+        std::array<VkSampler, 64> fresh{};
+        if (!createSamplers(filteringWanted_, fresh)) {
+            for (VkSampler smp : fresh)
+                if (smp) vkDestroySampler(device_, smp, nullptr);
+            return; // keep the current samplers/settings and retry next frame
+        }
         vkDeviceWaitIdle(device_);
-        for (VkSampler& smp : samplers_) vkDestroySampler(device_, smp, nullptr), smp = VK_NULL_HANDLE;
+        for (unsigned bits = 0; bits < fresh.size(); ++bits) {
+            if (samplers_[bits]) vkDestroySampler(device_, samplers_[bits], nullptr);
+            samplers_[bits] = fresh[bits];
+        }
         filtering_ = filteringWanted_;
-        if (!createSamplers()) return;
         for (TextureRec& t : textures_) {
             for (size_t bits = 0; bits < t.sets.size(); ++bits) {
                 if (!t.sets[bits] || !t.view) continue;
@@ -2027,7 +2044,9 @@ private:
 
     // Samplers by bits: 1 clamp S, 2 clamp T, 4 linear min, 8 linear mag, 16 mipmaps (HD),
     // 32: 2D UI - keep its linear magnification and don't apply the world's filtering bias.
-    bool createSamplers() {
+    bool createSamplers() { return createSamplers(filtering_, samplers_); }
+
+    bool createSamplers(const TextureFiltering& filtering, std::array<VkSampler, 64>& out) {
         for (unsigned bits = 0; bits < 64; ++bits) {
             VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
             si.magFilter = (bits & 8) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
@@ -2038,20 +2057,20 @@ private:
             si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
             si.maxLod = (bits & 16) ? VK_LOD_CLAMP_NONE : 0.0f;
             if ((bits & 16) && !(bits & 32)) { // the options' anisotropy / Sharp / LOD bias: world textures only
-                const float aniso = std::min(float(filtering_.anisotropy), anisotropy_);
+                const float aniso = std::min(float(filtering.anisotropy), anisotropy_);
                 if (aniso > 1.0f) si.anisotropyEnable = VK_TRUE, si.maxAnisotropy = aniso; // (sharp at an angle)
-                if (filtering_.sharp) si.magFilter = VK_FILTER_NEAREST;
-                si.mipLodBias = filtering_.lodBias;
+                if (filtering.sharp) si.magFilter = VK_FILTER_NEAREST;
+                si.mipLodBias = filtering.lodBias;
             }
-            if (!ok(vkCreateSampler(device_, &si, nullptr, &samplers_[bits]))) return false;
+            if (!ok(vkCreateSampler(device_, &si, nullptr, &out[bits]))) return false;
         }
         return true;
     }
 
-    void bindTexture(unsigned index, unsigned samplerBits, unsigned unit = 0) {
-        if (index >= textures_.size()) return;
+    bool bindTexture(unsigned index, unsigned samplerBits, unsigned unit = 0) {
+        if (index >= textures_.size()) return false;
         TextureRec& t = textures_[index];
-        if (!t.image) return;
+        if (!t.image) return false;
         samplerBits = (samplerBits & (15u | 32u)) | (t.mips > 1 ? 16u : 0u);
         VkDescriptorSet& set = t.sets[samplerBits];
         if (!set) {
@@ -2059,7 +2078,10 @@ private:
             ai.descriptorPool = pool_;
             ai.descriptorSetCount = 1;
             ai.pSetLayouts = &setLayout_;
-            if (!ok(vkAllocateDescriptorSets(device_, &ai, &set))) return;
+            if (!ok(vkAllocateDescriptorSets(device_, &ai, &set))) {
+                set = VK_NULL_HANDLE;
+                return false;
+            }
             VkDescriptorImageInfo ii{samplers_[samplerBits], t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w.dstSet = set;
@@ -2072,6 +2094,7 @@ private:
             vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, boundLayout_, unit, 1, &set, 0, nullptr);
             boundSet_[unit] = set;
         }
+        return true;
     }
 
     bool createFrames() {
@@ -2109,14 +2132,20 @@ private:
         if (start + bytes > f.ringSize) {
             VkDeviceSize size = f.ringSize;
             while (size < start + bytes) size *= 2;
+            // Build the replacement before retiring the ring that recorded draws still reference.
+            VkBuffer newBuf = VK_NULL_HANDLE;
+            VkDeviceMemory newMem = VK_NULL_HANDLE;
+            uint8_t* newMapped = nullptr;
+            if (!createHostBuffer(size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, newBuf, newMem, newMapped)) return false;
             const VkBuffer oldBuf = f.ring;
             const VkDeviceMemory oldMem = f.ringMemory;
-            later([this, oldBuf, oldMem] {
-                vkDestroyBuffer(device_, oldBuf, nullptr);
-                vkFreeMemory(device_, oldMem, nullptr);
+            if (oldBuf || oldMem) later([this, oldBuf, oldMem] {
+                if (oldBuf) vkDestroyBuffer(device_, oldBuf, nullptr);
+                if (oldMem) vkFreeMemory(device_, oldMem, nullptr);
             });
-            // The draws already recorded this frame keep the old buffer (freed after the frame)
-            if (!createHostBuffer(size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, f.ring, f.ringMemory, f.ringMapped)) return false;
+            f.ring = newBuf;
+            f.ringMemory = newMem;
+            f.ringMapped = newMapped;
             f.ringSize = size;
             f.ringUsed = 0;
             return ringWrite(data, bytes, buf, off);
@@ -2137,20 +2166,33 @@ private:
     }
 
     bool createHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkBuffer& buf, VkDeviceMemory& mem, uint8_t*& mapped) {
+        buf = VK_NULL_HANDLE;
+        mem = VK_NULL_HANDLE;
+        mapped = nullptr;
+        auto undo = [&] {
+            // Destroy the buffer before freeing memory that may already have been bound to it.
+            if (buf) vkDestroyBuffer(device_, buf, nullptr);
+            if (mem) vkFreeMemory(device_, mem, nullptr);
+            buf = VK_NULL_HANDLE;
+            mem = VK_NULL_HANDLE;
+            mapped = nullptr;
+            return false;
+        };
         VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         bi.size = size;
         bi.usage = usage;
-        if (!ok(vkCreateBuffer(device_, &bi, nullptr, &buf))) return false;
+        if (!ok(vkCreateBuffer(device_, &bi, nullptr, &buf))) return undo();
         VkMemoryRequirements req;
         vkGetBufferMemoryRequirements(device_, buf, &req);
         const int type = findType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (type < 0) return undo();
         VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
         ai.allocationSize = req.size;
         ai.memoryTypeIndex = uint32_t(type);
-        if (type < 0 || !ok(vkAllocateMemory(device_, &ai, nullptr, &mem))) return false;
-        vkBindBufferMemory(device_, buf, mem, 0);
+        if (!ok(vkAllocateMemory(device_, &ai, nullptr, &mem))) return undo();
+        if (!ok(vkBindBufferMemory(device_, buf, mem, 0))) return undo();
         void* p = nullptr;
-        if (!ok(vkMapMemory(device_, mem, 0, VK_WHOLE_SIZE, 0, &p))) return false;
+        if (!ok(vkMapMemory(device_, mem, 0, VK_WHOLE_SIZE, 0, &p))) return undo();
         mapped = static_cast<uint8_t*>(p);
         return true;
     }

@@ -987,3 +987,15 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Adapted the narrow rendering correction from upstream `af44bc1` in `engine/src/app/battle.cpp`: the enlarged Break badge now samples its own label region (`192/256, 120, 64, 64`) instead of the doubled HD-atlas coordinates that pointed at the neighbouring item-icon region.
 - The fork's text labels, battle HUD drawing, combat state and custom capture tooling remain intact. Only the popup source rectangle changed; no camera paths, camera interpolation, scene transforms, or character animation were touched.
 - No local screenshot/runtime capture was run. CI compile/CTest and an in-game Break popup visual check remain pending.
+
+
+## Stage 17j — Vulkan allocation, pipeline and descriptor failure paths (2027-01-01)
+
+- `createHostBuffer` now checks buffer binding as well as allocation/mapping, and releases partial resources on failure. The buffer is destroyed before potentially bound memory is freed.
+- Dynamic vertex-ring growth now creates the replacement first; an allocation failure leaves the existing ring intact. The old ring is retired only after the new buffer and mapping are ready.
+- Mesh upload releases its vertex range if allocating the index range fails, instead of leaking an unowned allocation from a non-live mesh slot.
+- Draw submission now skips a quad/mesh when its pipeline or descriptor set could not be bound. A failed descriptor allocation clears the slot instead of leaving an invalid handle or drawing with stale state.
+- MSAA selection now checks the actual intersection of supported colour/depth sample-count flags, not only the largest supported count.
+- Filtering changes now construct all replacement samplers before retiring the current set; on partial failure, the temporary samplers are destroyed and the current filtering remains active for a later retry.
+- These are targeted adaptations of upstream `cc9b0a4` to the fork's renderer and resource arenas. No whole-file replacement and no camera, projection, trajectory, render transform, or animation changes.
+- No local Vulkan runtime test was run. Cross-platform CI/CTest and deliberate GPU-allocation failure testing remain pending.
