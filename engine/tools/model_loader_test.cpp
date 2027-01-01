@@ -119,14 +119,23 @@ int exerciseGlbBridge(cr::Model& model) {
     const std::string path = (temp / ("cr-model-loader-" + std::to_string(stamp) + ".glb")).string();
 
     int problems = 0;
+    auto check = [&](bool failed, const std::string& what) {
+        if (failed) {
+            std::fprintf(stderr, "model-loader: FAIL %s\\n", what.c_str());
+            ++problems;
+        }
+    };
     std::string error;
     cr::GltfExportStats exported;
     if (!cr::exportGlb(model, model.actions, path, &error, &exported)) {
         std::fprintf(stderr, "model-loader: GLB export failed: %s\n", error.c_str());
         return 1;
     }
-    problems += exported.meshes != 1 || exported.triangles != 1 || exported.animations != 1 ||
-                exported.channels < 1 || exported.bytes < 32;
+    check(exported.meshes != 1, "GLB export mesh count");
+    check(exported.triangles != 1, "GLB export triangle count");
+    check(exported.animations != 1, "GLB export animation count");
+    check(exported.channels < 1, "GLB export has no animation channels");
+    check(exported.bytes < 32, "GLB export is unexpectedly small");
 
     cr::Model replacement = model;
     cr::GltfImportStats imported;
@@ -136,23 +145,30 @@ int exerciseGlbBridge(cr::Model& model) {
         std::filesystem::remove(path, ec);
         return problems + 1;
     }
-    problems += imported.meshes != 1 || imported.vertices != 3 || imported.triangles != 1 ||
-                imported.unmatchedJoints != 0;
-    problems += replacement.meshes.size() != 1;
+    check(imported.meshes != 1, "GLB import mesh count");
+    check(imported.vertices != 3, "GLB import vertex count");
+    check(imported.triangles != 1, "GLB import triangle count");
+    check(imported.unmatchedJoints != 0, "GLB import has unmatched skeleton joints");
+    check(replacement.meshes.size() != 1, "replacement mesh vector size");
     if (replacement.meshes.size() == 1) {
         const cr::Mesh& mesh = replacement.meshes.front();
-        problems += mesh.indices != std::vector<uint32_t>({0, 1, 2});
-        problems += mesh.positions.size() != 9 || mesh.bindPositions.size() != 9;
-        problems += mesh.uvs != model.meshes.front().uvs;
-        problems += mesh.colors != model.meshes.front().colors || !mesh.hasColors;
-        problems += mesh.attachNode != 0 || !mesh.skinned;
-        problems += mesh.boneNodes != std::vector<int>({0, 1});
-        problems += mesh.influenceCount != model.meshes.front().influenceCount;
-        problems += mesh.influenceBone != model.meshes.front().influenceBone;
-        problems += mesh.influenceWeight.size() != model.meshes.front().influenceWeight.size();
-        if (mesh.influenceWeight.size() == model.meshes.front().influenceWeight.size())
+        check(mesh.indices != std::vector<uint32_t>({0, 1, 2}), "triangle indices not preserved");
+        check(mesh.positions.size() != 9, "replacement position count");
+        check(mesh.bindPositions.size() != 9, "replacement bind-position count");
+        check(mesh.uvs != model.meshes.front().uvs, "UVs not preserved");
+        check(mesh.colors != model.meshes.front().colors || !mesh.hasColors, "vertex colours not preserved");
+        check(mesh.attachNode != 0, "mesh attachment node not preserved");
+        check(!mesh.skinned, "skinned flag not preserved");
+        check(mesh.boneNodes != std::vector<int>({0, 1}), "bone node mapping not preserved");
+        check(mesh.influenceCount != model.meshes.front().influenceCount, "influence counts not preserved");
+        check(mesh.influenceBone != model.meshes.front().influenceBone, "influence bone slots not preserved");
+        check(mesh.influenceWeight.size() != model.meshes.front().influenceWeight.size(), "influence weight array size not preserved");
+        if (mesh.influenceWeight.size() == model.meshes.front().influenceWeight.size()) {
+            int mismatches = 0;
             for (size_t i = 0; i < mesh.influenceWeight.size(); ++i)
-                problems += std::fabs(mesh.influenceWeight[i] - model.meshes.front().influenceWeight[i]) > 1e-5f;
+                mismatches += std::fabs(mesh.influenceWeight[i] - model.meshes.front().influenceWeight[i]) > 1e-5f;
+            check(mismatches != 0, "influence weights differ at " + std::to_string(mismatches) + " slots");
+        }
     }
 
     // Compare the production skinning path before and after the GLB round trip throughout the motion.
@@ -164,18 +180,29 @@ int exerciseGlbBridge(cr::Model& model) {
         cr::skinMesh(model, model.meshes.front(), sourceWorld, sourcePoints);
         if (!replacement.meshes.empty())
             cr::skinMesh(replacement, replacement.meshes.front(), replacementWorld, replacementPoints);
-        problems += sourcePoints.size() != replacementPoints.size();
-        if (sourcePoints.size() == replacementPoints.size())
-            for (size_t i = 0; i < sourcePoints.size(); ++i)
-                problems += !std::isfinite(replacementPoints[i]) ||
-                            std::fabs(sourcePoints[i] - replacementPoints[i]) > 1e-4f;
+        check(sourcePoints.size() != replacementPoints.size(),
+              "skinned vertex count differs at frame " + std::to_string(time));
+        if (sourcePoints.size() == replacementPoints.size()) {
+            int mismatches = 0;
+            float worst = 0.0f;
+            size_t worstIndex = 0;
+            for (size_t i = 0; i < sourcePoints.size(); ++i) {
+                const float delta = std::fabs(sourcePoints[i] - replacementPoints[i]);
+                if (!std::isfinite(sourcePoints[i]) || !std::isfinite(replacementPoints[i]) || delta > 1e-4f)
+                    ++mismatches;
+                if (std::isfinite(delta) && delta > worst) worst = delta, worstIndex = i;
+            }
+            check(mismatches != 0, "skinned positions differ at frame " + std::to_string(time) +
+                  " (" + std::to_string(mismatches) + " components; worst index " +
+                  std::to_string(worstIndex) + ", delta " + std::to_string(worst) + ")");
+        }
     }
 
     // The exported node hierarchy must still be the two-node repaired tree, not a cycle.
-    problems += replacement.skeleton.nodes.size() != 2;
+    check(replacement.skeleton.nodes.size() != 2, "replacement skeleton node count");
     if (replacement.skeleton.nodes.size() == 2) {
-        problems += replacement.skeleton.nodes[0].parent != 1;
-        problems += replacement.skeleton.nodes[1].parent != -1;
+        check(replacement.skeleton.nodes[0].parent != 1, "node 0 parent not preserved");
+        check(replacement.skeleton.nodes[1].parent != -1, "node 1 parent not preserved");
     }
     std::filesystem::remove(path, ec);
     return problems;
