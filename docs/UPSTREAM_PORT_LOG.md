@@ -83,6 +83,14 @@ Deliberately excluded:
 
 Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
 
+### Batch 3 — atomic save staging path and test
+
+- `engine/src/platform/atomic_file.hpp`: converts the filesystem UTF-8 path bytes explicitly to `std::string`, avoiding the C++20 `std::u8string` type mismatch.
+- `engine/tools/atomic_file_test.cpp`: verifies an intentionally empty save file actually exists; reading a missing file as an empty string is no longer sufficient for the assertion.
+- Both files were checked unchanged in the fork relative to the common ancestor before import.
+- The existing fork CMake configuration already contains the `atomic-file-tests` target, so no CMake file was modified.
+- Commit: `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`.
+
 ### Batch 1 progress
 
 - [x] Created this integration branch from the pinned fork `main` baseline.
@@ -93,13 +101,13 @@ Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
 - [ ] Run/check GitHub Actions and available targeted tests for the current branch head.
 - [ ] Record commit SHA, exact test results, and any failures here.
 - [x] Opened draft PR #26: https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/pull/26 (not merged).
-- [ ] Inspect all CI jobs before treating Stage 1 as complete.
+- [ ] Inspect all CI jobs before treating Stages 1–3 as complete.
 
 ### CI state at handoff
 - Initial workflow run: `53058805450`, triggered for the earlier journal commit `c904928c258a9bbb1628fbb1af65de1e4114755a`.
 - At last inspection it had begun several jobs (Android build, MSVC/configure and Linux package preparation); no final result was available.
-- Batch 2 advanced the branch afterward to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; inspect Actions for the run associated with this latest head before calling either batch verified.
-- CI is pending, not a pass.
+- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 advanced it to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`.
+- CI is pending, not a pass. Inspect Actions runs for the latest head before calling any batch verified.
 
 ### Commit details
 - Journal commit: `ed6c564959ba7cd1344f42afd5459686b29a07f8`.
@@ -111,12 +119,13 @@ Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
 
 | Batch | Scope | Status |
 |---|---|---|
-| 1 | Isolated core/resource parser hardening + Vita PFS test | In progress |
-| 2 | Save/gameplay and remaining independent fixes | Ported; CI pending |
-| 3 | Platform setup, paths, Vita/iOS save import | Not started |
-| 4 | Graphics, fonts, animations, UI: manual merge only | Not started |
-| 5 | Audio/music and fork-only external music compatibility | Not started |
-| 6 | Build, packaging, translations, documentation and final regression | Not started |
+| 1 | Isolated core/resource parser hardening + Vita PFS test | Ported; CI pending |
+| 2 | Save/gameplay logic hardening | Ported; CI pending |
+| 3 | Atomic save staging path portability + focused test | Ported; CI pending |
+| 4 | Platform setup, paths, Vita/iOS save import | Not started; high-risk review |
+| 5 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
+| 6 | Audio/music and fork-only external music compatibility | Not started; protected |
+| 7 | Build, packaging, translations, documentation and final regression | Not started |
 
 ## Verification record
 
