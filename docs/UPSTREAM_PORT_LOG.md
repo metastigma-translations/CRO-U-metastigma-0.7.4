@@ -213,10 +213,11 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 10a | Diagnostic tools, crtool, gettext checker and analysis scripts | Ported; CI pending |
 | 10b | EVT/MCA/LZW/MCT tools and Android/Vita utilities | Ported; CI pending |
 | 11a | SDL 3.5.0 on every platform and Android version/SDK | Ported; CMake/Gradle/workflow narrow edits |
-| 11b | RecompLauncher integration and release packaging | Not started; manual main.cpp/paths review |
+| 11b | RecompLauncher prepare/game integration | Ported; narrow main.cpp changes |
+| 11c | RecompLauncher JSON and desktop release packaging | Ported; validated JSON and names |
 | 12 | Graphics, fonts, animation, menu/UI fixes | Not started; protected/manual merge only |
 | 13 | External music / audio integration follow-ups | Not started; protected/manual merge only |
-| 14 | Build, packaging and final regression | Not started; after all source batches |
+| 14 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
 
@@ -313,6 +314,28 @@ CMake correction: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
 - Stage 9a and 9b are committed separately from the prior parser/gameplay/import batches.
 - No claim of successful build or tests: GitHub Actions for previous heads were queued; check the workflow run for this exact head before merging.
 
+
+### Batch 11b — RecompLauncher command-line setup/start support
+
+Commit: `6e019d9b36642fa068697f7d9f89643564eb2caf`.
+
+- Added RecompLauncher argument parsing for both `--game <copy>` and `--game=<copy>`.
+- Added `--prepare` mode: no game window, reports progress as `progress <fraction> <text>` lines on stdout, writes `prepared.txt` atomically, exits success/already-prepared or reports invalid input/cancellation with separate exit codes.
+- Added a one-time `--game` start path that runs the normal copy import before the game searches for its data.
+- Setup is serialized with the existing `prepare.lock`; interrupted leftovers are handled by the already-integrated `sweepLeftovers`; the prepared marker uses the already-integrated `crstorage::replaceFile`.
+- Reuses the existing fork-specific `crSetupGame()`, so its iOS bundle name, Vita ID, Android OBB/package, fan-translation detection and install locks remain the source of truth.
+- This is an insertion into the existing fork `main.cpp`, not a whole-file replacement. The custom `loadBattleDamageFont()`, profile-selection code and dropped-install locks remain; static checks confirmed all are present after the insertion.
+- No compile/runtime claim until CI and tests complete.
+
+### Batch 11c — fork-specific RecompLauncher profile and release packaging
+
+Commit: `ea585ec59353a8299985fc632703b83dccc3db6`.
+
+- Added a fork-specific `recomplauncher.json` with repository `metastigma-translations/CRO-U-metastigma-0.7.4`, exact fork binary names (`chaosringsomega.exe`, `chaosringsomega.app`, `CRO-U-metastigma-0.7.4-x86_64.AppImage`, `chaosringsomega`), game input extensions, `--prepare --game={input:game}`, prepared marker, folders, open-folder actions, and display/FPS/layout/renderer choices.
+- The program names were checked against this fork's CMake target: target `chaosrings`, output name `chaosringsomega`, bundle name `chaosringsomega.app`; the AppImage archive name uses the fork repository name in the workflow.
+- Added `recomplauncher.json` to the three desktop release staging directories (Linux, Windows, macOS) by changing only the three existing `cp README.md LICENSE THIRD_PARTY.md dist/` commands in `.github/workflows/build.yml`.
+- No Android/iOS archive was given a desktop-only launcher descriptor.
+- JSON was parsed successfully as valid JSON; no release was built or uploaded in this step.
 
 ### Batch 11a — SDL 3.5.0 platform alignment and Android build versioning
 
@@ -421,3 +444,13 @@ Verification:
 - SDL commit pinned on all platforms: `59ccf612c1ee00e3845947503ead7da3f46f6615`.
 - Android compileSdk 36, Gradle Plugin 8.9.1, Gradle runner 8.11.1, versionName from CMake `CR_VERSION`; Android package ID, custom icon resources and signing config remain.
 - CI for the preceding head is pending. No new build result is claimed yet.
+
+
+## Latest handoff update — RecompLauncher
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest RecompLauncher config/release commit: `ea585ec59353a8299985fc632703b83dccc3db6`
+- RecompLauncher `--prepare` and `--game` handlers were added in `6e019d9b36642fa068697f7d9f89643564eb2caf`.
+- The fork-specific descriptor JSON parses successfully; executable names and all three desktop release copy points match this repository's CMake/workflow outputs.
+- Latest GitHub Actions run for this exact branch head: `53063358633`, queued. No full build, test suite, launcher handoff, or runtime verification is claimed.
+- Fork `main` remains unchanged; PR #26 remains a draft.
