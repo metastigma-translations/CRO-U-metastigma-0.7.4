@@ -345,6 +345,18 @@ bool readTransformTree(Reader& r, Skeleton& skel, std::string& err) {
         for (int i = 0; i < 7; ++i) r.real(); // rotation limits (min/max) and damping
     }
     if (!r.ok || r.pos != h.end) { err = "transform tree size mismatch"; return false; }
+
+    // A malformed parent cycle is not a tree and cannot be represented in a GLB. Cut the
+    // back-edge at the last node on the walk; ordinary, acyclic hierarchies are unchanged.
+    std::vector<uint8_t> state(size_t(n), 0); // 0 todo, 1 on the walk, 2 done
+    for (int i = 0; i < n; ++i) {
+        int j = i, last = -1;
+        for (; j >= 0 && state[size_t(j)] == 0; j = skel.nodes[size_t(j)].parent)
+            state[size_t(j)] = 1, last = j;
+        if (j >= 0 && state[size_t(j)] == 1) skel.nodes[size_t(last)].parent = -1;
+        for (j = i; j >= 0 && state[size_t(j)] == 1; j = skel.nodes[size_t(j)].parent)
+            state[size_t(j)] = 2;
+    }
     return true;
 }
 

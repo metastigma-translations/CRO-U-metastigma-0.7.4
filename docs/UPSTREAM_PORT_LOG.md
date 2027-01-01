@@ -853,3 +853,11 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Preserved the fork's BC1/BC3 native compressed-image retention and fallback decoder; BC2/BC4/BC5/BC7 support, named Vita layers, DDS validation and HD image metadata remain intact.
 - No changes to original texture formats, model skinning, camera/pose interpolation, battle UI, or external music.
 - Source/test commit: `b4f3fee942bb1512af49ab5982464c43938d9c8a`. The next branch update is expected to start the full cross-platform CI matrix; no result is claimed yet.
+
+
+## Stage 15k — malformed transform-tree cycle recovery (2027-01-01)
+
+- engine/src/assets/model.cpp: after a transform-tree record is fully validated, detect parent cycles and cut the back-edge at the last node on the walk. The parsed hierarchy is therefore a tree for downstream GLB export instead of retaining a cyclic parent graph.
+- Existing acyclic parent links, node transforms, skin matching, duplicate-position mapping and the fork's pose/camera code are unchanged.
+- engine/tools/model_loader_test.cpp: extended the synthetic MCM package test with a two-node cycle (one edge must be cut) and a valid two-node chain (both parent links must remain unchanged).
+- No local compiler/build was run for this batch. The next CI run must compile every platform and pass model-loader; runtime camera/model presentation is not claimed.
