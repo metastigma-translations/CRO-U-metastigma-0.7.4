@@ -83,6 +83,32 @@ Deliberately excluded:
 
 Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
 
+### Batch 4 — battle rules and battle data
+
+Imported:
+- `engine/src/assets/battle_data.cpp`
+- `engine/src/game/battle_rules.cpp`
+- `engine/src/game/battle_rules.hpp`
+
+Pre-import checks:
+- All three files had identical fork/common-ancestor blob SHAs.
+- `battle_rules.hpp` and its dependencies were unchanged in the fork.
+- `battle_data.hpp` is intentionally fork-modified and was NOT replaced. Its fork additions are helper methods for attack approach, one-shot animation hold and camera interpolation; the existing data members/layout used by these source files remain intact. The upstream implementation source continues to compile against that extended header in principle; CI must verify this.
+- `isPlate(item)` used by the upstream battle rule is declared in the unchanged fork `game/genes.hpp`.
+- Fork-specific battle animation test files were not replaced.
+
+Gameplay fixes included:
+- Count all valid gene plates through item 504.
+- Guard against negative/invalid enemy action-class bit shifts.
+- Remove queued repeated actions when the first use is cancelled for insufficient MP or a missing item.
+- Restrict Infinite HP cheat behavior to party members, not enemies.
+- Permit revive calculations in story fights where the Break blocks ordinary healing, while only marking actual revives.
+- Preserve stolen Oz without applying the double-Oz bonus to recovered money.
+- Clear member statuses/element/guard state after a round-end knockout.
+- Refuse invalid enemy counter actions instead of constructing a fallback with an invalid actor.
+
+Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
+
 ### Batch 3 — atomic save staging path and test
 
 - `engine/src/platform/atomic_file.hpp`: converts the filesystem UTF-8 path bytes explicitly to `std::string`, avoiding the C++20 `std::u8string` type mismatch.
@@ -106,7 +132,7 @@ Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
 ### CI state at handoff
 - Initial workflow run: `53058805450`, triggered for the earlier journal commit `c904928c258a9bbb1628fbb1af65de1e4114755a`.
 - At last inspection it had begun several jobs (Android build, MSVC/configure and Linux package preparation); no final result was available.
-- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 advanced it to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`.
+- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`; Batch 4 to `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 - CI is pending, not a pass. Inspect Actions runs for the latest head before calling any batch verified.
 
 ### Commit details
@@ -122,10 +148,11 @@ Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
 | 1 | Isolated core/resource parser hardening + Vita PFS test | Ported; CI pending |
 | 2 | Save/gameplay logic hardening | Ported; CI pending |
 | 3 | Atomic save staging path portability + focused test | Ported; CI pending |
-| 4 | Platform setup, paths, Vita/iOS save import | Not started; high-risk review |
-| 5 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
-| 6 | Audio/music and fork-only external music compatibility | Not started; protected |
-| 7 | Build, packaging, translations, documentation and final regression | Not started |
+| 4 | Battle rules and battle data | Ported; CI pending; fork header preserved |
+| 5 | Platform setup, paths, Vita/iOS save import | Not started; high-risk review |
+| 6 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
+| 7 | Audio/music and fork-only external music compatibility | Not started; protected |
+| 8 | Build, packaging, translations, documentation and final regression | Not started |
 
 ## Verification record
 
