@@ -968,7 +968,15 @@ void saveImportAnswer(App& app, bool yes) {
     const bool finished = app.saveImport.state == vitaimport::Session::Result && app.saveImport.succeeded;
     app.saveImport.answer(yes, app.saveDirOverride.empty() ? cr::saveDir() : app.saveDirOverride);
     if (finished) {
-        SDL_RemovePath(dataPath(app).c_str()); // the import wrote save1 / save2 / resume: fold them anew
+        if (!SDL_RemovePath(dataPath(app).c_str())) { // the import wrote save1 / save2 / resume: fold them anew - data.dat
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "save import: %s: %s", dataPath(app).c_str(), SDL_GetError());
+            app.saveImport.succeeded = false;
+            app.saveImport.message = trf("Imported, but {0} could not be replaced.", {std::string("data.dat")}) + "\\n" +
+                                     tr("Check the save folder, then import again.");
+            app.saveImport.state = vitaimport::Session::Result;
+            app.saveImport.focus = 0;
+            return;
+        }
         app.optionsOpen = false;
         app.trackerArmed = false;
         bootTitle(app);
@@ -1106,12 +1114,19 @@ std::vector<OptRow> optionRows(App& app, int page) {
               [&app] { applyOrientation(app, app.lockOrientation); });
         onOff(tr("Control Hints"), &app.showHud, nullptr);
         rows.back().hint = tr("Show the control hints and status overlay. Disable hides the WASD help; F3 is a shortcut.");
-        value(tr("Import Vita Saves"), tr("Choose Folder"), [&app](int dir) {
-            if (dir == 0 && app.optionsFromTitle) app.saveImport.begin("omega", app.window);
+#ifdef SDL_PLATFORM_ANDROID // (SDL has no folder picker there: the export packed - platform/vita_import_ui.hpp)
+        const char* importPick = tr("Choose Archive");
+        const char* importHint = tr("Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up.");
+#else
+        const char* importPick = tr("Choose Folder");
+        const char* importHint = tr("Choose your decrypted Vita/iOS save export. Existing saves will be backed up.");
+#endif
+        value(tr("Import Vita/iOS Saves"), importPick, [&app](int dir) {
+            if (dir == 0 && app.optionsFromTitle)
+                app.saveImport.begin("omega", app.window, app.saveDirOverride.empty() ? cr::saveDir() : app.saveDirOverride);
         });
         rows.back().enabled = app.optionsFromTitle;
-        rows.back().hint = app.optionsFromTitle ? tr("Choose your decrypted Vita save export. Existing saves will be backed up.")
-                                               : tr("Import saves from the title screen's Options.");
+        rows.back().hint = app.optionsFromTitle ? importHint : tr("Import saves from the title screen's Options.");
         { // the Vita copy to take assets from (a folder dialog; Left / Right: none)
             std::string shown = tr("None");
             if (!app.vitaPath.empty()) {
@@ -1655,8 +1670,12 @@ void drawOptions(App& app, float, float) {
         r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 0.75f);
         r.setOrigin(r.uiX());
         m.picture(12, 0, 220, 1);
-        std::string message = app.saveImport.state == vitaimport::Session::Picking
-            ? tr("Choose the folder containing your decrypted Vita saves.") : app.saveImport.message;
+#ifdef SDL_PLATFORM_ANDROID
+        const char* picking = "Choose a .zip, .7z or .rar of the folder containing your decrypted Vita/iOS saves.";
+#else
+        const char* picking = "Choose the folder containing your decrypted Vita/iOS saves.";
+#endif
+        std::string message = app.saveImport.state == vitaimport::Session::Picking ? picking : app.saveImport.message;
         std::replace(message.begin(), message.end(), '\n', ' ');
         const auto lines = wrapText(m, message, 455, 13, 8);
         for (size_t l = 0; l < lines.size(); ++l) m.text(lines[l], 24, 234 + 16 * float(l), false, 1, 13);
