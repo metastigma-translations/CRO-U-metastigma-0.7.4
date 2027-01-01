@@ -291,8 +291,26 @@ Verification still pending:
 - Next planned work: Stage 9 — examine `setup.cpp`, `setup.hpp`, `paths.cpp`, `paths.hpp`, and related tooling one file/dependency at a time. Never wholesale replace a fork-modified header or CMake file.
 
 
+### Batch 9c — shared Vita recovery regression test
+
+Test commit: `7d30af40c9b47cc0f9333b1eee9fdb5495bd427f`.
+CMake correction: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
+
+- Added upstream `engine/tools/vita_shared_test.cpp` (336 lines) to exercise setup/paths behavior in temporary test folders: carry/restore of the Prequel Trilogy Vita directory, preservation of other ports' folders, tagged staging leftovers, and recovery after interrupted operations.
+- Added a dedicated `vita-shared-tests` target to the fork's modified `engine/CMakeLists.txt` with `setup.cpp`, existing `crcore`, and the same optional LibArchive definitions as the game.
+- Static CMake review caught that the fork's `crcore` already contains `src/platform/paths.cpp` (unlike upstream's core source list). The first test target draft also listed `paths.cpp`, which would duplicate symbols. Corrected the target to compile only `setup.cpp` and rely on the existing `crcore` copy of `paths.cpp`.
+- The CMake file was not replaced. Only the new test target was inserted and its source list corrected.
+- No test execution is claimed yet; the target awaits the current branch's CI run.
+
 ## Latest handoff update — setup/path safety
 
 - Active branch head after Stage 9b: `ae5fa6c76664dff2301636ba3baa84a6ed728769`.
 - Stage 9a and 9b are committed separately from the prior parser/gameplay/import batches.
 - No claim of successful build or tests: GitHub Actions for previous heads were queued; check the workflow run for this exact head before merging.
+
+
+## Latest handoff update — shared Vita regression test
+
+- Branch head after adding the test and correcting its CMake target: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
+- `engine/tools/vita_shared_test.cpp` is now part of the PR; the target reuses `crcore`'s existing `paths.cpp` to avoid duplicate symbols.
+- CI remains pending. Do not mark the test as passed until the Windows/Linux jobs run it.
