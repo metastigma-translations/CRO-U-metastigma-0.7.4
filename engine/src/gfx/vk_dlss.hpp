@@ -41,10 +41,14 @@ public:
     std::string problem() const { return problem_; }
     // Records the upscale (creating DLSS for these sizes / this ratio first when needed)
     bool evaluate(VkCommandBuffer cmd, const DlssInputs& in);
+    // The frame size or upscale ratio changed: a size-specific creation failure can be retried.
+    void sizesChanged() {
+        if (sizeFailure_) problem_.clear(), sizeFailure_ = false;
+    }
 
 private:
     VkDevice device_ = VK_NULL_HANDLE;
-    bool initialised_ = false, extensionsOk_ = false;
+    bool initialised_ = false, extensionsOk_ = false, sizeFailure_ = false;
     std::string problem_ = "built without the DLSS SDK";
     void* params_ = nullptr;  // NVSDK_NGX_Parameter*
     void* feature_ = nullptr; // NVSDK_NGX_Handle*

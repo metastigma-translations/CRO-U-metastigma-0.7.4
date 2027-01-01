@@ -3,12 +3,22 @@
 namespace crapp {
 
 void holdSkip(App& app, unsigned source, bool held) {
+    // A held skip must not start behind Options or the manual; repeats count as held too.
+    if (held && (app.optionsOpen || app.manualOpen || app.resetAsk == 4)) return;
     app.skipHeld = held ? app.skipHeld | source : app.skipHeld & ~source;
     app.skipScene = app.skipHeld != 0;
 }
 void clearSkip(App& app) {
     app.skipHeld = 0;
     app.skipScene = false;
+}
+// Release every field input captured before a modal menu opened.
+void dropHeldInput(App& app) {
+    clearSkip(app);
+    app.padHeld = -1, app.padHeldFor = 0;
+    app.padHeldOver.cancel();
+    app.touchPad = App::TouchPad();
+    app.dragging = app.tapPending = false;
 }
 // The skip button's corner, top right, in logical units
 bool skipCorner(const App& app, float lx, float ly) {
@@ -968,7 +978,15 @@ void saveImportAnswer(App& app, bool yes) {
     const bool finished = app.saveImport.state == vitaimport::Session::Result && app.saveImport.succeeded;
     app.saveImport.answer(yes, app.saveDirOverride.empty() ? cr::saveDir() : app.saveDirOverride);
     if (finished) {
-        SDL_RemovePath(dataPath(app).c_str()); // the import wrote save1 / save2 / resume: fold them anew
+        if (!SDL_RemovePath(dataPath(app).c_str())) { // the import wrote save1 / save2 / resume: fold them anew - data.dat
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "save import: %s: %s", dataPath(app).c_str(), SDL_GetError());
+            app.saveImport.succeeded = false;
+            app.saveImport.message = trf("Imported, but {0} could not be replaced.", {std::string("data.dat")}) + "\n" +
+                                     tr("Check the save folder, then import again.");
+            app.saveImport.state = vitaimport::Session::Result;
+            app.saveImport.focus = 0;
+            return;
+        }
         app.optionsOpen = false;
         app.trackerArmed = false;
         bootTitle(app);
@@ -1106,54 +1124,71 @@ std::vector<OptRow> optionRows(App& app, int page) {
               [&app] { applyOrientation(app, app.lockOrientation); });
         onOff(tr("Control Hints"), &app.showHud, nullptr);
         rows.back().hint = tr("Show the control hints and status overlay. Disable hides the WASD help; F3 is a shortcut.");
-        value(tr("Import Vita Saves"), tr("Choose Folder"), [&app](int dir) {
-            if (dir == 0 && app.optionsFromTitle) app.saveImport.begin("omega", app.window);
+#ifdef SDL_PLATFORM_ANDROID // (SDL has no folder picker there: the export packed - platform/vita_import_ui.hpp)
+        const char* importPick = tr("Choose Archive");
+        const char* importHint = tr("Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up.");
+#else
+        const char* importPick = tr("Choose Folder");
+        const char* importHint = tr("Choose your decrypted Vita/iOS save export. Existing saves will be backed up.");
+#endif
+        value(tr("Import Vita/iOS Saves"), importPick, [&app](int dir) {
+            if (dir == 0 && app.optionsFromTitle)
+                app.saveImport.begin("omega", app.window, app.saveDirOverride.empty() ? cr::saveDir() : app.saveDirOverride);
         });
         rows.back().enabled = app.optionsFromTitle;
-        rows.back().hint = app.optionsFromTitle ? tr("Choose your decrypted Vita save export. Existing saves will be backed up.")
-                                               : tr("Import saves from the title screen's Options.");
-        { // the Vita copy to take assets from (a folder dialog; Left / Right: none)
-            std::string shown = tr("None");
-            if (!app.vitaPath.empty()) {
-                std::string p = app.vitaPath;
+        rows.back().hint = app.optionsFromTitle ? importHint : tr("Import saves from the title screen's Options.");
+#ifdef SDL_PLATFORM_ANDROID
+        static constexpr bool addOnPick = false;
+#else
+        static constexpr bool addOnPick = true;
+#endif
+        // Explicit path, automatically found sibling, enabled/disabled state and current source.
+        const auto addOnShown = [&](const std::string& chosen, const std::string& foundCopy, bool none,
+                                    const std::string& loaded, bool open) {
+            const std::string wanted = none ? std::string() : !chosen.empty() ? chosen : foundCopy;
+            std::string shown = none ? tr("Off") : tr("None");
+            if (!wanted.empty()) {
+                std::string p = wanted;
                 while (p.size() > 1 && p.back() == '/') p.pop_back();
                 shown = p.substr(p.rfind('/') + 1);
                 if (shown.size() > 18) shown = shown.substr(0, 17) + "~";
             }
-            if (app.vitaOnly) shown = tr("The game's data");
-            else if (app.vitaPath != app.vitaLoaded) shown = trf("{0} (next start)", {shown});
-            else if (!app.vitaPath.empty() && !app.vita.isOpen()) shown = trf("{0} (not found)", {shown});
+            if (wanted != loaded) shown = trf("{0} (next start)", {shown});
+            else if (!wanted.empty() && !open) shown = trf("{0} (not found)", {shown});
+            return shown;
+        };
+        {
+            const std::string shown = app.vitaOnly ? std::string(tr("The game's data"))
+                : addOnShown(app.vitaPath, app.vitaFound, app.vitaNone, app.vitaLoaded, app.vita.isOpen());
             value(tr("Vita Assets"), shown, [&app](int dir) {
-                if (app.vitaOnly) return; // (it is the whole game here)
-                if (dir == 0) chooseVitaFolder(app);
-                else if (!app.vitaPath.empty()) app.vitaPath.clear(), app.vitaNote.clear(), saveMix(app);
+                if (app.vitaOnly) return;
+                if (dir == 0 && addOnPick) chooseVitaFolder(app);
+                else app.vitaNone = !app.vitaNone, app.vitaNote.clear(), saveMix(app);
             });
             rows.back().enabled = !app.vitaOnly && !app.androidOnly;
             rows.back().hint = app.vitaOnly ? trf("Running from the Vita copy alone: {0}", {app.vitaRoot})
-                               : !app.vitaNote.empty() ? app.vitaNote
-                               : tr("Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none");
+                : !app.vitaNote.empty() ? app.vitaNote
+                : addOnPick ? tr("Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; "
+                                 "Left / Right: on or off")
+                : tr("The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; "
+                     "Left / Right: on or off");
         }
-        { // the Android copy to take assets from (a folder holding its main.*.obb and APK; Left / Right: none)
-            std::string shown = tr("None");
-            if (!app.androidPath.empty()) {
-                std::string p = app.androidPath;
-                while (p.size() > 1 && p.back() == '/') p.pop_back();
-                shown = p.substr(p.rfind('/') + 1);
-                if (shown.size() > 18) shown = shown.substr(0, 17) + "~";
-            }
-            if (app.androidOnly) shown = tr("The game's data");
-            else if (app.androidPath != app.androidLoaded) shown = trf("{0} (next start)", {shown});
-            else if (!app.androidPath.empty() && !app.android.isOpen()) shown = trf("{0} (not found)", {shown});
+        {
+            const std::string shown = app.androidOnly ? std::string(tr("The game's data"))
+                : addOnShown(app.androidPath, app.androidFound, app.androidNone, app.androidLoaded, app.android.isOpen());
             value(tr("Android Assets"), shown, [&app](int dir) {
-                if (app.androidOnly) return; // (it is the whole game here)
-                if (dir == 0) chooseAndroidFolder(app);
-                else if (!app.androidPath.empty()) app.androidPath.clear(), app.androidNote.clear(), saveMix(app);
+                if (app.androidOnly) return;
+                if (dir == 0 && addOnPick) chooseAndroidFolder(app);
+                else app.androidNone = !app.androidNone, app.androidNote.clear(), saveMix(app);
             });
             rows.back().enabled = !app.vitaOnly && !app.androidOnly;
             rows.back().hint = app.androidOnly ? trf("Running from the Android release alone: {0}", {app.android.path()})
-                               : !app.androidNote.empty() ? app.androidNote
-                               : tr("Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art "
-                                    "only it has; Left / Right: none");
+                : app.vitaOnly ? trf("Running from the Vita copy alone: {0}", {app.vitaRoot})
+                : !app.androidNote.empty() ? app.androidNote
+                : addOnPick ? tr("Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art "
+                                 "only it has; Left / Right: on or off")
+                : tr("The Android copy in the game folder's android/ - its textures and the art only it "
+                     "has; Left / Right: on or off");
         }
         const auto speed = [&](const char* label, int* x, const char* what) { // (Off, 2x .. 5x)
             value(label, *x > 1 ? std::to_string(*x) + "x" : std::string(tr("Off")), [&app, x](int dir) {
@@ -1452,6 +1487,7 @@ void openOptions(App& app, int page) {
     const bool first = !app.optionsOpen;
     if (first) {
         app.optionsFromTitle = app.titleOpen, app.resetAsk = 0;
+        dropHeldInput(app);
         app.swapPromptTicks = 0;
         app.swapPromptReversed = false;
     }
@@ -1585,7 +1621,7 @@ void drawOptions(App& app, float, float) {
         const OptRow& row = rows[size_t(i)];
         const float y = optRowY(i - app.optionsScroll), mid = y + 12;
         const bool cursor = app.optionsRow == i;
-        const float dim = row.enabled ? a : a * 0.45f;
+        const float dim = row.enabled ? a : a * 0.85f; // (greyed, still readable)
         // (the cursor row as the Vita shows it - white, the others 0xc8 grey (the Vita: at most 0xd2), its gauge light cyan - while the keys or a
         // pad lead; under a finger or the mouse every row alike, 3.1.0's white at 0xb3: #17)
         const bool focus = !app.pointerLast, vita = r.vitaScreen();
@@ -1655,8 +1691,12 @@ void drawOptions(App& app, float, float) {
         r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 0.75f);
         r.setOrigin(r.uiX());
         m.picture(12, 0, 220, 1);
-        std::string message = app.saveImport.state == vitaimport::Session::Picking
-            ? tr("Choose the folder containing your decrypted Vita saves.") : app.saveImport.message;
+#ifdef SDL_PLATFORM_ANDROID
+        const char* picking = "Choose a .zip, .7z or .rar of the folder containing your decrypted Vita/iOS saves.";
+#else
+        const char* picking = "Choose the folder containing your decrypted Vita/iOS saves.";
+#endif
+        std::string message = app.saveImport.state == vitaimport::Session::Picking ? picking : app.saveImport.message;
         std::replace(message.begin(), message.end(), '\n', ' ');
         const auto lines = wrapText(m, message, 455, 13, 8);
         for (size_t l = 0; l < lines.size(); ++l) m.text(lines[l], 24, 234 + 16 * float(l), false, 1, 13);
@@ -1671,8 +1711,11 @@ void drawOptions(App& app, float, float) {
         std::vector<std::vector<std::string>> pages;
         if (app.resetAsk == 4) pages = {{std::string(tr("Quit the game?"))}}; // (ours: Quit Game)
         else app.systemText.message(app.resetAsk == 1 ? 57078 : app.resetAsk == 2 ? 57079 : 57060, textLanguage(app), nullptr, pages, nullptr);
+        float l = 0, t = 0, rr = 0, b = 0;
+        r.toLogical(0, 0, l, t);
+        r.toLogical(float(r.frameWidth()), float(r.frameHeight()), rr, b);
         r.setOrigin(0); // (the rows' window goes while it asks: WinDispOff(5))
-        r.fillRect(0, 0, r.screenW(), cr::Renderer::kLogicalH, 0, 0, 0, 0.75f);
+        r.fillRect(l, t, rr - l, b - t, 0, 0, 0, 0.75f);
         r.setOrigin(r.uiX());
         m.picture(12, 0, 220, 1);
         if (!pages.empty())
@@ -1700,15 +1743,16 @@ void stepOptions(App& app) {
 }
 
 
-void resetAnswer(App& app, bool yes) {
+void resetAnswer(App& app, bool yes, bool cancelled) {
     if (yes && app.resetAsk == 1) {
         app.resetAsk = 2, app.resetConfirm = 1;
         menuSound(app, se::kChoose);
         return;
     }
-    if (app.resetAsk == 4) { // Quit Game (ours, #16): Yes - the app closes, as its window's close button does
+    if (app.resetAsk == 4) { // Quit Game: Yes closes the app; No returns to the game or title
         app.resetAsk = 0;
-        menuSound(app, se::kChoose);
+        app.press = App::Press();
+        menuSound(app, cancelled ? se::kBack : se::kChoose);
         if (!yes) return;
         SDL_Event quit{};
         quit.type = SDL_EVENT_QUIT;
@@ -1733,6 +1777,64 @@ void resetAnswer(App& app, bool yes) {
     SDL_RemovePath(savePath(app, "resume.dat").c_str());
     app.game = cr::GameState();
     app.playSeconds = 0; // (prty_init_all: the play time is in the block it clears)
+}
+
+
+// Open the shared Quit Game question over the title or field. The Options row also uses resetAsk == 4.
+void openQuitAsk(App& app, bool sound) {
+    app.resetAsk = 4;
+    app.resetConfirm = 1; // No under the cursor
+    dropHeldInput(app);
+    app.press = App::Press();
+    if (sound) menuSound(app, se::kChoose);
+}
+
+void quitAskKey(App& app, SDL_Keycode key) {
+    if (app.resetAsk != 4) return;
+    switch (key) {
+    case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT:
+    case SDLK_W: case SDLK_S: case SDLK_A: case SDLK_D:
+        app.resetConfirm ^= 1;
+        menuSound(app, se::kCursor);
+        break;
+    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: case SDLK_E:
+        resetAnswer(app, app.resetConfirm == 0);
+        break;
+    case SDLK_ESCAPE: case SDLK_BACKSPACE: case SDLK_AC_BACK:
+        resetAnswer(app, false, true);
+        break;
+    default: break;
+    }
+}
+
+void quitAskClick(App& app, float px, float py) {
+    if (app.resetAsk != 4) return;
+    float lx, ly, mx, my;
+    app.renderer.toLogical(px, py, lx, ly);
+    menuPointFit(app, lx, ly, mx, my);
+    if (mx >= 336 && mx < 472 && my >= 104 && my < 144) resetAnswer(app, true);
+    else if (mx >= 336 && mx < 472 && my >= 160 && my < 200) resetAnswer(app, false);
+}
+
+// The field/title version of the same Quit question used by Options. Darken the complete window,
+// including side bars in fixed 4:3 and phone layouts.
+void drawQuitAsk(App& app) {
+    if (app.resetAsk != 4 || app.optionsOpen || !app.windowTex.id) return;
+    cr::Renderer& r = app.renderer;
+    cr::MenuPainter& m = app.menu;
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
+    float l = 0, t = 0, rr = 0, b = 0;
+    r.toLogical(0, 0, l, t);
+    r.toLogical(float(r.frameWidth()), float(r.frameHeight()), rr, b);
+    r.setOrigin(0);
+    r.fillRect(l, t, rr - l, b - t, 0, 0, 0, 0.75f);
+    r.setOrigin(r.uiX());
+    const PhoneMenu phoneMenu(app, m);
+    m.picture(12, 0, 220, 1);
+    m.text(tr("Quit the game?"), 24, 234, false, 1, 14);
+    m.plate(336, 104, 0, -1, app.resetConfirm == 0, 1, false, tr("Yes"), true);
+    m.plate(336, 160, 1, -1, app.resetConfirm == 1, 1, false, tr("No"), true);
+    r.setOrigin(r.uiX());
 }
 
 // Keys: Up/Down rows (then Back), Left/Right change, Enter activates, Q/E PgUp/PgDn pages
@@ -3603,6 +3705,7 @@ void drawFrame(App& app, bool present) {
         }
         if (app.manualOpen) drawManual(app);
     }
+    drawQuitAsk(app); // the field/title question; Options draws the same question in its own layer
     stepAchievements(app, realDt); // achievement_prc: last in gameapp_prc, over everything
     drawAchievementBanner(app);
     drawStickPointer(app); // (the port's: a controller's touch in a puzzle room)

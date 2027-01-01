@@ -6,18 +6,19 @@ plugins {
 }
 
 def sdlDir = System.getenv('SDL3_SOURCE_DIR') ?: "${rootDir}/SDL"
+def crVersion = (file("${rootDir}/../engine/CMakeLists.txt").text =~ /set\(CR_VERSION "(\d+)\.(\d+)\.(\d+)"/)[0]
 
 android {
     namespace 'local.preservation.chaosringsomega'
-    compileSdk 35
+    compileSdk 36
     if (project.hasProperty('ndkVersion')) ndkVersion project.property('ndkVersion')
 
     defaultConfig {
         applicationId 'local.preservation.chaosringsomega'
         minSdk 24
         targetSdk 35
-        versionCode 11
-        versionName '0.5.0'
+        versionCode crVersion[1].toInteger() * 10000 + crVersion[2].toInteger() * 100 + crVersion[3].toInteger()
+        versionName "${crVersion[1]}.${crVersion[2]}.${crVersion[3]}"
         ndk { abiFilters 'arm64-v8a', 'x86_64' }
         externalNativeBuild {
             cmake {

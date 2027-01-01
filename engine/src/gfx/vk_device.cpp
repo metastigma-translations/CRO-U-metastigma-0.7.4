@@ -172,6 +172,7 @@ struct UploadSlot {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     std::vector<Alloc> staging;
+    std::vector<std::pair<size_t, uint64_t>> pendingTextures; // texture slot + generation owned by this batch
     uint64_t submitOrder = 0;
     bool submitted = false;
 };
@@ -183,6 +184,7 @@ struct TextureRec {
     std::array<VkDescriptorSet, 64> sets{}; // per sampler (16+: mipmaps, 32: 2D UI stays linear)
     VkDescriptorSet outlineSet = VK_NULL_HANDLE; // compute input glyph + output storage image
     VkImageView outlineSourceView = VK_NULL_HANDLE; // refresh the compute sampler after filter changes
+    uint64_t uploadToken = 0; // distinguishes a pending upload from a later reuse of this slot
     uint32_t mips = 1;
     bool live = false;
 };
@@ -232,6 +234,7 @@ public:
         for (UploadSlot& slot : uploadSlots_) {
             for (const Alloc& a : slot.staging) freeAlloc(a);
             slot.staging.clear();
+            slot.pendingTextures.clear();
             slot.submitted = false;
         }
         pendingUploadBytes_ = 0;
@@ -346,6 +349,7 @@ public:
         if (index == textures_.size()) textures_.emplace_back();
         TextureRec& rec = textures_[index];
         rec = TextureRec();
+        rec.uploadToken = ++nextTextureToken_;
 
         VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         ii.imageType = VK_IMAGE_TYPE_2D;
@@ -425,12 +429,14 @@ public:
         }
         barrierMip(cb, rec.image, rec.mips - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
-        uploadSlots_[size_t(activeUploadSlot_)].staging.push_back(staging);
+        UploadSlot& slot = uploadSlots_[size_t(activeUploadSlot_)];
+        slot.staging.push_back(staging);
+        slot.pendingTextures.emplace_back(index, rec.uploadToken);
         pendingUploadBytes_ += bytes;
         rec.live = true;
         t.id = unsigned(index + 1);
         // Keep the staging arena bounded while retaining batched submission and fence reuse.
-        if (pendingUploadBytes_ >= kUploadBatchLimit) flushUploads();
+        if (pendingUploadBytes_ >= kUploadBatchLimit && !flushUploads()) t.id = 0;
         return t;
     }
 
@@ -455,6 +461,7 @@ public:
         if (index == textures_.size()) textures_.emplace_back();
         TextureRec& rec = textures_[index];
         rec = TextureRec();
+        rec.uploadToken = ++nextTextureToken_;
 
         const VkImageUsageFlags usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         if (!createImage(source.width, source.height, kColorFormat, usage, rec.image, rec.mem)) {
@@ -511,6 +518,7 @@ public:
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
+        uploadSlots_[size_t(activeUploadSlot_)].pendingTextures.emplace_back(index, rec.uploadToken);
         rec.live = true;
         output.id = unsigned(index + 1);
         output.width = source.width;
@@ -546,9 +554,12 @@ public:
         if (index == meshes_.size()) meshes_.emplace_back();
         MeshRec& rec = meshes_[index];
         rec = MeshRec();
-        if (!allocateBuffer(std::max<VkDeviceSize>(vertices.size(), 4), 16, rec.vertices) ||
-            !allocateBuffer(std::max<VkDeviceSize>(indices.size() * 4, 4), 16, rec.indices))
+        if (!allocateBuffer(std::max<VkDeviceSize>(vertices.size(), 4), 16, rec.vertices)) return g;
+        if (!allocateBuffer(std::max<VkDeviceSize>(indices.size() * 4, 4), 16, rec.indices)) {
+            freeAlloc(rec.vertices);
+            rec = MeshRec();
             return g;
+        }
         if (!vertices.empty())
             std::memcpy(blocks_[size_t(rec.vertices.block)].mapped + rec.vertices.offset, vertices.data(), vertices.size());
         if (!indices.empty())
@@ -611,15 +622,26 @@ public:
         }
         if (w != targetW_ || h != targetH_) {
             vkDeviceWaitIdle(device_);
+            dlss_.sizesChanged();
             destroyTarget();
-            createTarget(w, h);
+            if (!createTarget(w, h)) {
+                ++errors_;
+                // The frame fence was reset above; an empty submission makes its next wait safe.
+                VkSubmitInfo empty{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                ok(vkQueueSubmit(queue_, 1, &empty, f.fence));
+                return;
+            }
         }
         int sw = w, sh = h;
         sceneSize(w, h, sw, sh);
         if (active_ != Upscaler::Off && (sw != sceneW_ || sh != sceneH_)) {
             vkDeviceWaitIdle(device_);
             destroySceneTarget();
-            createSceneTarget(sw, sh);
+            if (!createSceneTarget(sw, sh)) {
+                active_ = Upscaler::Off;
+                ++errors_;
+                sw = w, sh = h; // this frame falls back to the ordinary full-size pass
+            }
             historyReset_ = true;
         }
         if (active_ == Upscaler::Fsr3 && fsr_.needsResize(sw, sh, w, h)) {
@@ -877,6 +899,7 @@ public:
     void setUpscaler(const UpscaleSettings& s) override {
         const bool hadScenePipelines = scenePipelinesEnabled();
         const bool requestedScenePipelines = s.mode != Upscaler::Off && upscalerProblem(s.mode).empty();
+        if (s.ratio != upscale_.ratio) dlss_.sizesChanged();
         if (s.mode != upscale_.mode || s.ratio != upscale_.ratio) historyReset_ = true;
         upscale_ = s;
         if (requestedScenePipelines && !createSceneQuadPipelines()) {
@@ -964,7 +987,25 @@ public:
                     VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
         }
-        ok(vkEndCommandBuffer(cmd_));
+        auto discardFrame = [&] {
+            // A refused frame must not strand its reset fence or leave an acquired image tied to this swapchain.
+            VkSubmitInfo empty{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            const VkPipelineStageFlags allStages = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+            if (image != UINT32_MAX) {
+                empty.waitSemaphoreCount = 1;
+                empty.pWaitSemaphores = &f.acquired;
+                empty.pWaitDstStageMask = &allStages;
+                swapchainDirty_ = true;
+            }
+            ok(vkQueueSubmit(queue_, 1, &empty, f.fence));
+            image = UINT32_MAX;
+            cmd_ = VK_NULL_HANDLE;
+            haveFrame_ = false;
+        };
+        if (!ok(vkEndCommandBuffer(cmd_))) {
+            discardFrame();
+            return;
+        }
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
         si.commandBufferCount = 1;
@@ -976,7 +1017,10 @@ public:
             si.signalSemaphoreCount = 1;
             si.pSignalSemaphores = &presentSems_[image];
         }
-        ok(vkQueueSubmit(queue_, 1, &si, f.fence));
+        if (!ok(vkQueueSubmit(queue_, 1, &si, f.fence))) {
+            discardFrame();
+            return;
+        }
         if (image != UINT32_MAX) {
             VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
             pi.waitSemaphoreCount = 1;
@@ -1039,7 +1083,8 @@ public:
         VkBuffer buf;
         VkDeviceSize off;
         if (!ringWrite(v, sizeof(float) * 24, buf, off)) return;
-        bind(quadAdditive_ ? (inScene_ ? sceneQuadAddPipeline_ : quadAddPipeline_) : inScene_ ? sceneQuadPipeline_ : quadPipeline_);
+        if (!bind(quadAdditive_ ? (inScene_ ? sceneQuadAddPipeline_ : quadAddPipeline_) : inScene_ ? sceneQuadPipeline_ : quadPipeline_))
+            return;
         vkCmdSetCullMode(cmd_, VK_CULL_MODE_NONE);
         vkCmdSetFrontFace(cmd_, VK_FRONT_FACE_COUNTER_CLOCKWISE);
         vkCmdSetDepthTestEnable(cmd_, VK_FALSE);
@@ -1049,7 +1094,7 @@ public:
         toVulkanClip(proj, pc.base.matrix);
         std::memcpy(pc.base.color, rgba, sizeof pc.base.color);
         pushConstants(pc);
-        bindTexture(tex.id - 1, 15 | 32); // clamp, linear; don't apply the world's Sharp / LOD-bias settings to UI
+        if (!bindTexture(tex.id - 1, 15 | 32)) return; // clamp, linear; don't apply the world's Sharp / LOD-bias settings to UI
         vkCmdBindVertexBuffers(cmd_, 0, 1, &buf, &off);
         vkCmdDraw(cmd_, 6, 1, 0, 0);
     }
@@ -1071,7 +1116,7 @@ public:
             voff = rec.dynOffset;
         }
         const uint32_t key = meshPipelineKey(st, colorWrite_, inScene_);
-        bind(meshPipeline(key));
+        if (!bind(meshPipeline(key))) return;
         vkCmdSetCullMode(cmd_, st.cull == 0 ? VK_CULL_MODE_NONE : st.cull == 1 ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT);
         vkCmdSetFrontFace(cmd_, VK_FRONT_FACE_COUNTER_CLOCKWISE);
         vkCmdSetDepthTestEnable(cmd_, st.depthTest ? VK_TRUE : VK_FALSE);
@@ -1116,8 +1161,9 @@ public:
         const bool textured = tex && tex->id && tex->id <= textures_.size() && textures_[tex->id - 1].image;
         const unsigned samplerBits = (st.clampS ? 1u : 0u) | (st.clampT ? 2u : 0u) | (st.minLinear ? 4u : 0u) |
                                      (st.magLinear ? 8u : 0u);
-        bindTexture(textured ? tex->id - 1 : white_.id - 1, textured ? samplerBits : 15);
-        bindTexture(second ? sh.tex2->id - 1 : white_.id - 1, second ? (samplerBits & ~3u) : 15, 1); // (repeating)
+        if (!bindTexture(textured ? tex->id - 1 : white_.id - 1, textured ? samplerBits : 15) ||
+            !bindTexture(second ? sh.tex2->id - 1 : white_.id - 1, second ? (samplerBits & ~3u) : 15, 1)) // (repeating)
+            return;
         const VkBuffer bufs[2] = {vb, prevBuf};
         const VkDeviceSize offs[2] = {voff, prevOff};
         vkCmdBindVertexBuffers(cmd_, 0, inScene_ ? 2 : 1, bufs, offs);
@@ -1164,6 +1210,15 @@ public:
         region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
         region.imageExtent = {uint32_t(w), uint32_t(h), 1};
         vkCmdCopyImageToBuffer(cb, colorImage_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback_.buffer, 1, &region);
+        // The transfer write must be made visible to the host before mapped readback.
+        VkBufferMemoryBarrier hb{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
+        hb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        hb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        hb.srcQueueFamilyIndex = hb.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        hb.buffer = readback_.buffer;
+        hb.size = VK_WHOLE_SIZE;
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                             0, 0, nullptr, 1, &hb, 0, nullptr);
         if (!endOneTime(cb)) return false;
         rgba.assign(readback_.mapped, readback_.mapped + bytes);
         return true;
@@ -1193,8 +1248,10 @@ public:
     // next frame: pipelines and target are rebuilt)
     void setSamples(int n) override {
         int want = 1;
+        const VkSampleCountFlags supported =
+            props_.limits.framebufferColorSampleCounts & props_.limits.framebufferDepthSampleCounts;
         for (int k : {2, 4, 8})
-            if (n >= k && k <= maxSamples()) want = k;
+            if (n >= k && (supported & VkSampleCountFlags(k))) want = k;
         wantSamples_ = want;
     }
 
@@ -1250,6 +1307,7 @@ private:
         // (MoltenVK: each vkQueueSubmit committed to its Metal queue before it returns - the order
         // MetalFX's scaler, committed between two, relies on)
         setenv("MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS", "1", 1);
+        ci.pNext = MetalFx::instanceExportInfo();
 #endif
 #if defined(__linux__) && !defined(__ANDROID__)
         // (RADV, Mesa's AMD driver: no DCC compression on storage images, a driconf option read at
@@ -1758,7 +1816,7 @@ private:
         rci.colorAttachmentCount = scene ? 3 : 1;
         rci.pColorAttachmentFormats = colorFormats;
         rci.depthAttachmentFormat = depthFormat_;
-        if (depthAspect_ & VK_IMAGE_ASPECT_STENCIL_BIT) rci.stencilAttachmentFormat = depthFormat_;
+        // Depth-only rendering passes do not provide a stencil attachment, even for D24S8.
         VkGraphicsPipelineCreateInfo pi{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
         pi.pNext = &rci;
         pi.stageCount = 2;
@@ -1968,8 +2026,9 @@ private:
         return p;
     }
 
-    void bind(VkPipeline p) {
-        if (p == bound_ || !p) return;
+    bool bind(VkPipeline p) {
+        if (!p) return false;
+        if (p == bound_) return true;
         vkCmdBindPipeline(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
         bound_ = p;
         const VkPipelineLayout layout = inScene_ ? sceneLayout_ : layout_;
@@ -1977,6 +2036,7 @@ private:
             boundLayout_ = layout;
             boundSet_[0] = boundSet_[1] = VK_NULL_HANDLE;
         }
+        return true;
     }
 
     void setFiltering(const TextureFiltering& f) override { filteringWanted_ = f; }
@@ -1985,10 +2045,18 @@ private:
     // rewritten), once the GPU is done with the old ones
     void applyFiltering() {
         if (filteringWanted_ == filtering_ || !device_) return;
+        std::array<VkSampler, 64> fresh{};
+        if (!createSamplers(filteringWanted_, fresh)) {
+            for (VkSampler smp : fresh)
+                if (smp) vkDestroySampler(device_, smp, nullptr);
+            return; // keep the current samplers/settings and retry next frame
+        }
         vkDeviceWaitIdle(device_);
-        for (VkSampler& smp : samplers_) vkDestroySampler(device_, smp, nullptr), smp = VK_NULL_HANDLE;
+        for (unsigned bits = 0; bits < fresh.size(); ++bits) {
+            if (samplers_[bits]) vkDestroySampler(device_, samplers_[bits], nullptr);
+            samplers_[bits] = fresh[bits];
+        }
         filtering_ = filteringWanted_;
-        if (!createSamplers()) return;
         for (TextureRec& t : textures_) {
             for (size_t bits = 0; bits < t.sets.size(); ++bits) {
                 if (!t.sets[bits] || !t.view) continue;
@@ -2015,7 +2083,9 @@ private:
 
     // Samplers by bits: 1 clamp S, 2 clamp T, 4 linear min, 8 linear mag, 16 mipmaps (HD),
     // 32: 2D UI - keep its linear magnification and don't apply the world's filtering bias.
-    bool createSamplers() {
+    bool createSamplers() { return createSamplers(filtering_, samplers_); }
+
+    bool createSamplers(const TextureFiltering& filtering, std::array<VkSampler, 64>& out) {
         for (unsigned bits = 0; bits < 64; ++bits) {
             VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
             si.magFilter = (bits & 8) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST;
@@ -2026,20 +2096,20 @@ private:
             si.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
             si.maxLod = (bits & 16) ? VK_LOD_CLAMP_NONE : 0.0f;
             if ((bits & 16) && !(bits & 32)) { // the options' anisotropy / Sharp / LOD bias: world textures only
-                const float aniso = std::min(float(filtering_.anisotropy), anisotropy_);
+                const float aniso = std::min(float(filtering.anisotropy), anisotropy_);
                 if (aniso > 1.0f) si.anisotropyEnable = VK_TRUE, si.maxAnisotropy = aniso; // (sharp at an angle)
-                if (filtering_.sharp) si.magFilter = VK_FILTER_NEAREST;
-                si.mipLodBias = filtering_.lodBias;
+                if (filtering.sharp) si.magFilter = VK_FILTER_NEAREST;
+                si.mipLodBias = filtering.lodBias;
             }
-            if (!ok(vkCreateSampler(device_, &si, nullptr, &samplers_[bits]))) return false;
+            if (!ok(vkCreateSampler(device_, &si, nullptr, &out[bits]))) return false;
         }
         return true;
     }
 
-    void bindTexture(unsigned index, unsigned samplerBits, unsigned unit = 0) {
-        if (index >= textures_.size()) return;
+    bool bindTexture(unsigned index, unsigned samplerBits, unsigned unit = 0) {
+        if (index >= textures_.size()) return false;
         TextureRec& t = textures_[index];
-        if (!t.image) return;
+        if (!t.image) return false;
         samplerBits = (samplerBits & (15u | 32u)) | (t.mips > 1 ? 16u : 0u);
         VkDescriptorSet& set = t.sets[samplerBits];
         if (!set) {
@@ -2047,7 +2117,10 @@ private:
             ai.descriptorPool = pool_;
             ai.descriptorSetCount = 1;
             ai.pSetLayouts = &setLayout_;
-            if (!ok(vkAllocateDescriptorSets(device_, &ai, &set))) return;
+            if (!ok(vkAllocateDescriptorSets(device_, &ai, &set))) {
+                set = VK_NULL_HANDLE;
+                return false;
+            }
             VkDescriptorImageInfo ii{samplers_[samplerBits], t.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
             w.dstSet = set;
@@ -2060,6 +2133,7 @@ private:
             vkCmdBindDescriptorSets(cmd_, VK_PIPELINE_BIND_POINT_GRAPHICS, boundLayout_, unit, 1, &set, 0, nullptr);
             boundSet_[unit] = set;
         }
+        return true;
     }
 
     bool createFrames() {
@@ -2097,14 +2171,20 @@ private:
         if (start + bytes > f.ringSize) {
             VkDeviceSize size = f.ringSize;
             while (size < start + bytes) size *= 2;
+            // Build the replacement before retiring the ring that recorded draws still reference.
+            VkBuffer newBuf = VK_NULL_HANDLE;
+            VkDeviceMemory newMem = VK_NULL_HANDLE;
+            uint8_t* newMapped = nullptr;
+            if (!createHostBuffer(size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, newBuf, newMem, newMapped)) return false;
             const VkBuffer oldBuf = f.ring;
             const VkDeviceMemory oldMem = f.ringMemory;
-            later([this, oldBuf, oldMem] {
-                vkDestroyBuffer(device_, oldBuf, nullptr);
-                vkFreeMemory(device_, oldMem, nullptr);
+            if (oldBuf || oldMem) later([this, oldBuf, oldMem] {
+                if (oldBuf) vkDestroyBuffer(device_, oldBuf, nullptr);
+                if (oldMem) vkFreeMemory(device_, oldMem, nullptr);
             });
-            // The draws already recorded this frame keep the old buffer (freed after the frame)
-            if (!createHostBuffer(size, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, f.ring, f.ringMemory, f.ringMapped)) return false;
+            f.ring = newBuf;
+            f.ringMemory = newMem;
+            f.ringMapped = newMapped;
             f.ringSize = size;
             f.ringUsed = 0;
             return ringWrite(data, bytes, buf, off);
@@ -2125,20 +2205,33 @@ private:
     }
 
     bool createHostBuffer(VkDeviceSize size, VkBufferUsageFlags usage, VkBuffer& buf, VkDeviceMemory& mem, uint8_t*& mapped) {
+        buf = VK_NULL_HANDLE;
+        mem = VK_NULL_HANDLE;
+        mapped = nullptr;
+        auto undo = [&] {
+            // Destroy the buffer before freeing memory that may already have been bound to it.
+            if (buf) vkDestroyBuffer(device_, buf, nullptr);
+            if (mem) vkFreeMemory(device_, mem, nullptr);
+            buf = VK_NULL_HANDLE;
+            mem = VK_NULL_HANDLE;
+            mapped = nullptr;
+            return false;
+        };
         VkBufferCreateInfo bi{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         bi.size = size;
         bi.usage = usage;
-        if (!ok(vkCreateBuffer(device_, &bi, nullptr, &buf))) return false;
+        if (!ok(vkCreateBuffer(device_, &bi, nullptr, &buf))) return undo();
         VkMemoryRequirements req;
         vkGetBufferMemoryRequirements(device_, buf, &req);
         const int type = findType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        if (type < 0) return undo();
         VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
         ai.allocationSize = req.size;
         ai.memoryTypeIndex = uint32_t(type);
-        if (type < 0 || !ok(vkAllocateMemory(device_, &ai, nullptr, &mem))) return false;
-        vkBindBufferMemory(device_, buf, mem, 0);
+        if (!ok(vkAllocateMemory(device_, &ai, nullptr, &mem))) return undo();
+        if (!ok(vkBindBufferMemory(device_, buf, mem, 0))) return undo();
         void* p = nullptr;
-        if (!ok(vkMapMemory(device_, mem, 0, VK_WHOLE_SIZE, 0, &p))) return false;
+        if (!ok(vkMapMemory(device_, mem, 0, VK_WHOLE_SIZE, 0, &p))) return undo();
         mapped = static_cast<uint8_t*>(p);
         return true;
     }
@@ -2205,6 +2298,18 @@ private:
         if (t.image) vkDestroyImage(device_, t.image, nullptr);
         freeAlloc(t.mem);
         t = TextureRec();
+    }
+
+    void rollbackUploadSlot(UploadSlot& slot) {
+        for (const auto& pending : slot.pendingTextures) {
+            const size_t index = pending.first;
+            const uint64_t token = pending.second;
+            if (index < textures_.size() && textures_[index].uploadToken == token)
+                freeTexture(textures_[index]);
+        }
+        slot.pendingTextures.clear();
+        for (const Alloc& a : slot.staging) freeAlloc(a);
+        slot.staging.clear();
     }
 
     void later(std::function<void()> f) { deletions_.push_back({serial_, std::move(f)}); }
@@ -2278,6 +2383,7 @@ private:
         }
         for (const Alloc& a : slot.staging) freeAlloc(a);
         slot.staging.clear();
+        slot.pendingTextures.clear();
         slot.submitted = false;
         slot.submitOrder = 0;
         return true;
@@ -2337,6 +2443,8 @@ private:
         if (!ok(vkEndCommandBuffer(slot.cmd))) {
             uploadBatchFailed_ = true;
             SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan texture upload command buffer could not end");
+            rollbackUploadSlot(slot);
+            pendingUploadBytes_ = 0;
             return false;
         }
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -2346,12 +2454,15 @@ private:
             !ok(vkQueueSubmit(queue_, 1, &si, slot.fence))) {
             uploadBatchFailed_ = true;
             SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan texture upload batch submit failed");
+            rollbackUploadSlot(slot);
+            pendingUploadBytes_ = 0;
             return false;
         }
         // Upload and frame work use one queue: transfer barriers make copied images
         // visible to fragment shaders in subsequently submitted frames.
         slot.submitted = true;
         slot.submitOrder = ++uploadSubmitOrder_;
+        slot.pendingTextures.clear(); // the submitted batch now owns valid GPU resources
         pendingUploadBytes_ = 0;
         return true;
     }
@@ -2393,23 +2504,31 @@ private:
                ok(vkBindImageMemory(device_, image, blocks_[size_t(mem.block)].memory, mem.offset));
     }
 
-    void createTarget(int w, int h) {
+    bool createTarget(int w, int h) {
+        haveFrame_ = false;
+        // The frame: also written by the upscalers (storage) or a stretched scene (transfer)
+        bool made =
+            createImage(w, h, kColorFormat,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                            VK_IMAGE_USAGE_TRANSFER_DST_BIT | (upscaleCaps_ ? VK_IMAGE_USAGE_STORAGE_BIT : 0),
+                        colorImage_, colorMem_) &&
+            (colorView_ = makeView(colorImage_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT)) != VK_NULL_HANDLE;
+        if (made && samples_ > 1)
+            made = createImage(w, h, kColorFormat,
+                               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+                               msColorImage_, msColorMem_, samples_) &&
+                   (msColorView_ = makeView(msColorImage_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT)) != VK_NULL_HANDLE;
+        if (made)
+            made = createImage(w, h, depthFormat_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, depthImage_, depthMem_,
+                               samples_) &&
+                   (depthView_ = makeView(depthImage_, depthFormat_, depthAspect_ & VK_IMAGE_ASPECT_DEPTH_BIT)) != VK_NULL_HANDLE;
+        if (!made) {
+            destroyTarget();
+            return false;
+        }
         targetW_ = w;
         targetH_ = h;
-        // The frame: also written by the upscalers (storage) or a stretched scene (transfer)
-        createImage(w, h, kColorFormat,
-                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                        VK_IMAGE_USAGE_TRANSFER_DST_BIT | (upscaleCaps_ ? VK_IMAGE_USAGE_STORAGE_BIT : 0),
-                    colorImage_, colorMem_);
-        colorView_ = makeView(colorImage_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-        if (samples_ > 1) {
-            createImage(w, h, kColorFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
-                        msColorImage_, msColorMem_, samples_);
-            msColorView_ = makeView(msColorImage_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-        }
-        createImage(w, h, depthFormat_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, depthImage_, depthMem_, samples_);
-        depthView_ = makeView(depthImage_, depthFormat_, depthAspect_ & VK_IMAGE_ASPECT_DEPTH_BIT);
-        haveFrame_ = false;
+        return true;
     }
 
     void destroyTarget() {
@@ -2431,19 +2550,25 @@ private:
         targetW_ = targetH_ = 0;
     }
 
-    void createSceneTarget(int w, int h) {
+    bool createSceneTarget(int w, int h) {
+        const VkImageUsageFlags use = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        const bool made =
+            createImage(w, h, kColorFormat, use | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, sceneColor_, sceneColorMem_) &&
+            createImage(w, h, kMotionFormat, use, sceneMotion_, sceneMotionMem_) &&
+            createImage(w, h, kReactiveFormat, use, sceneReactive_, sceneReactiveMem_) &&
+            createImage(w, h, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        sceneDepth_, sceneDepthMem_) &&
+            (sceneColorView_ = makeView(sceneColor_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT)) != VK_NULL_HANDLE &&
+            (sceneMotionView_ = makeView(sceneMotion_, kMotionFormat, VK_IMAGE_ASPECT_COLOR_BIT)) != VK_NULL_HANDLE &&
+            (sceneReactiveView_ = makeView(sceneReactive_, kReactiveFormat, VK_IMAGE_ASPECT_COLOR_BIT)) != VK_NULL_HANDLE &&
+            (sceneDepthView_ = makeView(sceneDepth_, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT)) != VK_NULL_HANDLE;
+        if (!made) {
+            destroySceneTarget();
+            return false;
+        }
         sceneW_ = w;
         sceneH_ = h;
-        const VkImageUsageFlags use = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        createImage(w, h, kColorFormat, use | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, sceneColor_, sceneColorMem_);
-        createImage(w, h, kMotionFormat, use, sceneMotion_, sceneMotionMem_);
-        createImage(w, h, kReactiveFormat, use, sceneReactive_, sceneReactiveMem_);
-        createImage(w, h, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                    sceneDepth_, sceneDepthMem_);
-        sceneColorView_ = makeView(sceneColor_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-        sceneMotionView_ = makeView(sceneMotion_, kMotionFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-        sceneReactiveView_ = makeView(sceneReactive_, kReactiveFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-        sceneDepthView_ = makeView(sceneDepth_, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        return true;
     }
 
     void destroySceneTarget() {
@@ -2465,7 +2590,11 @@ private:
     void createSwapchain() {
         vkDeviceWaitIdle(device_);
         VkSurfaceCapabilitiesKHR caps;
-        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu_, surface_, &caps);
+        if (const VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu_, surface_, &caps); r != VK_SUCCESS) {
+            if (r == VK_ERROR_SURFACE_LOST_KHR) surfaceStale_ = true;
+            else ok(r);
+            return;
+        }
         int w = 0, h = 0;
         SDL_GetWindowSizeInPixels(window_, &w, &h);
         VkExtent2D extent = caps.currentExtent;
@@ -2512,10 +2641,23 @@ private:
         ci.clipped = VK_TRUE;
         ci.oldSwapchain = swapchain_;
         VkSwapchainKHR sc = VK_NULL_HANDLE;
-        if (!ok(vkCreateSwapchainKHR(device_, &ci, nullptr, &sc))) return;
+        if (!ok(vkCreateSwapchainKHR(device_, &ci, nullptr, &sc))) {
+            // The old swapchain must not be reused after a failed replacement attempt.
+            destroySwapchain();
+            return;
+        }
         destroySwapchain();
         swapchain_ = sc;
         swapExtent_ = extent;
+        { // Log only when the effective swapchain changes, useful for diagnosing mobile black screens.
+            static VkExtent2D logged{};
+            static uint32_t loggedTransform = 0;
+            if (extent.width != logged.width || extent.height != logged.height || uint32_t(caps.currentTransform) != loggedTransform) {
+                logged = extent, loggedTransform = uint32_t(caps.currentTransform);
+                SDL_Log("vulkan: swapchain %ux%u (window %dx%d px), transform %u, present mode %d", extent.width, extent.height, w, h,
+                        loggedTransform, int(mode));
+            }
+        }
         vkGetSwapchainImagesKHR(device_, swapchain_, &n, nullptr);
         swapImages_.resize(n);
         vkGetSwapchainImagesKHR(device_, swapchain_, &n, swapImages_.data());
@@ -2533,15 +2675,17 @@ private:
     // The window's surface anew (back from the background, or VK_ERROR_SURFACE_LOST_KHR): the swapchain on
     // it first, then the surface from SDL again; the next present makes a swapchain on the new one
     void recreateSurface() {
-        surfaceStale_ = false;
+        const bool retrying = surface_ == VK_NULL_HANDLE;
         vkDeviceWaitIdle(device_);
         destroySwapchain();
         if (surface_) SDL_Vulkan_DestroySurface(instance_, surface_, nullptr);
         surface_ = VK_NULL_HANDLE;
         if (!SDL_Vulkan_CreateSurface(window_, instance_, nullptr, &surface_)) {
-            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan surface again: %s", SDL_GetError());
+            if (!retrying) SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan surface again: %s", SDL_GetError());
             surface_ = VK_NULL_HANDLE;
+            return; // still stale: the next frame retries without waiting for another lifecycle event
         }
+        surfaceStale_ = false;
         swapchainDirty_ = true;
         SDL_Log("vulkan: the window's surface made again");
     }
@@ -2608,6 +2752,7 @@ private:
     TextureFiltering filtering_, filteringWanted_; // (the samplers', the options')
     std::vector<Block> blocks_;
     std::vector<TextureRec> textures_;
+    uint64_t nextTextureToken_ = 0;
     std::vector<MeshRec> meshes_;
     std::vector<std::pair<uint64_t, std::function<void()>>> deletions_;
     std::array<Frame, kFrames> frames_{};

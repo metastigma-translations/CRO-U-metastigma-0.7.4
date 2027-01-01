@@ -337,6 +337,14 @@ msgid "Graphics"
 msgstr "Graphismes"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "Importé, mais {0} n'a pas pu être remplacé."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "Vérifiez le dossier des sauvegardes, puis importez à nouveau."
+
+#: src/app/scene_fx.cpp
 msgid "Japanese"
 msgstr ""
 
@@ -368,8 +376,14 @@ msgid ""
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Importer sauv. Vita"
+msgid "Choose Archive"
+msgstr "Choisir une archive"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr ""
+"Choisir l'export déchiffré des sauvegardes Vita/iOS en .zip, .7z ou .rar. Les sauvegardes existantes seront mises de côté."
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -377,9 +391,13 @@ msgstr "Parcourir"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
 msgstr ""
-"Choisir l'export déchiffré des sauvegardes Vita. Les sauvegardes existantes seront mises de côté."
+"Choisir l'export déchiffré des sauvegardes Vita/iOS. Les sauvegardes existantes seront mises de côté."
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita/iOS Saves"
+msgstr "Importer sauv. Vita/iOS"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -390,16 +408,16 @@ msgid "None"
 msgstr "Aucune"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "Données du jeu"
-
-#: src/app/scene_fx.cpp
 msgid "{0} (next start)"
 msgstr "{0} (au redémarrage)"
 
 #: src/app/scene_fx.cpp
 msgid "{0} (not found)"
 msgstr "{0} (introuvable)"
+
+#: src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "Données du jeu"
 
 #: src/app/scene_fx.cpp
 msgid "Vita Assets"
@@ -411,9 +429,15 @@ msgstr "Jeu lancé depuis la seule copie Vita : {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none"
+"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: on or off"
 msgstr ""
-"Entrée : dossier PCSG00499 de la copie Vita (textures, voix, musique, scripts) ; Gauche / Droite : aucune"
+"Entrée : dossier PCSG00499 de la copie Vita (textures, voix, musique, scripts) ; Gauche / Droite : activer ou désactiver"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr ""
+"La copie Vita dans vita/ du dossier du jeu (textures, voix, musique, scripts) ; Gauche / Droite : activer ou désactiver"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -425,9 +449,15 @@ msgstr "Jeu lancé depuis la seule version Android : {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
 msgstr ""
-"Entrée : dossier avec main.*.obb et l'APK de la copie Android (textures, images propres) ; Gauche / Droite : aucune"
+"Entrée : dossier avec main.*.obb et l'APK de la copie Android (textures, images propres) ; Gauche / Droite : activer ou désactiver"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr ""
+"La copie Android dans android/ du dossier du jeu (textures, images propres) ; Gauche / Droite : activer ou désactiver"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -821,10 +851,6 @@ msgid "Up/Down  Left/Right  Enter  Q/E or PgUp/PgDn: page  Esc: back"
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Choose the folder containing your decrypted Vita saves."
-msgstr ""
-
-#: src/app/scene_fx.cpp
 msgid "Quit the game?"
 msgstr "Quitter le jeu ?"
 
@@ -849,12 +875,12 @@ msgid "Any file"
 msgstr "Tout fichier"
 
 #: src/platform/setup.cpp
-msgid "can't be read"
-msgstr "illisible"
-
-#: src/platform/setup.cpp
 msgid "not a zip (no central directory) - an .ipa is one"
 msgstr "pas un zip (aucun répertoire central), or un .ipa en est un"
+
+#: src/platform/setup.cpp
+msgid "can't be read"
+msgstr "illisible"
 
 #: src/platform/setup.cpp
 msgid "its directory is past its end"
@@ -905,6 +931,10 @@ msgstr "impossible à ouvrir"
 #: src/platform/setup.cpp
 msgid "no Payload/<name>.app in it - not an iOS app"
 msgstr "aucun Payload/<name>.app dedans : ce n'est pas une app iOS"
+
+#: src/platform/setup.cpp
+msgid "not an iOS app"
+msgstr "ce n’est pas une app iOS"
 
 #: src/platform/setup.cpp
 msgid "{0}: can't be made"
@@ -1001,6 +1031,12 @@ msgstr "compilé sans zlib"
 #: src/platform/setup.cpp
 msgid "this build can't decrypt the Vita's programs"
 msgstr "cette compilation ne peut pas déchiffrer les programmes de la Vita"
+
+#: src/platform/setup.cpp
+msgid ""
+"Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
+msgstr ""
+"Un autre portage de Chaos Rings configure la trilogie Vita dans ce dossier. Attendez la fin de l’opération, puis réessayez."
 
 #: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"
@@ -1448,6 +1484,10 @@ msgstr "Importer maintenant ?"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "Échec de l'importation : {0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "Impossible d'ouvrir le sélecteur de fichier : {0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"

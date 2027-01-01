@@ -118,7 +118,7 @@ int main() {
     cr::computeBlendedLocalPoses(sk, &loop, 4.5f, &loop, 0.0f, 0.5f, p, 1.0f, 4.0f, -1.0f, -1.0f);
     bad += !near(p[0].t[0], 0.75f); // source track evaluates 4.5 as loop frame 1.5
 
-    // j010.bin built-in action 9, segment/node 52, authored frames 4 and 5.
+    // j010.bin action 9, node 52: frames 4 and 5 switch to an equivalent Euler branch.
     // The file changes Euler branch: endpoint orientations differ by only ~7.1 degrees,
     // but component-wise interpolation takes a near-180-degree detour without branch selection.
     cr::Action j010Action;
@@ -198,6 +198,9 @@ int main() {
     // During a change, the incoming action's loop range is applied independently of the old pose.
     cr::computeBlendedLocalPoses(sk, &loop, 3.5f, &loop, 4.5f, 0.5f, p, -1.0f, -1.0f, 1.0f, 4.0f);
     bad += !near(p[0].t[0], 2.5f);
+    float frameA[4] = {}, frameB[4] = {}, frameFrac = 0.0f;
+    const int sampled = cr::sampleTrackFrames(move, 3.5f, 1.0f, 4.0f, frameA, frameB, frameFrac);
+    bad += sampled != 2 || !near(frameA[0], 3.0f) || !near(frameB[0], 1.0f) || !near(frameFrac, 0.5f);
 
     // A skinned mesh without a Figure attachment uses model-root space (identity), not a rigid pose.
     cr::Skeleton rootSkin;
@@ -238,7 +241,11 @@ int main() {
     cr::computeWorld(rootSkin, &boneMove, 2.0f, rootWorld);
     cr::skinMesh(rootSkinModel, rootSkinnedMesh, rootWorld, rootPose);
     bad += rootPose.size() != 3 || !near(rootPose[0], 2.0f);
+    cr::Mesh malformedIndex = rootSkinnedMesh;
+    malformedIndex.posOf = {99};
+    cr::skinMesh(rootSkinModel, malformedIndex, rootWorld, rootPose);
+    bad += rootPose.size() != 3 || !near(rootPose[0], 0.0f) || !near(rootPose[1], 0.0f) || !near(rootPose[2], 0.0f);
 
-    std::printf("pose blend: weighted sum, slerp, sub-frame changes, loop boundary, empty tail; %d problems\n", bad);
+    std::printf("pose blend: weighted sum, quaternion sample interpolation, loop boundary, root skinning and bad-index guard; %d problems\n", bad);
     return bad ? 1 : 0;
 }

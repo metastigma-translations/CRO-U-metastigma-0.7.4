@@ -36,6 +36,11 @@ bool parseMca(const uint8_t* data, size_t size, size_t pos, std::vector<Action>&
 
 // Evaluates a track at `time` into out[comps]. Returns false if the result is unusable.
 bool evaluateTrack(const Track& track, float time, float* out);
+// Samples the adjacent whole frames around a time. Returns 2 when both are available (with frac
+// between them), 1 when only a single sample is usable, or 0 when neither is usable. At a loop
+// boundary, b is sampled at loopStart rather than in the non-looping continuation.
+int sampleTrackFrames(const Track& track, float time, float loopStart, float loopEnd,
+                      float* a, float* b, float& frac);
 // As above, but interpolates the last loop frame toward loopStart instead of sampling the
 // non-looping continuation after loopEnd. Times at or beyond loopEnd wrap into the loop.
 bool evaluateTrackLooped(const Track& track, float time, float loopStart, float loopEnd, float* out);

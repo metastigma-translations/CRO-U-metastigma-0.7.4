@@ -72,7 +72,9 @@ bool parseAction(Reader& r, Action& act, std::string& err) {
     r.u8();
     r.u8();
     const int nSegments = r.u16();
-    if (!r.ok) { err = "truncated action header"; return false; }
+    // The fixed header is 33 bytes. A record size of 16..32 would otherwise put r.pos
+    // beyond end and make end - r.pos below underflow into an apparently huge segment reader.
+    if (!r.ok || r.pos > end) { err = "truncated action header"; return false; }
 
     std::vector<uint8_t> buf;
     Reader s{nullptr, 0};
@@ -252,29 +254,38 @@ bool evaluateTrack(const Track& tr, float time, float* out) {
     return true;
 }
 
-// The battle's loop end is exclusive. Between its last frame and that boundary the next
-// sample is loopStart, not the next key in the action's non-looping tail. This keeps wings,
-// weapons and other keyed parts continuous at loop boundaries.
-bool evaluateTrackLooped(const Track& tr, float time, float loopStart, float loopEnd, float* out) {
-    if (!(loopEnd > loopStart) || tr.comps > 4) return evaluateTrack(tr, time, out);
-    const float span = loopEnd - loopStart;
-    if (time >= loopEnd) {
+int sampleTrackFrames(const Track& tr, float time, float loopStart, float loopEnd,
+                      float* a, float* b, float& frac) {
+    frac = 0.0f;
+    const bool looped = loopEnd > loopStart && tr.comps <= 4;
+    if (looped && time >= loopEnd) {
+        const float span = loopEnd - loopStart;
         float offset = std::fmod(time - loopStart, span);
-        if (offset < 0) offset += span;
+        if (offset < 0.0f) offset += span;
         time = loopStart + offset;
     }
-    if (time < loopStart) return evaluateTrack(tr, time, out);
+    const float whole = std::floor(time), f = time - whole;
+    if (f < 1e-4f || f > 1.0f - 1e-4f || tr.comps > 4)
+        return evaluateAt(tr, std::round(time), a) ? 1 : 0;
 
-    const float whole = std::floor(time), frac = time - whole;
-    if (frac < 1e-4f || frac > 1 - 1e-4f) return evaluateAt(tr, std::round(time), out);
-
-    float a[4], b[4];
-    if (!evaluateAt(tr, whole, a)) return evaluateTrack(tr, time, out);
+    const bool inLoop = looped && time >= loopStart;
     float next = whole + 1.0f;
-    if (next >= loopEnd) next = loopStart + (next - loopEnd);
-    if (!evaluateAt(tr, next, b)) return evaluateTrack(tr, time, out);
-    interpolateSamples(tr, a, b, frac, out);
-    return true;
+    if (inLoop && next >= loopEnd) next = loopStart + (next - loopEnd);
+    if (!evaluateAt(tr, whole, a) || !evaluateAt(tr, next, b)) {
+        if (inLoop) return sampleTrackFrames(tr, time, -1.0f, -1.0f, a, b, frac);
+        return evaluateAt(tr, time, a) ? 1 : 0;
+    }
+    frac = f;
+    return 2;
+}
+
+// The battle's loop end is exclusive. Between its last frame and that boundary the next
+// sample is loopStart, not the next key in the action's non-looping tail.
+bool evaluateTrackLooped(const Track& tr, float time, float loopStart, float loopEnd, float* out) {
+    float b[4], frac = 0.0f;
+    const int count = sampleTrackFrames(tr, time, loopStart, loopEnd, out, b, frac);
+    if (count == 2) interpolateSamples(tr, out, b, frac, out);
+    return count > 0;
 }
 
 } // namespace cr

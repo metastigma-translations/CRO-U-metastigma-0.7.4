@@ -20,7 +20,15 @@
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include "app/app.hpp"
+#include "platform/atomic_file.hpp"
 #include <SDL3/SDL_main.h>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <system_error>
 
 namespace crapp {
 
@@ -116,6 +124,7 @@ static cr::SetupGame crSetupGame() {
     setup.trilogyAddon = "DIESELOM00ADDCON"; // (the Prequel Trilogy keeps the game's data in its add-on)
     setup.obbHint = "main.110.com.square_enix.chaosringsomega.googleplay.obb";
     setup.package = "com.square_enix.chaosringsomega.googleplay";
+    setup.iosApp = "ChaosRingsOmega"; // identifies this port's earlier untagged iOS setup leftovers
     setup.iosOk = [](const std::string& p) {
         const char* args[] = {"chaosringsomega", "--data", p.c_str()};
         return !cr::findDataDir(3, const_cast<char**>(args)).empty();
@@ -156,6 +165,112 @@ static cr::SetupGame crSetupGame() {
     return setup;
 }
 
+namespace {
+// One start/drop-file installation in a game folder at a time; missing folders are not an error.
+std::unique_ptr<cr::FileLock> droppedLock(const std::string& place, const char* kind) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(std::filesystem::u8path(place + kind), ec)) return nullptr;
+    auto lock = std::make_unique<cr::FileLock>(place + "prepare.lock");
+    return lock->held ? std::move(lock) : nullptr;
+}
+
+// RecompLauncher: accepts --game <copy> and --game=<copy>.
+static const char* gameArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (SDL_strncmp(argv[i], "--game=", 7) == 0) return argv[i] + 7;
+        if (SDL_strcmp(argv[i], "--game") == 0 && i + 1 < argc) return argv[i + 1];
+    }
+    return nullptr;
+}
+
+// Whether the current game folder already contains this port's Vita release.
+bool vitaInPlace() {
+    const cr::SetupGame game = crSetupGame();
+    for (const std::string& folder : cr::gameFolders())
+        if (cr::vitaHoldsCopy(game, folder)) return true;
+    return false;
+}
+
+// Stable identity written to prepared.txt so the launcher's next check can skip an already-installed copy.
+std::string copyIdentity(const std::string& copy) {
+    SDL_PathInfo info{};
+    if (!SDL_GetPathInfo(copy.c_str(), &info)) return {};
+    std::string id = "copy=" + copy + "\n";
+    if (info.type == SDL_PATHTYPE_FILE)
+        id += "size=" + std::to_string(info.size) + "\nmodified=" + std::to_string(info.modify_time) + "\n";
+    return id;
+}
+
+// 1: installed now; 0: already installed; -1: failed.
+int setUpCopy(const char* copy, std::string& why, bool& notACopy,
+              const std::function<void(const std::string&, double)>& progress) {
+    namespace fs = std::filesystem;
+    notACopy = false;
+    const std::vector<std::string> folders = cr::gameFolders();
+    if (folders.empty()) { why = "No game folder to set the copy up in."; return -1; }
+    const std::string folder = folders.front();
+    std::error_code ec;
+    fs::create_directories(fs::u8path(folder), ec);
+    cr::FileLock lock(folder + "prepare.lock");
+    if (!lock.held) { why = "Another setup of the game is running. Let it finish, then try again."; return -1; }
+    cr::sweepLeftovers(crSetupGame(), folder);
+
+    const std::string doneFile = folder + "prepared.txt";
+    std::string was;
+    if (char* text = static_cast<char*>(SDL_LoadFile(doneFile.c_str(), nullptr))) {
+        was = text;
+        SDL_free(text);
+    }
+    const char* noArgs[] = {"chaosringsomega"};
+    const bool inPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() ||
+                         vitaInPlace() || !cr::releaseFolders("android").empty();
+    const std::string identity = copy ? copyIdentity(copy) : std::string();
+    if (!was.empty() && inPlace && (!copy || was == identity)) return 0;
+    if (!copy) { why = "Your copy of Chaos Rings Omega isn't set up yet. Choose it again."; return -1; }
+
+    SDL_RemovePath(doneFile.c_str());
+    if (progress) progress("Checking your copy ...", 0);
+    cr::SetupResult installed;
+    if (!cr::importCopy(crSetupGame(), copy, folder, installed, why, notACopy, progress)) {
+        const bool stillInPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() ||
+                                  vitaInPlace() || !cr::releaseFolders("android").empty();
+        if (!was.empty() && stillInPlace) crstorage::replaceFile(doneFile, was, nullptr);
+        return -1;
+    }
+    SDL_Log("setup: from %s - iOS %s, Android %s, Vita %s", copy,
+            installed.ios.c_str(), installed.android.c_str(), installed.vita.c_str());
+    std::string error;
+    if (!crstorage::replaceFile(doneFile, identity, &error)) {
+        SDL_Log("setup: %s: %s", doneFile.c_str(), error.c_str());
+        why = "Your copy is in place, but the record of it (prepared.txt) couldn't be written: " +
+              error + ". Check the game folder, then try again.";
+        return -1;
+    }
+    return 1;
+}
+
+// RecompLauncher's silent setup phase: progress records go to stdout; no game window is opened.
+SDL_AppResult runPrepare(const char* copy) {
+    auto say = [](double fraction, const std::string& message) {
+        std::printf("progress %.3f %s\n", fraction, message.c_str());
+        std::fflush(stdout);
+    };
+    say(0, copy ? "Setting up your copy" : "Checking the game");
+    std::string why;
+    bool notACopy = false;
+    const int result = setUpCopy(copy, why, notACopy,
+                                 [&](const std::string& message, double fraction) { say(fraction, message); });
+    if (result >= 0) {
+        say(1, result ? "Your copy is set up" : "Already set up");
+        return SDL_APP_SUCCESS;
+    }
+    std::printf("%s%s\n", notACopy ? "wrong-input game " : "", why.c_str());
+    std::fflush(stdout);
+    if (!copy || notACopy) std::exit(2);
+    return SDL_APP_FAILURE;
+}
+} // namespace
+
 // The desktop log file (from CR3-U: its Windows build is a GUI app with no console, so a start that
 // goes wrong left nothing to read): SDL's log teed into chaosrings.log in the profile folder, the
 // previous start's kept as chaosrings.prev.log - not on the phones, not for captures, tests, exports
@@ -175,16 +290,13 @@ void output(void* userdata, int category, SDL_LogPriority priority, const char* 
     std::fflush(file);
 }
 void start(int argc, char** argv) {
-#if defined(SDL_PLATFORM_ANDROID)
-    (void)argc, (void)argv;
-#else // (iOS's too: into the app's Documents - the game folder, seen in the Files app and over USB - no console there)
-    if (file) return; // (a start run again - after the setup, Look again -: the same log)
+    if (file) return;
     for (int i = 1; i < argc; ++i)
         for (const char* f : {"--capture", "--selftest", "--explore", "--export-textures", "--export-models"})
             if (SDL_strcmp(argv[i], f) == 0) return;
-#ifdef SDL_PLATFORM_IOS
-    const std::vector<std::string> g = cr::gameFolders();
-    const std::string dir = g.empty() ? cr::saveDir() : g.front();
+#if defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_ANDROID)
+    const std::vector<std::string> folders = cr::gameFolders();
+    const std::string dir = folders.empty() ? cr::saveDir() : folders.front();
 #else
     const std::string dir = cr::saveDir();
 #endif
@@ -196,12 +308,50 @@ void start(int argc, char** argv) {
     if (!file) return;
     SDL_GetLogOutputFunction(&chained, &chainedData);
     SDL_SetLogOutputFunction(output, nullptr);
-#endif
 }
 } // namespace logfile
 
 SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
+    { // choose the profile before the log, settings or saves are read
+        cr::UserDirChoice choice;
+        bool test = false;
+        for (int i = 1; i < argc; ++i) {
+            if (SDL_strcmp(argv[i], "--portable") == 0) choice.mode = cr::UserDirChoice::Portable;
+            else if (SDL_strcmp(argv[i], "--per-user") == 0) choice.mode = cr::UserDirChoice::PerUser;
+            else if (SDL_strcmp(argv[i], "--user-dir") == 0 && i + 1 < argc)
+                choice.mode = cr::UserDirChoice::Folder, choice.dir = argv[++i];
+            for (const char* flag : {"--selftest", "--capture", "--capture-model", "--explore",
+                                     "--export-textures", "--export-models"})
+                test = test || SDL_strcmp(argv[i], flag) == 0;
+        }
+        // Diagnostic runs use the per-user profile unless the caller chose one explicitly.
+        if (test && choice.mode == cr::UserDirChoice::Auto) choice.mode = cr::UserDirChoice::PerUser;
+        cr::setUserDirChoice(choice);
+    }
+    for (int i = 1; i < argc; ++i) {
+        if (SDL_strcmp(argv[i], "--prepare") == 0) {
+            const auto cancelled = [](int) { std::_Exit(3); };
+            std::signal(SIGINT, cancelled);
+            std::signal(SIGTERM, cancelled);
+            return runPrepare(gameArg(argc, argv));
+        }
+    }
     logfile::start(argc, argv);
+    if (const char* copy = gameArg(argc, argv)) {
+        static bool done = false;
+        if (!done) {
+            done = true;
+            std::string why;
+            bool notACopy = false;
+            auto progress = cr::progressWindow(crSetupGame(), "CRO-U -");
+            if (setUpCopy(copy, why, notACopy,
+                          [&](const std::string& message, double fraction) { progress(message, fraction); }) < 0) {
+                progress = nullptr;
+                SDL_Log("--game %s: %s", copy, why.c_str());
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings Omega", why.c_str(), nullptr);
+            }
+        }
+    }
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetAppMetadata("Chaos Rings Omega HD (reimplementation)", "0.1", "local.preservation.chaosringsomega");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
@@ -235,10 +385,10 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
         if (!dataGiven) // (an iPhone's too: the .ipa copied into the Files app's ios/)
             for (const std::string& place : cr::gameFolders())
-                if (cr::installDroppedIpa(crSetupGame(), place, quiet)) break;
+                if (auto lock = droppedLock(place, "ios"); lock && cr::installDroppedIpa(crSetupGame(), place, quiet)) break;
         if (!androidGiven)
             for (const std::string& place : cr::gameFolders())
-                if (cr::installDroppedAndroid(crSetupGame(), place, quiet)) break;
+                if (auto lock = droppedLock(place, "android"); lock && cr::installDroppedAndroid(crSetupGame(), place, quiet)) break;
     }
     // Your copy, found by itself (platform/paths.hpp): ios/, android/ and vita/ in the game folder
     // (beside the program, the .app or the AppImage; on Android its folder on the shared storage) -
@@ -285,6 +435,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (const char* env = SDL_getenv("CR_VITA")) vitaArg = env, vitaGiven = true;
     if (!vitaGiven) vitaArg = storedVitaPath();
     app->vitaPath = vitaArg == "none" ? std::string() : vitaArg; // (kept for settings.ini even if it fails to open)
+    app->vitaNone = vitaArg == "none";
     std::string vitaBeside; // (found in vita/: used, not written to settings.ini)
     if (!vitaGiven && app->vitaPath.empty()) { // (a Vita dump copied into vita/ - a phone's way -, its files encrypted: decrypted into place first)
         bool quiet = false; // (a capture's, a test's: logged, no messages)
@@ -293,10 +444,11 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
                 if (SDL_strcmp(argv[i], f) == 0) quiet = true;
         for (const std::string& place : cr::gameFolders()) {
             cr::SetupResult got;
-            if (cr::installDroppedVita(crSetupGame(), place, got, quiet)) break;
+            if (auto lock = droppedLock(place, "vita"); lock && cr::installDroppedVita(crSetupGame(), place, got, quiet)) break;
         }
     }
     if (!vitaGiven && app->vitaPath.empty()) vitaBeside = found("vita", vitaThere);
+    app->vitaFound = vitaBeside;
     if (app->dataDir.empty()) {
         std::string dataArg;
         for (int i = 1; i + 1 < argc; ++i)
@@ -315,10 +467,11 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
             for (int i = 1; i + 1 < argc; ++i)
                 if (SDL_strcmp(argv[i], "--android") == 0) tries.push_back(argv[i + 1]);
             if (const char* env = SDL_getenv("CR_ANDROID")) tries.push_back(env);
-            tries.push_back(storedSetting("android="));
+            if (std::string stored = storedSetting("android="); stored != "none") tries.push_back(stored);
             tries.push_back(found("android", androidThere));
             for (const std::string& p : tries) {
-                if (p.empty() || p == "none") continue;
+                if (p.empty()) continue;
+                if (p == "none") break;
                 app->androidOnly = true;
                 if (openAndroid(*app, p)) break;
                 app->androidOnly = false;
@@ -331,7 +484,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
     } else if (!app->vitaPath.empty())
         openVita(*app, app->vitaPath);
-    else if (!vitaBeside.empty()) {
+    else if (!vitaBeside.empty() && !app->vitaNone) {
         openVita(*app, vitaBeside);
         app->vitaPath.clear(); // (openVita takes it as the setting)
     }
@@ -346,10 +499,11 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (!given)
             if (const char* env = SDL_getenv("CR_ANDROID")) a = env, given = true;
         if (!given) a = storedSetting("android=");
-        if (!app->androidOnly) app->androidPath = a == "none" ? std::string() : a;
+        if (!app->androidOnly) app->androidPath = a == "none" ? std::string() : a, app->androidNone = a == "none";
         if (!app->androidPath.empty() && !app->vitaOnly && !app->androidOnly) openAndroid(*app, app->androidPath);
         else if (!given && a.empty() && !app->vitaOnly && !app->androidOnly) // (found in android/: used, not written to settings.ini)
-            if (const std::string f = found("android", androidThere); !f.empty() && openAndroid(*app, f)) app->androidPath.clear();
+            if (const std::string foundPath = found("android", androidThere); !foundPath.empty() && openAndroid(*app, foundPath))
+                app->androidPath.clear(), app->androidFound = foundPath;
     }
     if (const char* sd = SDL_getenv("CR_SAVE_DIR")) { // save.dat / resume.dat elsewhere (tests)
         app->saveDirOverride = sd;
@@ -531,7 +685,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (!given) given = SDL_getenv("CR_TRANSLATION");
         if (!given || !*given)
             for (const std::string& place : cr::gameFolders())
-                if (cr::installDroppedPatch(crSetupGame(), place, quiet)) break;
+                if (auto lock = droppedLock(place, "translation"); lock && cr::installDroppedPatch(crSetupGame(), place, quiet)) break;
         openFanTranslation(*app, given ? given : "");
     }
     app->systemText.load(app->dataDir);
@@ -856,7 +1010,7 @@ namespace crapp {
 // A screen that takes the cursor keys (else, on the field, the stick walks and the arrows would be
 // the viewer's own keys)
 bool padMenus(const App& app) {
-    return app.optionsOpen || app.manualOpen || app.scc.open || app.collection.open || app.saveScreen.open || app.charSelectOpen || app.campOpen ||
+    return app.resetAsk == 4 || app.optionsOpen || app.manualOpen || app.scc.open || app.collection.open || app.saveScreen.open || app.charSelectOpen || app.campOpen ||
            app.lastBattle.open || (app.shop.open && app.shop.phase != App::Shop::Talk) || app.resumePrompt ||
            (app.mode == Mode::Maps && (app.titleOpen || app.battle.active || app.worldChoiceOpen || app.choiceFlag >= 0)) ||
            app.puzzle.pkState == 1;
@@ -867,6 +1021,7 @@ bool padField(const App& app) { // the field itself, nothing over it
 }
 // The menu a touch goes down on (the mouse-down's order)
 int pressScreen(const App& app) {
+    if (app.resetAsk == 4 && !app.optionsOpen && !(app.mode == Mode::Maps && app.titleOpen)) return kPressQuit;
     if (app.collection.open) return kPressCollection; // (over the Camp)
     if (app.scc.open) return kPressScenarios;
     if (app.saveScreen.open) return kPressSave;
@@ -906,6 +1061,7 @@ void pressRelease(App& app, int screen, float px, float py) {
     case kPressBattle: battleClick(app, px, py); break;
     case kPressResume: resumeClick(app, px, py); break;
     case kPressTitle: titleClick(app, px, py); break;
+    case kPressQuit: quitAskClick(app, px, py); break;
     case kPressScenarios: { // the scenarios' pictures, a card's cells and arrows, Back - lifted on
         float lx, ly, mx, my;
         app.renderer.toLogical(px, py, lx, ly);
@@ -1397,6 +1553,10 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
                 app.vitaLogo.skip = true;
             break;
         }
+        if (app.resetAsk == 4 && !app.optionsOpen && !(app.mode == Mode::Maps && app.titleOpen)) {
+            quitAskKey(app, event->key.key);
+            break;
+        }
         if (event->key.key == SDLK_F3) { app.showHud = !app.showHud; saveMix(app); break; } // the saved Control Hints setting
         if (event->key.key == SDLK_V && !app.manualOpen && !app.scc.open) { // the Options screen
             if (app.optionsOpen) app.optionsOpen = false;
@@ -1531,7 +1691,11 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             }
         }
         switch (event->key.key) {
-        case SDLK_ESCAPE: case SDLK_AC_BACK: if (app.padKeyNow) break; return SDL_APP_SUCCESS; // (the pad's × never quits)
+        case SDLK_ESCAPE: case SDLK_AC_BACK:
+            if (app.padKeyNow) break; // the pad's × never opens Quit
+            if (app.viewer || !app.windowTex.id) return SDL_APP_SUCCESS;
+            openQuitAsk(app);
+            break;
         // (the viewer's stepping: a game's field leaves them alone - the pad's L / R send PgUp / PgDn,
         // and the arrow keys or L / R on the field changed the map, ten at a time)
         case SDLK_RIGHT: if (app.viewer) step(app, 1); break;
@@ -1616,6 +1780,14 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         }
         if (app.vitaLogo.phase) { // (a tap: the same)
             if (app.vitaLogo.phase == 2) app.vitaLogo.skip = true;
+            break;
+        }
+        if (app.resetAsk == 4 && !app.optionsOpen && !(app.mode == Mode::Maps && app.titleOpen)) {
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(app.window, &ww, &wh);
+            const float kx = ww > 0 ? float(app.renderer.frameWidth()) / float(ww) : 1.0f;
+            const float ky = wh > 0 ? float(app.renderer.frameHeight()) / float(wh) : 1.0f;
+            app.press = App::Press{true, kPressQuit, event->button.x * kx, event->button.y * ky};
             break;
         }
         if (app.manualOpen || app.scc.open || app.collection.open || app.ach.listOpen) {

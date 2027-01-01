@@ -147,7 +147,7 @@ in puzzle rooms are not treated as physical mouse activity.
 |---|---|
 | W A S D (Shift runs) | walk; in menus, the cursor as the arrow keys |
 | E / Enter / Space | examine, confirm, turn the page |
-| Esc / Backspace | cancel, back, answer No (on the field itself Esc quits) |
+| Esc / Backspace | cancel, back, answer No (on the field and title, Esc / Android Back ask “Quit the game?” first) |
 | K | the Camp |
 | R | the corner bar |
 | X | skip a scene's text (hold) |
@@ -239,11 +239,14 @@ picks one elsewhere; `--language 8` starts in it.
 **Achievements:** the original's 32 achievements are earned as in 3.1.0 and announced with the
 Android release's banner. The list opens from the title screen's achievements button (or A).
 
-## Saves and Vita save import
+## Saves and Vita/iOS save import
 
-Settings and saves go to the `ChaosRingsOmegaHD` profile folder, separate from CR1:U's:
+On Windows and Linux, settings (`settings.ini`), saves (`data.dat`) and the log go in a writable
+`user/` folder beside the program by default. On macOS, iOS and Android, or when the program folder
+cannot be written to, they use the per-user profile below. `--portable`, `--per-user` and
+`--user-dir <folder>` choose the location for one run.
 
-| Platform | Profile folder |
+| Platform | Per-user profile folder |
 |---|---|
 | Linux | `~/.local/share/preservation/ChaosRingsOmegaHD/` |
 | Windows | `%APPDATA%\preservation\ChaosRingsOmegaHD\` |
@@ -253,9 +256,11 @@ Both scenarios share one save, `data.dat`, as in the original; `save1.dat` / `sa
 versions are folded into it once. The "resume from last saved point" offer on the title uses what
 the end of a scene or an encounter saved, as the original does.
 
-**Vita saves:** on the title screen open Options, then **Game → Import Vita Saves**, choose your
-decrypted, exported save folder and confirm. Existing saves are backed up first, and no Python is
-needed. Details and the optional command-line converter: [docs/VITA_SAVES.md](docs/VITA_SAVES.md).
+**Vita/iOS saves:** on the title screen open Options, then **Game → Import Vita/iOS Saves**. On desktop
+choose the decrypted exported save folder; on Android choose a `.zip`, `.7z` or `.rar` archive.
+The same importer accepts the iPhone/iPad games' own `data.dat` / `cont.dat` files.
+Existing saves are backed up first, and no Python is needed. Details and the optional command-line
+converter: [docs/VITA_SAVES.md](docs/VITA_SAVES.md).
 
 ## HD textures and HD models
 

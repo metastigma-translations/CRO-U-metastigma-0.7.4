@@ -128,6 +128,31 @@ int main() {
             write(v);
             check(cr::loadHdImage(dir, orig2, out, &why) && pixel(out.rgba, 0) == std::vector<uint8_t>{50, 60, 70, 255}, "a legacy RGB replacement, opaque");
         }
+        { // DDSD_PITCH: each 16-byte RGBA row is stored in a 20-byte slot.
+            constexpr size_t rowBytes = 16, pitch = 20;
+            std::vector<uint8_t> v = header(0x40, nullptr, pitch * 3 + rowBytes);
+            put32(v, 8, 0x8);  // DDSD_PITCH
+            put32(v, 20, uint32_t(pitch));
+            put32(v, 88, 32), put32(v, 92, 0xff), put32(v, 96, 0xff00), put32(v, 100, 0xff0000);
+            for (int y = 0; y < 4; ++y) {
+                for (int x = 0; x < 4; ++x) {
+                    const size_t p = 128 + size_t(y) * pitch + size_t(x) * 4;
+                    v[p] = uint8_t(30 + y), v[p + 1] = uint8_t(20 + x), v[p + 2] = 10, v[p + 3] = 0;
+                }
+                for (size_t p = 128 + size_t(y) * pitch + rowBytes; p < 128 + size_t(y + 1) * pitch && p < v.size(); ++p)
+                    v[p] = 0xee; // row padding must never become pixels
+            }
+            write(v);
+            check(cr::loadHdImage(dir, orig2, out, &why) &&
+                      pixel(out.rgba, 0) == std::vector<uint8_t>{30, 20, 10, 255} &&
+                      pixel(out.rgba, 4) == std::vector<uint8_t>{31, 20, 10, 255} &&
+                      pixel(out.rgba, 15) == std::vector<uint8_t>{33, 23, 10, 255},
+                  "a padded 32-bit DDS honours its declared row pitch");
+            v.resize(128 + 64); // enough for a tightly packed 4x4 image, short of the padded rows
+            write(v);
+            check(!cr::loadHdImage(dir, orig2, out, &why) && why.find("short") != std::string::npos,
+                  "a truncated padded DDS is rejected");
+        }
         { // BC4: a grey - endpoints 200 / 200, its value on R, G and B
             std::vector<uint8_t> v = header(4, "ATI1", 8);
             v[128] = 200, v[129] = 200;

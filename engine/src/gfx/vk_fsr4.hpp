@@ -75,6 +75,14 @@ private:
     VkPhysicalDeviceVulkan11Features f11_{};
     VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR derivatives_{};
     VkPhysicalDeviceCoherentMemoryFeaturesAMD coherent_{};
+    VkPhysicalDeviceCooperativeMatrixFeaturesKHR coopMatrix_{};
+#ifdef VK_EXT_shader_float8
+    VkPhysicalDeviceShaderFloat8FeaturesEXT float8_{};
+#endif
+#ifdef VK_EXT_cooperative_matrix_maintenance1
+    VkPhysicalDeviceCooperativeMatrixMaintenance1FeaturesEXT coopMaintenance_{};
+#endif
+    bool coopConversions_ = false;
 };
 
 } // namespace cr

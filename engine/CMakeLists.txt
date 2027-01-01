@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.21)
 project(ChaosRings LANGUAGES C CXX)
 # (the iOS bundle's version - numbers alone, as Apple asks: CI passes the tag's)
-set(CR_VERSION "0.7.4" CACHE STRING "The app's version (x.y.z)")
+set(CR_VERSION "0.8.2" CACHE STRING "The app's version (x.y.z)")
 if(WIN32)
     enable_language(RC) # (the .exe's icon: cmake/app-icon.cmake)
 endif()
@@ -13,31 +13,16 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# SDL3: use the system package when present (Linux, Homebrew), otherwise fetch and build it from source
-# (macOS without a package manager, Android, iOS). Windows always builds its own, from SDL's development
-# branch at 59ccf612 (2026-11-14): the Flydigi Vader 4 Pro, wired and through its receiver, isn't found with
-# 3.4.20 - not with its HIDAPI Flydigi driver off either (CRO-U #4) -, and works with that commit, as the
-# metastigma fork has it and its user verified (metastigma/CRO-U-metastigma#42, #45): the Flydigi XInput
-# detection and ignored-devices fixes after 3.4.20 are there. Back to a release once one carries them.
-if(NOT WIN32)
-    find_package(SDL3 CONFIG QUIET)
-endif()
-if(NOT SDL3_FOUND)
-    include(FetchContent)
-    if(WIN32)
-        FetchContent_Declare(SDL3
-            GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-            GIT_TAG 59ccf612c1ee00e3845947503ead7da3f46f6615)
-    else()
-        FetchContent_Declare(SDL3
-            GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-            GIT_TAG release-3.4.20  # the stable SDL3 of 2026-11 (as the Linux packages carry)
-            GIT_SHALLOW TRUE)
-    endif()
-    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
-    set(SDL_STATIC ON CACHE BOOL "" FORCE)
-    FetchContent_MakeAvailable(SDL3)
-endif()
+# SDL3: the same pinned 3.5.0 development commit on every platform. It carries the
+# Flydigi XInput detection and ignored-devices fixes verified in the fork; 3.4.20 misses the
+# Vader 4 Pro even with its HIDAPI Flydigi driver off. Android uses this same checkout for Java glue.
+include(FetchContent)
+FetchContent_Declare(SDL3
+    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+    GIT_TAG 59ccf612c1ee00e3845947503ead7da3f46f6615)
+set(SDL_SHARED OFF CACHE BOOL "" FORCE)
+set(SDL_STATIC ON CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(SDL3)
 
 # Core library: everything that is not the app entry point, so tools can reuse it.
 # The port's own interface text in other languages (platform/ui_text.hpp): lang/<code>.po built in
@@ -295,6 +280,7 @@ set(GAME_SOURCES
     src/app/battle.cpp
     src/app/explore.cpp
     src/platform/setup.cpp
+    src/platform/vita_import_archive.cpp
     src/gfx/gl.cpp
     src/gfx/renderer.cpp
     src/gfx/gl_device.cpp
@@ -556,9 +542,23 @@ if(NOT ANDROID AND NOT IOS)
     add_executable(font-outline-tests tools/font_outline_test.cpp)
     target_include_directories(font-outline-tests PRIVATE src)
     add_test(NAME font-outline COMMAND font-outline-tests)
-    add_executable(vita-import-tests tools/vita_import_test.cpp)
+    add_executable(vita-import-tests tools/vita_import_test.cpp src/platform/vita_import_archive.cpp)
     target_link_libraries(vita-import-tests PRIVATE crcore SDL3::SDL3)
+    if(LibArchive_FOUND)
+        target_link_libraries(vita-import-tests PRIVATE LibArchive::LibArchive)
+        target_compile_definitions(vita-import-tests PRIVATE CR_HAVE_LIBARCHIVE=1)
+    endif()
     add_test(NAME vita-import COMMAND vita-import-tests)
+    # The game's setup and path code: recovery of the Prequel Trilogy's shared Vita folder.
+    add_executable(vita-shared-tests tools/vita_shared_test.cpp src/platform/setup.cpp)
+    target_include_directories(vita-shared-tests PRIVATE src)
+    target_link_libraries(vita-shared-tests PRIVATE crcore SDL3::SDL3)
+    target_compile_definitions(vita-shared-tests PRIVATE CR_HAVE_VITA_DECRYPT=1)
+    if(LibArchive_FOUND)
+        target_link_libraries(vita-shared-tests PRIVATE LibArchive::LibArchive)
+        target_compile_definitions(vita-shared-tests PRIVATE CR_HAVE_LIBARCHIVE=1)
+    endif()
+    add_test(NAME vita-shared COMMAND vita-shared-tests)
     add_executable(vita-pfs-tests tools/vita_pfs_test.cpp)
     target_include_directories(vita-pfs-tests PRIVATE src)
     target_link_libraries(vita-pfs-tests PRIVATE crcore)
@@ -597,6 +597,10 @@ if(NOT ANDROID AND NOT IOS)
     target_include_directories(battle-animation-tests PRIVATE src)
     target_link_libraries(battle-animation-tests PRIVATE crcore)
     add_test(NAME battle-animation COMMAND battle-animation-tests)
+    add_executable(model-loader-tests tools/model_loader_test.cpp)
+    target_include_directories(model-loader-tests PRIVATE src)
+    target_link_libraries(model-loader-tests PRIVATE crcore)
+    add_test(NAME model-loader COMMAND model-loader-tests)
     add_executable(lifecycle-clock-tests tools/lifecycle_clock_test.cpp)
     target_include_directories(lifecycle-clock-tests PRIVATE src)
     target_link_libraries(lifecycle-clock-tests PRIVATE SDL3::SDL3 Threads::Threads)
@@ -604,6 +608,9 @@ if(NOT ANDROID AND NOT IOS)
     add_executable(external-music-pcm-tests tools/external_music_pcm_test.cpp)
     target_link_libraries(external-music-pcm-tests PRIVATE crcore)
     add_test(NAME external-music-pcm COMMAND external-music-pcm-tests)
+    add_executable(music-caf-tests tools/music_caf_test.cpp)
+    target_link_libraries(music-caf-tests PRIVATE crcore)
+    add_test(NAME music-caf COMMAND music-caf-tests)
     add_executable(audio-lifecycle-tests tools/audio_lifecycle_test.cpp)
     target_link_libraries(audio-lifecycle-tests PRIVATE crcore SDL3::SDL3 Threads::Threads)
     add_test(NAME audio-lifecycle COMMAND audio-lifecycle-tests)

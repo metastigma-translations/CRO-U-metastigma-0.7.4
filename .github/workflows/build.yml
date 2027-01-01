@@ -3,10 +3,18 @@
 name: build
 on:
   push:
-    branches: [main, platforms]
+    branches: [main, platforms, 'sync/**']
     tags: ['v*'] # (a version: the release job publishes the builds)
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   pull_request:
+    types: [opened, reopened, ready_for_review]
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: true
 
 env:
   MOLTENVK: v1.4.2 # (Khronos's MoltenVK release: macOS bundles it, iOS links it in)
@@ -89,7 +97,10 @@ jobs:
         run: |
           mkdir -p dist
           cp build/chaosringsomega build/crtool dist/
-          cp README.md LICENSE THIRD_PARTY.md dist/
+          cp README.md LICENSE THIRD_PARTY.md recomplauncher.json dist/
+      - name: FSR 4 (Linux)
+        if: runner.os == 'Linux' && !matrix.dlss
+        run: packaging/fsr4.sh linux dist/fsr4
       - name: AppImage (Linux)
         if: runner.os == 'Linux' && !matrix.dlss
         env:
@@ -108,9 +119,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          cp build/*.exe dist/
+          cp build/chaosringsomega.exe build/crtool.exe dist/
           cp build/*.dll dist/ 2>/dev/null || true
-          cp README.md LICENSE THIRD_PARTY.md dist/
+          cp README.md LICENSE THIRD_PARTY.md recomplauncher.json dist/
+      - name: FSR 4 (Windows)
+        if: runner.os == 'Windows' && !matrix.dlss
+        shell: bash
+        run: packaging/fsr4.sh windows dist/fsr4
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -132,7 +147,7 @@ jobs:
           ls -la "$lic"
           cp -R build/chaosrings.app dist/
           cp build/crtool dist/
-          cp README.md LICENSE THIRD_PARTY.md dist/
+          cp README.md LICENSE THIRD_PARTY.md recomplauncher.json dist/
       # (packed here: an artifact keeps no file modes - the binaries' and the .app's executables)
       - name: Archive
         if: ${{ !matrix.dlss }}
@@ -169,7 +184,10 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: SDL3 source (its Java glue and the engine's SDL)
-        run: git clone --depth 1 -b release-3.4.20 https://github.com/libsdl-org/SDL.git android/SDL
+        run: |
+          git init -q android/SDL
+          git -C android/SDL fetch -q --depth 1 https://github.com/libsdl-org/SDL.git 59ccf612c1ee00e3845947503ead7da3f46f6615
+          git -C android/SDL checkout -q FETCH_HEAD
       - name: Release key (the repository's secrets; a fork's pull request has none - the debug key)
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -224,7 +242,7 @@ jobs:
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          ver=0.7.4
+          ver= # CMake's CR_VERSION (0.8.2) unless a v* tag supplies its own
           case "$GITHUB_REF_NAME" in v[0-9]*) ver="${GITHUB_REF_NAME#v}" ;; esac
           cmake -S engine -B build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON -DCMAKE_DISABLE_FIND_PACKAGE_Freetype=ON "-DCR_MOLTENVK=$RUNNER_TEMP/MoltenVK" "-DCR_VERSION=$ver"

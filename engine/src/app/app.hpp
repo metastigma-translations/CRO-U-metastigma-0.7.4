@@ -139,6 +139,8 @@ struct App {
     std::string vitaPath;                  // the setting (applies at the next start)
     std::string vitaLoaded;                // what this run opened
     std::string vitaNote;                  // Options: the last folder chosen's outcome
+    std::string vitaFound;                 // automatically found in vita/ when no explicit path is set
+    bool vitaNone = false;                 // the Vita add-on is explicitly disabled in settings
     std::string vitaRoot;                  // its CR1 folder (resources/, sound/)
     std::string vitaSound;                 // its sound/ folder (with the trailing '/')
     bool vitaOnly = false;                 // no iOS data: the Vita copy is the whole game
@@ -149,6 +151,8 @@ struct App {
     // settings.ini's android=): its expansion file's textures (8-bit palettes where the iPad's
     // are PVRTC) and the art only it has (docs/ANDROID.md), its table read from the APK beside it
     std::string androidPath, androidLoaded, androidNote;
+    std::string androidFound;              // automatically found in android/ when no explicit path is set
+    bool androidNone = false;              // the Android add-on is explicitly disabled in settings
     cr::ObbArchive android;
     bool androidOnly = false;              // no iOS data: the Android release is the whole game
     int androidTextures = 0;
@@ -1208,6 +1212,7 @@ struct App {
         std::vector<Npc> npcs;
         cr::Vec3 eye[2], target[2];
         float scroll[2][2] = {{0, 0}, {0, 0}};
+        bool cut = false; // a warp: don't interpolate the leader across the transition
     } between;
     float walkExpDistance = 0;             // G+0x35520: walked with skill 174 worn, 10 units = 1 EXP banked
     struct FieldMenu {                     // menuf_mainPut / Prc: the corner button and the bar it opens
@@ -1961,6 +1966,7 @@ struct ViewerHost : cr::EventHost {
 
 void holdSkip(App& app, unsigned source, bool held);
 void clearSkip(App& app);
+void dropHeldInput(App& app);
 bool skipCorner(const App& app, float lx, float ly);
 bool spinsTexture(const cr::Model& m, size_t mesh);
 void spinUvs(std::vector<float>& uv, float turns);
@@ -2107,7 +2113,11 @@ void menuPointAt(const App& app, float lx, float ly, float origin, float& mx, fl
 void menuPointFit(const App& app, float lx, float ly, float& mx, float& my);
 void menuPoint(const App& app, float lx, float ly, float& mx, float& my);
 void stepOptions(App& app);
-void resetAnswer(App& app, bool yes);
+void resetAnswer(App& app, bool yes, bool cancelled = false);
+void openQuitAsk(App& app, bool sound = true);
+void quitAskKey(App& app, SDL_Keycode key);
+void quitAskClick(App& app, float px, float py);
+void drawQuitAsk(App& app);
 void optionsKey(App& app, SDL_Keycode key);
 int optionsBackPart(float mx, float my);
 void optionsClick(App& app, float px, float py);
@@ -2456,7 +2466,7 @@ bool titleTapFront(const App& app);
 // A menu's held touch (App::press): its screen, and whether it is now inside a control's box - in
 // menu units of the group drawn from `origin` (uiX, wideLeft, wideRight)
 enum PressScreen { kPressNone = 0, kPressSave, kPressCharSelect, kPressCamp, kPressLastBattle, kPressWorld, kPressShop,
-                   kPressBattle, kPressResume, kPressTitle, kPressChoice, kPressCollection, kPressScenarios };
+                   kPressBattle, kPressResume, kPressTitle, kPressChoice, kPressCollection, kPressScenarios, kPressQuit };
 int pressScreen(const App& app);
 bool pressIn(const App& app, int screen, float origin, float x, float y, float w, float h);
 void pressCountStep(App& app, float dt);

@@ -337,6 +337,14 @@ msgid "Graphics"
 msgstr "그래픽"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "가져왔지만 {0}을(를) 교체하지 못했습니다."
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "세이브 폴더를 확인한 뒤 다시 가져오세요."
+
+#: src/app/scene_fx.cpp
 msgid "Japanese"
 msgstr ""
 
@@ -367,8 +375,14 @@ msgid ""
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Vita 세이브 가져오기"
+msgid "Choose Archive"
+msgstr "압축 파일 선택"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr ""
+"복호화된 Vita/iOS 세이브 데이터 폴더를 .zip, .7z 또는 .rar로 압축한 파일을 선택하세요. 기존 세이브는 백업됩니다."
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -376,8 +390,12 @@ msgstr "폴더 선택"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
-msgstr "복호화된 Vita 세이브 데이터 폴더를 선택하세요. 기존 세이브는 백업됩니다."
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr "복호화된 Vita/iOS 세이브 데이터 폴더를 선택하세요. 기존 세이브는 백업됩니다."
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita/iOS Saves"
+msgstr "Vita/iOS 세이브 가져오기"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -388,16 +406,16 @@ msgid "None"
 msgstr "없음"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "게임 데이터"
-
-#: src/app/scene_fx.cpp
 msgid "{0} (next start)"
 msgstr "{0} (다음 실행 시)"
 
 #: src/app/scene_fx.cpp
 msgid "{0} (not found)"
 msgstr "{0} (찾을 수 없음)"
+
+#: src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "게임 데이터"
 
 #: src/app/scene_fx.cpp
 msgid "Vita Assets"
@@ -409,8 +427,13 @@ msgstr "Vita판만으로 실행 중: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none"
-msgstr "결정: Vita판의 PCSG00499 폴더(텍스처, 음성, 음악, 스크립트). 좌/우: 없음"
+"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "결정: Vita판의 PCSG00499 폴더(텍스처, 음성, 음악, 스크립트). 좌/우: 켜기/끄기"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "게임 폴더의 vita/에 있는 Vita판(텍스처, 음성, 음악, 스크립트). 좌/우: 켜기/끄기"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -422,8 +445,13 @@ msgstr "Android판만으로 실행 중: {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
-msgstr "결정: Android판의 main.*.obb와 APK가 있는 폴더(텍스처와 전용 그림). 좌/우: 없음"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr "결정: Android판의 main.*.obb와 APK가 있는 폴더(텍스처와 전용 그림). 좌/우: 켜기/끄기"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr "게임 폴더의 android/에 있는 Android판(텍스처와 전용 그림). 좌/우: 켜기/끄기"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -803,10 +831,6 @@ msgid "Up/Down  Left/Right  Enter  Q/E or PgUp/PgDn: page  Esc: back"
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Choose the folder containing your decrypted Vita saves."
-msgstr ""
-
-#: src/app/scene_fx.cpp
 msgid "Quit the game?"
 msgstr "게임을 종료하시겠습니까?"
 
@@ -831,12 +855,12 @@ msgid "Any file"
 msgstr "모든 파일"
 
 #: src/platform/setup.cpp
-msgid "can't be read"
-msgstr "읽을 수 없습니다"
-
-#: src/platform/setup.cpp
 msgid "not a zip (no central directory) - an .ipa is one"
 msgstr "zip이 아닙니다(중앙 디렉터리 없음). .ipa는 zip 형식입니다"
+
+#: src/platform/setup.cpp
+msgid "can't be read"
+msgstr "읽을 수 없습니다"
 
 #: src/platform/setup.cpp
 msgid "its directory is past its end"
@@ -887,6 +911,10 @@ msgstr "열 수 없습니다"
 #: src/platform/setup.cpp
 msgid "no Payload/<name>.app in it - not an iOS app"
 msgstr "Payload/<name>.app이 없습니다(iOS 앱이 아님)"
+
+#: src/platform/setup.cpp
+msgid "not an iOS app"
+msgstr "iOS 앱이 아닙니다"
 
 #: src/platform/setup.cpp
 msgid "{0}: can't be made"
@@ -978,6 +1006,12 @@ msgstr "zlib 없이 빌드되었습니다"
 #: src/platform/setup.cpp
 msgid "this build can't decrypt the Vita's programs"
 msgstr "이 빌드에서는 Vita 프로그램을 복호화할 수 없습니다"
+
+#: src/platform/setup.cpp
+msgid ""
+"Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
+msgstr ""
+"다른 Chaos Rings 포트가 이 폴더에서 Vita 3부작을 설정하고 있습니다. 작업이 끝날 때까지 기다린 후 다시 시도하세요."
 
 #: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"
@@ -1403,6 +1437,10 @@ msgstr "지금 가져올까요?"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "가져오기 실패: {0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "파일 선택 창을 열 수 없습니다: {0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"

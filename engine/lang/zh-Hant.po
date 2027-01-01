@@ -337,6 +337,14 @@ msgid "Graphics"
 msgstr "圖形"
 
 #: src/app/scene_fx.cpp
+msgid "Imported, but {0} could not be replaced."
+msgstr "已匯入，但無法取代{0}。"
+
+#: src/app/scene_fx.cpp
+msgid "Check the save folder, then import again."
+msgstr "請檢查存檔資料夾，然後再次匯入。"
+
+#: src/app/scene_fx.cpp
 msgid "Japanese"
 msgstr ""
 
@@ -367,8 +375,13 @@ msgid ""
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "匯入Vita存檔"
+msgid "Choose Archive"
+msgstr "選擇壓縮檔"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"Choose a .zip, .7z or .rar of your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr "選擇已解密匯出的Vita/iOS存檔的.zip、.7z或.rar壓縮檔。現有存檔將會備份。"
 
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
@@ -376,8 +389,12 @@ msgstr "選擇資料夾"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
-msgstr "選擇已解密匯出的Vita存檔。現有存檔將會備份。"
+"Choose your decrypted Vita/iOS save export. Existing saves will be backed up."
+msgstr "選擇已解密匯出的Vita/iOS存檔。現有存檔將會備份。"
+
+#: src/app/scene_fx.cpp
+msgid "Import Vita/iOS Saves"
+msgstr "匯入Vita/iOS存檔"
 
 #: src/app/scene_fx.cpp
 msgid "Import saves from the title screen's Options."
@@ -388,16 +405,16 @@ msgid "None"
 msgstr "無"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "遊戲資料"
-
-#: src/app/scene_fx.cpp
 msgid "{0} (next start)"
 msgstr "{0}（下次啟動）"
 
 #: src/app/scene_fx.cpp
 msgid "{0} (not found)"
 msgstr "{0}（找不到）"
+
+#: src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "遊戲資料"
 
 #: src/app/scene_fx.cpp
 msgid "Vita Assets"
@@ -409,8 +426,13 @@ msgstr "僅使用Vita版執行：{0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none"
-msgstr "確定：選擇Vita版的PCSG00499資料夾（使用其材質、語音、音樂與腳本）；左/右：無"
+"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "確定：選擇Vita版的PCSG00499資料夾（使用其材質、語音、音樂與腳本）；左/右：開啟或關閉"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr "遊戲資料夾vita/中的Vita版（使用其材質、語音、音樂與腳本）；左/右：開啟或關閉"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -422,8 +444,13 @@ msgstr "僅使用Android版執行：{0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
-msgstr "確定：選擇含Android版main.*.obb與APK的資料夾（使用其材質與獨有美術）；左/右：無"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
+msgstr "確定：選擇含Android版main.*.obb與APK的資料夾（使用其材質與獨有美術）；左/右：開啟或關閉"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr "遊戲資料夾android/中的Android版（使用其材質與獨有美術）；左/右：開啟或關閉"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"
@@ -801,10 +828,6 @@ msgid "Up/Down  Left/Right  Enter  Q/E or PgUp/PgDn: page  Esc: back"
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Choose the folder containing your decrypted Vita saves."
-msgstr ""
-
-#: src/app/scene_fx.cpp
 msgid "Quit the game?"
 msgstr "要結束遊戲嗎？"
 
@@ -829,12 +852,12 @@ msgid "Any file"
 msgstr "任意檔案"
 
 #: src/platform/setup.cpp
-msgid "can't be read"
-msgstr "無法讀取"
-
-#: src/platform/setup.cpp
 msgid "not a zip (no central directory) - an .ipa is one"
 msgstr "不是zip檔（沒有中央目錄），而.ipa應為zip"
+
+#: src/platform/setup.cpp
+msgid "can't be read"
+msgstr "無法讀取"
 
 #: src/platform/setup.cpp
 msgid "its directory is past its end"
@@ -884,6 +907,10 @@ msgstr "無法開啟"
 #: src/platform/setup.cpp
 msgid "no Payload/<name>.app in it - not an iOS app"
 msgstr "其中沒有Payload/<name>.app，不是iOS App"
+
+#: src/platform/setup.cpp
+msgid "not an iOS app"
+msgstr "不是 iOS 應用程式"
 
 #: src/platform/setup.cpp
 msgid "{0}: can't be made"
@@ -975,6 +1002,11 @@ msgstr "建置時未包含zlib"
 #: src/platform/setup.cpp
 msgid "this build can't decrypt the Vita's programs"
 msgstr "此版本無法解密Vita的程式"
+
+#: src/platform/setup.cpp
+msgid ""
+"Another Chaos Rings port is setting up the Vita trilogy in this folder. Let it finish, then try again."
+msgstr "另一個 Chaos Rings 移植版本正在此資料夾中設定 Vita 三部曲。請等待設定完成後再試一次。"
 
 #: src/platform/setup.cpp
 msgid "it needs about {0} GB free in {1}, and there is {2} GB"
@@ -1397,6 +1429,10 @@ msgstr "現在匯入嗎？"
 #: src/platform/vita_import_ui.hpp
 msgid "Import failed: {0}"
 msgstr "匯入失敗：{0}"
+
+#: src/platform/vita_import_ui.hpp
+msgid "Cannot open the file picker: {0}"
+msgstr "無法開啟檔案選擇器：{0}"
 
 #: src/platform/vita_import_ui.hpp
 msgid "Cannot open the folder picker: {0}"

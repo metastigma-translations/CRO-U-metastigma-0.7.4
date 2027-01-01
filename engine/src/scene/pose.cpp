@@ -103,6 +103,25 @@ void slerp(const float a[4], const float in[4], float t, float out[4]) {
     for (int i = 0; i < 4; ++i) out[i] = wa * a[i] + wb * b[i];
 }
 
+// A rotation track's adjacent samples are converted to turns and slerped as rotations.
+// Component-wise interpolation between alternate Euler branches can take a long detour even
+// when the two authored keys describe nearly the same orientation.
+bool rotationAt(const Track& tr, float time, float loopStart, float loopEnd, float cols[3][3]) {
+    if (tr.comps != 3 || tr.type < 5 || tr.type > 10) return false;
+    float a[4], b[4], frac = 0.0f;
+    const int count = sampleTrackFrames(tr, time, loopStart, loopEnd, a, b, frac);
+    if (count == 0) return false;
+    euler(tr.type, a, cols);
+    if (count == 1) return true;
+    float next[3][3], qa[4], qb[4], blended[4];
+    euler(tr.type, b, next);
+    toQuat(cols, qa);
+    toQuat(next, qb);
+    slerp(qa, qb, frac, blended);
+    fromQuat(blended, cols);
+    return true;
+}
+
 } // namespace
 
 // Segments past the skeleton's nodes that key nothing (c111's warp crystal: 13 segments for 12
@@ -152,12 +171,15 @@ void computeLocalPoses(const Skeleton& skel, const Action* action, float time, s
         std::memcpy(p.s, node.scale, sizeof p.s);
         if (animate && i < action->segments.size()) {
             for (const Track& tr : action->segments[i]) {
+                if (tr.type >= 5 && tr.type <= 10) {
+                    rotationAt(tr, time, loopStart, loopEnd, p.cols);
+                    continue;
+                }
                 float v[4];
                 const bool evaluated = loopEnd > loopStart ? evaluateTrackLooped(tr, time, loopStart, loopEnd, v)
                                                              : evaluateTrack(tr, time, v);
                 if (tr.comps != 3 || !evaluated) continue;
                 if (tr.type == 1) std::memcpy(p.t, v, sizeof p.t);
-                else if (tr.type >= 5 && tr.type <= 10) euler(tr.type, v, p.cols);
                 else if (tr.type == 11) std::memcpy(p.s, v, sizeof p.s);
             }
         }
@@ -191,6 +213,15 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
                 continue;
             used[a] = true;
             for (const Track& tr : act->segments[i]) {
+                if (tr.type >= 5 && tr.type <= 10) {
+                    float cols[3][3], qa[4];
+                    if (!rotationAt(tr, times[a], loopStarts[a], loopEnds[a], cols)) continue;
+                    toQuat(cols, qa);
+                    if (k == 0) std::memcpy(q, qa, sizeof q);
+                    else slerp(q, qa, weights[a], q);
+                    anyR = true;
+                    continue;
+                }
                 float v[4];
                 const bool evaluated = loopEnds[a] > loopStarts[a]
                                            ? evaluateTrackLooped(tr, times[a], loopStarts[a], loopEnds[a], v)
@@ -202,13 +233,6 @@ void computeBlendedLocalPoses(const Skeleton& skel, const Action* from, float fr
                 } else if (tr.type == 11) {
                     for (int c = 0; c < 3; ++c) s[c] += weights[a] * v[c];
                     anyS = scaled[a] = true;
-                } else if (tr.type >= 5 && tr.type <= 10) {
-                    float cols[3][3], qa[4];
-                    euler(tr.type, v, cols);
-                    toQuat(cols, qa);
-                    if (k == 0) std::memcpy(q, qa, sizeof q);
-                    else slerp(q, qa, weights[a], q);
-                    anyR = true;
                 }
             }
             ++k;
@@ -346,7 +370,12 @@ void skinMesh(const Model& model, const Mesh& mesh, const std::vector<Mat4>& wor
             deformed[p * 3] = v.x; deformed[p * 3 + 1] = v.y; deformed[p * 3 + 2] = v.z;
         }
     }
-    for (size_t v = 0; v < nRender; ++v) std::memcpy(&out[v * 3], &deformed[mesh.posOf[v] * 3], 3 * sizeof(float));
+    for (size_t v = 0; v < nRender; ++v) {
+        if (mesh.posOf[v] < nPos)
+            std::memcpy(&out[v * 3], &deformed[mesh.posOf[v] * 3], 3 * sizeof(float));
+        else
+            out[v * 3] = out[v * 3 + 1] = out[v * 3 + 2] = 0.0f;
+    }
 }
 
 } // namespace cr

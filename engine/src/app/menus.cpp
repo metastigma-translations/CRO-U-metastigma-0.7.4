@@ -4320,7 +4320,6 @@ void answerResume(App& app, bool yes, bool cancelled) {
     if (app.resumePrompt != 1) return;
     app.resumePrompt = 2; // 0x1c: the windows go
     app.resumeYes = yes;
-    SDL_RemovePath(savePath(app, "resume.dat").c_str()); // used up either way, as the original's
     menuSound(app, cancelled ? se::kBack : se::kChoose); // Yes and No alike (ComUty_YesNoChoicePosProc's SE 0x93; the Vita's × 0x94)
     if (!yes) { app.resumeIn = 7; return; } // 0x1d: 4, counted below zero in 0x1e, then TitleClr
     // Yes (0x1d): the music off, black over 10 frames, ten counted below zero, then the load (stepResume)
@@ -5410,6 +5409,7 @@ void manualTap(App& app) {
 }
 
 void openManual(App& app, int intro) { // intro: a page shown before any topic (OptionSet's 56040), 0 none
+    if (!app.manualOpen) dropHeldInput(app);
     app.manualOpen = true;
     app.manualIntro = intro;
     app.manualCursor = 0;
@@ -6140,12 +6140,7 @@ void titleChoose(App& app, int i) {
     app.titleCursor = i;
     if (!titleChoiceReady(i)) { menuSound(app, se::kBuzzer); return; }
     menuSound(app, se::kChoose);
-    if (i == 3) { // Quit (ours, the desktop's: #16)
-        SDL_Event quit{};
-        quit.type = SDL_EVENT_QUIT;
-        SDL_PushEvent(&quit);
-        return;
-    }
+    if (i == 3) { openQuitAsk(app, false); return; } // the title's Quit asks before closing
     if (i == 2) { openOptions(app, 0); return; } // SetOptionMenu + ModeOptionMenu(1)
     if (i == 1) { openScenarios(app, 0); return; }  // ModeSccnariosMenu(0), SetSccnariosMenu
     // Start (TitlePrc 8 -> 0x16): the Progress Tracker's offer first, when there is a resume point
@@ -6156,6 +6151,9 @@ void titleChoose(App& app, int i) {
 
 // Keys on the title; false = quit
 bool titleKey(App& app, SDL_Keycode key) {
+    if (app.resetAsk == 4) { quitAskKey(app, key); return true; }
+    const bool quit = (key == SDLK_ESCAPE || key == SDLK_AC_BACK) && !app.padKeyNow;
+    if (quit && (app.titleStage == 0 || app.titleStage == 1)) { openQuitAsk(app); return true; }
     if (app.resumeNotice) { // "About Progress Tracker": a page out, or the next
         if (app.resumeNotice == 1 && (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE || key == SDLK_E)) tapDialogue(app);
         return true;
@@ -6170,7 +6168,7 @@ bool titleKey(App& app, SDL_Keycode key) {
     case SDLK_UP: case SDLK_W: app.titleCursor = (app.titleCursor + kTitlePlates - 1) % kTitlePlates; menuSound(app, se::kCursor); break;
     case SDLK_DOWN: case SDLK_S: app.titleCursor = (app.titleCursor + 1) % kTitlePlates; menuSound(app, se::kCursor); break;
     case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: case SDLK_E: titleChoose(app, app.titleCursor); break;
-    case SDLK_ESCAPE: case SDLK_AC_BACK: return false;
+    case SDLK_ESCAPE: case SDLK_AC_BACK: return true;
     default: break;
     }
     return true;
@@ -6180,6 +6178,7 @@ void titleClick(App& app, float px, float py) {
     float lx, ly;
     app.renderer.toLogical(px, py, lx, ly);
     if (app.resumeNotice) { if (app.resumeNotice == 1) tapDialogue(app); return; } // (the message window: a tap anywhere)
+    if (app.resetAsk == 4) { quitAskClick(app, px, py); return; }
     if (app.titleStage == 0) { titleTap(app); return; } // (a tap anywhere)
     if (app.titleStage == 2) { titleBoardTap(app); return; } // (a tap anywhere)
     float mx, my;

@@ -1271,6 +1271,48 @@ void saveFrame(App& app, const char* path) {
     saveFrameBmp(px, sw, sh, path);
 }
 
+namespace {
+// settings.ini in a directory owned by this test. CR_SAVE_DIR, not saveDirOverride,
+// controls settingsPath(). If the redirect cannot be verified, the test must not write.
+struct SettingsSandbox {
+    std::filesystem::path dir;
+    std::string keepEnv, file;
+    bool hadEnv = false, made = false, moved = false;
+    bool ended = false;
+
+    explicit SettingsSandbox(const char* name) {
+        const char* oldEnv = SDL_getenv("CR_SAVE_DIR");
+        hadEnv = oldEnv != nullptr;
+        keepEnv = oldEnv ? oldEnv : "";
+        std::error_code ec;
+        dir = std::filesystem::temp_directory_path(ec) / (std::string(name) + std::to_string(SDL_GetTicksNS()));
+        made = !ec && std::filesystem::create_directory(dir, ec);
+        file = dir.u8string() + "/settings.ini";
+        moved = made && SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", dir.u8string().c_str(), true) &&
+                settingsPath() == file;
+        if (made && !moved)
+            std::printf("settings sandbox %s was not selected (%s)\n", dir.u8string().c_str(), SDL_GetError());
+    }
+
+    bool ok() const { return moved; }
+
+    void end() {
+        if (ended) return;
+        ended = true;
+        if (hadEnv) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", keepEnv.c_str(), true);
+        else SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR");
+        if (!made) return;
+        SDL_RemovePath(file.c_str());
+        std::error_code ec;
+        std::filesystem::remove(dir, ec);
+    }
+
+    ~SettingsSandbox() { end(); }
+    SettingsSandbox(const SettingsSandbox&) = delete;
+    SettingsSandbox& operator=(const SettingsSandbox&) = delete;
+};
+} // namespace
+
 // Achievements (game/achievements.hpp): each condition earns exactly its achievement, once; the
 // battle's check; nothing at the title; the banner's frames (achievement_prc); the queue shown one
 // at a time on the field, the next checked as one closes; the earned set kept across a restart
@@ -1387,11 +1429,8 @@ int achievementsSelfTest(App& app) {
     // kept across a restart: settings.ini's achievements= (an isolated folder, as controlHintsSelfTest's)
     bool kept = false;
     {
-        const char* oldEnv = SDL_getenv("CR_SAVE_DIR");
-        const std::string keepEnv = oldEnv ? oldEnv : "";
-        const auto testDir = std::filesystem::temp_directory_path() / ("cr-ach-test-" + std::to_string(SDL_GetTicksNS()));
-        if (std::filesystem::create_directory(testDir)) {
-            SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", testDir.u8string().c_str(), true);
+        const SettingsSandbox sandbox("cr-ach-test-");
+        if (sandbox.ok()) {
             const App::Mix keepMix = app.mix;
             const int keepLanguage = app.language;
             app.persist = true;
@@ -1407,10 +1446,6 @@ int achievementsSelfTest(App& app) {
             app.persist = false;
             app.mix = keepMix, app.language = keepLanguage;
             applyLanguage(app), applyMix(app);
-            SDL_RemovePath(settingsPath().c_str());
-            std::filesystem::remove(testDir);
-            if (oldEnv) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", keepEnv.c_str(), true);
-            else SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR");
         }
     }
     problems += !kept;
@@ -1447,13 +1482,8 @@ int controlHintsSelfTest(App& app) {
     const bool keepHud = app.showHud, keepPersist = app.persist;
     // settingsPath uses CR_SAVE_DIR, not the game's saveDirOverride. Give this
     // persistence test its own directory even when invoked in a real profile.
-    const char* oldEnv = SDL_getenv("CR_SAVE_DIR");
-    const bool hadEnv = oldEnv != nullptr;
-    const std::string keepEnv = oldEnv ? oldEnv : "";
-    const auto testDir = std::filesystem::temp_directory_path() /
-        ("cr-settings-test-" + std::to_string(SDL_GetTicksNS()));
-    if (!std::filesystem::create_directory(testDir)) return 1;
-    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", testDir.u8string().c_str(), true);
+    const SettingsSandbox sandbox("cr-settings-test-");
+    if (!sandbox.ok()) return 1; // do not touch the user's settings if redirection failed
     app.persist = true; // an isolated settings file: exercise the same save / load as a restart
     int problems = 0;
     bool off = false, on = false, shortcut = false;
@@ -1484,10 +1514,6 @@ int controlHintsSelfTest(App& app) {
         shortcut = toggled && !app.showHud;
         problems += !shortcut;
     }
-    SDL_RemovePath(settingsPath().c_str());
-    std::filesystem::remove(testDir);
-    if (hadEnv) SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR", keepEnv.c_str(), true);
-    else SDL_UnsetEnvironmentVariable(SDL_GetEnvironment(), "CR_SAVE_DIR");
     app.showHud = keepHud;
     app.persist = keepPersist;
     std::printf("control hints: settings Off persists %s, On persists %s, F3 persists %s; %d problems\n",
@@ -1568,7 +1594,8 @@ int fieldRenderSelfTest(App& app) {
     } else check(false, "a room with a shadowed NPC");
     std::printf("field render: alpha models t0110 %s, t0131 %s, d0301 %s; shadows: %d flagged NPCs in %s, the leader's alpha "
                 "%d, the NPC's %d (want %d), the leader at half %d\n", t0110.c_str(), t0131.c_str(), d0301.empty() ? "none" : d0301.c_str(),
-                flagged, app.maps[size_t(app.mapIndex)].c_str(), playerA, npcA, npcWant, fadedA);
+                flagged, app.mapIndex >= 0 && size_t(app.mapIndex) < app.maps.size() ? app.maps[size_t(app.mapIndex)].c_str() : "no room",
+                playerA, npcA, npcWant, fadedA);
     { // __EvtNpcMdlRead points a new slot at the NPC's row, so npc_shodow finds its +30..+36 there: j001_d06's d0650
       // lists 999 alone, its scene reads 409 (row: +18 bit 15, 3 / 3 / 80) - drawn with that shadow
         int sx = -1, sz = -1, sp = -1, drawnNpc = -1;
@@ -1949,21 +1976,26 @@ int mobileInputSelfTest(App& app) {
     app.video = keepVideo;
     applyVideo(app);
     // The settings file must restore both the lock and its chosen landscape direction.
-    app.persist = true;
     const bool keepLock = app.lockOrientation, keepFlip = app.lockLandscapeFlipped;
-    for (bool locked : {false, true}) for (bool flipped : {false, true}) {
-        app.lockOrientation = locked, app.lockLandscapeFlipped = flipped;
-        applyOrientation(app);
-        saveMix(app);
-        app.lockOrientation = !locked, app.lockLandscapeFlipped = !flipped;
-        loadMix(app);
-        applyVideo(app);
-        const char* expected = !locked ? "LandscapeLeft LandscapeRight" : flipped ? "LandscapeRight" : "LandscapeLeft";
-        problems += app.lockOrientation != locked || app.lockLandscapeFlipped != flipped ||
-                    std::string(SDL_GetHint(SDL_HINT_ORIENTATIONS)) != expected;
+    {
+        const SettingsSandbox sandbox("cr-mobile-test-");
+        problems += !sandbox.ok();
+        app.persist = sandbox.ok();
+        for (bool locked : {false, true}) for (bool flipped : {false, true}) {
+            if (!app.persist) break;
+            app.lockOrientation = locked, app.lockLandscapeFlipped = flipped;
+            applyOrientation(app);
+            saveMix(app);
+            app.lockOrientation = !locked, app.lockLandscapeFlipped = !flipped;
+            loadMix(app);
+            applyVideo(app);
+            const char* expected = !locked ? "LandscapeLeft LandscapeRight" : flipped ? "LandscapeRight" : "LandscapeLeft";
+            problems += app.lockOrientation != locked || app.lockLandscapeFlipped != flipped ||
+                        std::string(SDL_GetHint(SDL_HINT_ORIENTATIONS)) != expected;
+        }
+        app.persist = false;
     }
     app.lockOrientation = keepLock, app.lockLandscapeFlipped = keepFlip;
-    app.persist = false;
     applyOrientation(app);
     startSound(app);
     vitaAudio(app);
@@ -3448,9 +3480,10 @@ int runSelfTest(App& app) {
                 cr::NpcRow lidRow;
                 const bool wasOpen = (n.treasure & 3) && app.events.npcRow(n.id + 1, lidRow) && lidRow.flagHide >= 0 &&
                                      app.game.flag(lidRow.flagHide);
-                const bool gold = n.model >= 0 && std::string(cr::kNpcModelFile[n.model]) == "f0000gbx00.bin";
+                const char* modelFile = n.model >= 0 && n.model < cr::kNumNpcModels ? cr::kNpcModelFile[n.model] : nullptr;
+                const bool gold = modelFile && std::string(modelFile) == "f0000gbx00.bin";
                 ++examined;
-                ++examinedByModel[n.model >= 0 ? cr::kNpcModelFile[n.model] : "none"];
+                ++examinedByModel[modelFile ? modelFile : "none"];
                 const bool warped = interact(app, true);
                 if (app.mapNumber != map0) { ++examineWarps; continue; }
                 const bool gave = app.lastEvent.find(", got ") != std::string::npos;
@@ -4192,8 +4225,12 @@ int runSelfTest(App& app) {
             drawFrame(app, false);
             ++frames;
         }
-        // The Progress Tracker
-        app.persist = true;
+        // The Progress Tracker writes both seen_flags and resume settings. Keep those writes
+        // inside a verified sandbox: saveDirOverride redirects save files, not settingsPath().
+        SettingsSandbox trackerSettings("cr-tracker-test-");
+        const bool trackerPersist = trackerSettings.ok();
+        problems += !trackerPersist;
+        app.persist = trackerPersist;
         writeResume(app);
         app.persist = false;
         cr::SaveData resume;
@@ -4206,7 +4243,7 @@ int runSelfTest(App& app) {
         rbad += pictAnimFrame(1, 1, 4) != 1 || pictAnimFrame(4, 1, 4) != 4 || pictAnimFrame(7, 1, 4) != 1 ||
                 pictAnimFrame(8, 1, 4) != 0 || pictAnimFrame(17, 4, 4) != 3;
         app.seenFlags.clear();
-        app.persist = true;
+        app.persist = trackerPersist;
         app.interruptShown = false;
         bootTitle(app);
         for (int f = 0; f < 1000 && !app.titleOpen; ++f) stepEvents(app);
@@ -8792,8 +8829,15 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
     else {
         for (int f : app.captureFlags) app.game.setFlag(f, true);
         captureVars(app);
-        for (const auto& [from, to] : app.captureItems)
+        // Item IDs are 1..1000. Refuse invalid or reversed ranges instead of indexing the
+        // inventory out of bounds or incrementing an unbounded range.
+        for (const auto& [from, to] : app.captureItems) {
+            if (from < 1 || to < from || to > 1000) {
+                std::printf("--give-items %d-%d: not item numbers (1..1000)\n", from, to);
+                return 1;
+            }
             for (int i = from; i <= to; ++i) app.game.items[i] = std::max(1, ownedCount(app, i));
+        }
         if (const char* w = SDL_getenv("CR_CAPTURE_WEAR")) { // "slot:item[,slot:item]": the leader's slots 0-2 gear, 3-6 genes
             for (const char* q = w; *q;) {
                 const int slot = SDL_atoi(q), item = std::strchr(q, ':') ? SDL_atoi(std::strchr(q, ':') + 1) : 0;
@@ -8820,10 +8864,14 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
         app.runner.stop();
         captureVars(app); // (again: the map's own entry may have used them as counters)
         if (const char* at = SDL_getenv("CR_CAPTURE_AT")) { // (an address in the area's file instead: a branch reached by state)
-            if (!app.runner.startAt(app.events, uint32_t(std::strtoul(at, nullptr, 0)), app.captureEvent, app.game, app.area, app.mapNumber))
+            if (!app.runner.startAt(app.events, uint32_t(std::strtoul(at, nullptr, 0)), app.captureEvent, app.game, app.area, app.mapNumber)) {
                 std::printf("area %d: no code at %s\n", app.area, at);
-        } else if (!app.runner.start(app.events, app.captureEvent, app.game, app.area, app.mapNumber))
+                return 1; // A picture without the requested event is not a valid capture.
+            }
+        } else if (!app.runner.start(app.events, app.captureEvent, app.game, app.area, app.mapNumber)) {
             std::printf("area %d has no script %d\n", app.area, app.captureEvent);
+            return 1;
+        }
     }
     const bool traceRunner = SDL_getenv("CR_CAPTURE_TRACE") != nullptr; // the script's state each frame it changes
     std::string lastWhere;
@@ -9685,15 +9733,18 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
     const Uint64 frame = Uint64(SDL_NS_PER_SECOND / (app.captureSettleFps > 0 ? float(app.captureSettleFps) : kFramesPerSecond));
     const char* every = SDL_getenv("CR_CAPTURE_EVERY"); // (debugging: each --settle-moving frame as <dir>/sNNNN.bmp)
     const int everyN = std::max(1, SDL_getenv("CR_CAPTURE_EVERY_N") ? SDL_atoi(SDL_getenv("CR_CAPTURE_EVERY_N")) : 1); // (every nth only)
+    int everyFailed = 0; // A failed readback or write invalidates a requested frame series.
     for (int f = 0; f < app.captureSettle; ++f) {
         app.lastTicks = app.captureSettleMoving ? SDL_GetTicksNS() - frame : 0;
         drawFrame(app, false);
         int fw = 0, fh = 0;
         std::vector<uint8_t> fp;
-        if (every && f % everyN == 0 && app.renderer.readPixels(fp, fw, fh)) {
+        if (every && f % everyN == 0) {
             char name[32];
             SDL_snprintf(name, sizeof name, "/s%04d.bmp", f);
-            saveFrameBmp(fp, fw, fh, (std::string(every) + name).c_str());
+            const std::string path = std::string(every) + name;
+            if (!app.renderer.readPixels(fp, fw, fh) || !saveFrameBmp(fp, fw, fh, path.c_str()))
+                std::printf("FAILED settle frame %d -> %s\n", f, path.c_str()), ++everyFailed;
         }
     }
     app.lastTicks = app.captureSettleMoving && app.captureSettle ? SDL_GetTicksNS() - frame : 0;
@@ -9754,7 +9805,7 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
                     app.playerName.c_str(), app.walker.pos.x, app.walker.pos.y, app.walker.pos.z, app.walker.radius,
                     x0, x1, y0, y1, y1 - y0);
     }
-    return ok ? 0 : 1;
+    return ok && !everyFailed ? 0 : 1;
 }
 
 } // namespace crapp

@@ -44,9 +44,9 @@ bool isModelFile(const App& app, const std::string& name) {
     if (app.vitaOnly || app.androidOnly) {
         std::vector<uint8_t> f;
         if (!(app.vitaOnly ? app.vita.read(name, f) : app.android.read(name, f)) || f.size() < 8) return false;
-        uint32_t off = 0;
-        std::memcpy(&off, f.data(), 4);
-        return off + 4 <= f.size() && std::memcmp(&f[off], "MCM_", 4) == 0;
+        const uint32_t off = uint32_t(f[0]) | uint32_t(f[1]) << 8 | uint32_t(f[2]) << 16 | uint32_t(f[3]) << 24;
+        // Compared in size_t: off + 4 in 32 bits wraps for an offset near 4 GiB and would pass.
+        return off <= f.size() - 4 && std::memcmp(&f[off], "MCM_", 4) == 0;
     }
     const std::string path = app.dataDir + name;
     SDL_IOStream* io = SDL_IOFromFile(path.c_str(), "rb");
@@ -386,7 +386,7 @@ void takeVitaFolder(App& app) {
     for (const char* rel : {"", "/CRO/resources/cro.psarc", "/resources/cro.psarc", "/cro.psarc"})
         if ((found = probe.open(path + rel))) break;
     if (!found) { app.vitaNote = "No Vita data (CRO/resources/cro.psarc) in that folder"; return; }
-    app.vitaPath = path;
+    app.vitaPath = path, app.vitaNone = false;
     app.vitaNote = path == app.vitaLoaded ? "In use" : "Used from the next start: " + path;
     saveMix(app);
 }
@@ -470,7 +470,7 @@ void takeAndroidFolder(App& app) {
     cr::ObbArchive probe;
     std::string err;
     if (!findAndroid(path, probe, &err)) { app.androidNote = err; return; }
-    app.androidPath = path;
+    app.androidPath = path, app.androidNone = false;
     app.androidNote = path == app.androidLoaded ? "In use" : "Used from the next start: " + path;
     saveMix(app);
 }
@@ -969,7 +969,8 @@ std::string settingsText(const App& app) {
                               std::to_string(int(app.environmentEffects)) + "\nclean_text_outline=" +
                               std::to_string(int(app.cleanTextOutline)) + "\nlock_orientation=" +
                               std::to_string(int(app.lockOrientation)) + "\nlock_landscape_flipped=" +
-                              std::to_string(int(app.lockLandscapeFlipped)) + "\n" + "vita=" + app.vitaPath + "\n" + "android=" + app.androidPath + "\n" + "pad_confirm=" +
+                              std::to_string(int(app.lockLandscapeFlipped)) + "\n" + "vita=" + (app.vitaNone ? std::string("none") : app.vitaPath) + "\n" +
+                              "android=" + (app.androidNone ? std::string("none") : app.androidPath) + "\n" + "pad_confirm=" +
                               (app.padConfirmEast ? "east" : "south") + "\n" + "button_prompts=" +
                               (app.xboxButtonPrompts ? "xbox" : "playstation") + "\n" + "field_speed=" + std::to_string(app.fieldSpeed) +
                               "\nbattle_speed=" + std::to_string(app.battleSpeed) + "\n";

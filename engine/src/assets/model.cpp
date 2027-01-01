@@ -84,6 +84,8 @@ RecordHeader readHeader(Reader& r) {
 // HI-LZW expansion. `r` must be positioned at the payload start.
 bool payload(Reader& r, const RecordHeader& h, bool compressed, uint32_t decodedSize,
              std::vector<uint8_t>& buf, Reader& out) {
+    // A malformed fixed header can leave the cursor beyond its declared record.
+    if (!r.ok || r.pos > h.end) return false;
     if (compressed) {
         if (!lzwDecode(r.p, h.end, r.pos, buf, decodedSize)) return false;
         out = Reader{buf.data(), buf.size()};
@@ -343,6 +345,18 @@ bool readTransformTree(Reader& r, Skeleton& skel, std::string& err) {
         for (int i = 0; i < 7; ++i) r.real(); // rotation limits (min/max) and damping
     }
     if (!r.ok || r.pos != h.end) { err = "transform tree size mismatch"; return false; }
+
+    // A malformed parent cycle is not a tree and cannot be represented in a GLB. Cut the
+    // back-edge at the last node on the walk; ordinary, acyclic hierarchies are unchanged.
+    std::vector<uint8_t> state(size_t(n), 0); // 0 todo, 1 on the walk, 2 done
+    for (int i = 0; i < n; ++i) {
+        int j = i, last = -1;
+        for (; j >= 0 && state[size_t(j)] == 0; j = skel.nodes[size_t(j)].parent)
+            state[size_t(j)] = 1, last = j;
+        if (j >= 0 && state[size_t(j)] == 1) skel.nodes[size_t(last)].parent = -1;
+        for (j = i; j >= 0 && state[size_t(j)] == 1; j = skel.nodes[size_t(j)].parent)
+            state[size_t(j)] = 2;
+    }
     return true;
 }
 
@@ -387,12 +401,19 @@ bool readFigure(Reader& r, Figure& fig, std::string& err) {
     return true;
 }
 
+// The run lengths are offsets into the explicit index array, or the sequential vertices.
+size_t runLimit(const IndexBuffer& ib, int vertexCount) {
+    return ib.indices.empty() ? size_t(std::max(vertexCount, 0)) : ib.indices.size();
+}
+
 // Converts strips to a triangle list, alternating winding and dropping degenerates.
 int stripsToTriangles(const IndexBuffer& ib, int vertexCount, std::vector<uint32_t>& out) {
     size_t k = 0;
     int tris = 0;
+    const size_t limit = runLimit(ib, vertexCount);
     for (int16_t rawLen : ib.lengths) {
-        const int len = rawLen < 0 ? -rawLen : rawLen;
+        if (k >= limit) break;
+        const int len = int(std::min<size_t>(size_t(rawLen < 0 ? -rawLen : rawLen), limit - k));
         const bool flip = rawLen < 0;
         auto at = [&](size_t i) -> uint32_t {
             return ib.indices.empty() ? uint32_t(i) : ib.indices[i];
@@ -414,8 +435,10 @@ int stripsToTriangles(const IndexBuffer& ib, int vertexCount, std::vector<uint32
 int listToTriangles(const IndexBuffer& ib, int vertexCount, std::vector<uint32_t>& out) {
     size_t k = 0;
     int tris = 0;
+    const size_t limit = runLimit(ib, vertexCount);
     for (int16_t rawLen : ib.lengths) {
-        const int len = rawLen < 0 ? -rawLen : rawLen;
+        if (k >= limit) break;
+        const int len = int(std::min<size_t>(size_t(rawLen < 0 ? -rawLen : rawLen), limit - k));
         for (int i = 0; i + 2 < len; i += 3) {
             uint32_t v[3];
             for (int j = 0; j < 3; ++j) v[j] = ib.indices.empty() ? uint32_t(k + i + j) : ib.indices[k + i + j];
@@ -435,7 +458,7 @@ bool isModelPackage(const std::vector<uint8_t>& file) {
     if (file.size() < 16) return false;
     uint32_t off;
     std::memcpy(&off, file.data(), 4);
-    return off + 4 <= file.size() && std::memcmp(file.data() + off, "MCM_", 4) == 0;
+    return off <= file.size() - 4 && std::memcmp(file.data() + off, "MCM_", 4) == 0;
 }
 
 bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string* error,
@@ -450,6 +473,7 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
     Reader table{file.data(), file.size()};
     const uint32_t modelOff = table.u32(), modelSize = table.u32();
     if (size_t(modelOff) + modelSize > file.size()) return fail("model entry out of range");
+    if (modelSize < 12) return fail("model header truncated"); // option byte at +8
     for (;;) {
         const uint32_t off = table.u32(), size = table.u32();
         if (!table.ok || off == 0) break;
@@ -497,6 +521,7 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
     std::string err;
     for (int sec = 0; sec < kSectionCount; ++sec) {
         const int count = r.u16();
+        if (!r.ok) return fail("section " + std::to_string(sec) + " count truncated");
         out.stats.recordCounts[sec] = count;
         for (int i = 0; i < count; ++i) {
             const size_t start = r.pos;
@@ -596,6 +621,7 @@ bool loadModelPackage(const std::vector<uint8_t>& file, Model& out, std::string*
             return;
         }
         const size_t nPos = vb.pos.size() / 3;
+        if (nPos == 0) return; // No vertex positions: there is no geometry to build.
         if (sk && !skinFitsBuffer(*sk, vb)) sk = nullptr; // mismatched position / duplicate map: draw rigidly
         Mesh m;
         m.skinned = sk != nullptr;

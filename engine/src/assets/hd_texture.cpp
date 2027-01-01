@@ -6,6 +6,7 @@
 #define BCDEC_STATIC
 #define BCDEC_IMPLEMENTATION
 #include "bcdec/bcdec.h" // (iOrange's block-compression decoder: MIT / Unlicense)
+#include "platform/atomic_file.hpp"
 
 #include <algorithm>
 
@@ -92,7 +93,8 @@ bool saveRawImage(const std::string& path, const Image& img) {
     put32(out, uint32_t(img.height));
     put32(out, (img.alphaOnly ? 1u : 0u) | uint32_t(img.storage) << 1);
     out.insert(out.end(), img.rgba.begin(), img.rgba.end());
-    return SDL_SaveFile(path.c_str(), out.data(), out.size());
+    // Publish only after the complete file has been written and closed.
+    return crstorage::replaceFile(path, std::string(out.begin(), out.end()));
 }
 
 namespace {
@@ -168,7 +170,15 @@ bool decodeDds(const uint8_t* p, size_t n, Image& out, std::string& what) {
     out.compressed.clear();
     out.compression = Image::Compression::None;
     if (kind == kRgba || kind == kBgra || kind == kBgrx || kind == kMasks) {
-        if (n - at < size_t(w) * h * 4) return what = "its pixels cut short", false;
+        // DDSD_PITCH (0x8) makes rows follow the declared pitch. A pitch smaller than
+        // a complete row is malformed; otherwise the uncompressed image is tightly packed.
+        const size_t rowBytes = size_t(w) * 4;
+        const uint32_t declaredPitch = get32(p + 20);
+        const size_t pitch = (get32(p + 8) & 0x8u) && declaredPitch >= rowBytes
+                                 ? size_t(declaredPitch) : rowBytes;
+        const size_t available = n - at;
+        if (available < rowBytes || (h > 1 && pitch > (available - rowBytes) / size_t(h - 1)))
+            return what = "its pixels cut short", false;
         out.rgba.assign(size_t(w) * h * 4, 0);
         uint32_t m[4] = {0xffu, 0xff00u, 0xff0000u, 0xff000000u}; // (R, G, B, A in a little-endian 32-bit pixel)
         if (kind == kBgra || kind == kBgrx) m[0] = 0xff0000u, m[2] = 0xffu;
@@ -185,7 +195,8 @@ bool decodeDds(const uint8_t* p, size_t n, Image& out, std::string& what) {
             return uint8_t(((v & mask) >> shift) * 255u / top);
         };
         for (size_t i = 0; i < size_t(w) * h; ++i) {
-            const uint32_t v = get32(p + at + i * 4);
+            const size_t row = i / size_t(w), column = i % size_t(w);
+            const uint32_t v = get32(p + at + row * pitch + column * 4);
             for (int c = 0; c < 4; ++c) out.rgba[i * 4 + size_t(c)] = channel(v, m[c]);
         }
         return true;
@@ -286,7 +297,7 @@ bool savePngImage(const std::string& path, const Image& img) {
     chunk.insert(chunk.end(), text.begin(), text.end());
     putBe32(chunk, crc32Of(chunk.data() + 4, chunk.size() - 4));
     png.insert(png.begin() + 33, chunk.begin(), chunk.end());
-    return SDL_SaveFile(path.c_str(), png.data(), png.size());
+    return crstorage::replaceFile(path, std::string(png.begin(), png.end()));
 }
 
 bool loadNamedHdImage(const std::string& dir, const std::string& stem, Image& out, std::string* why, bool requireVitaAspect) {

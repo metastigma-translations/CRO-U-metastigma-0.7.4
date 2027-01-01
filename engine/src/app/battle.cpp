@@ -12,12 +12,12 @@ void battleSlotsLoaded(LoadedModel& lm, int modelId, bool party, bool six) {
         if (n.rfind("built-in ", 0) == 0) count = std::max(count, SDL_atoi(n.c_str() + 9));
     }
     lm.slotOn.assign(size_t(std::max(count, 1)), 0);
-    const signed char* table = &cr::kBattleAnimTable[0][0];
     const int total = cr::kNumBattleModels * cr::kBattleAnimTableWidth;
     for (int s = 0; s < int(lm.slotOn.size()); ++s) {
-        const int at = modelId * cr::kBattleAnimTableWidth + s;
-        lm.slotOn[size_t(s)] = (modelId >= 0 && at < total && table[at] != 0) || (party && (s == 1 || s == 4 || s == 6 || s == 7)) ||
-                               (six && s == 6);
+        const int at = modelId * cr::kBattleAnimTableWidth + s; // (by row and column: a pointer past row 0 is UB)
+        lm.slotOn[size_t(s)] = (modelId >= 0 && at < total &&
+                                cr::kBattleAnimTable[at / cr::kBattleAnimTableWidth][at % cr::kBattleAnimTableWidth] != 0) ||
+                               (party && (s == 1 || s == 4 || s == 6 || s == 7)) || (six && s == 6);
     }
 }
 
@@ -1238,13 +1238,22 @@ bool battleTopBarred(const App& app, int i) {
 bool battleCommandBarred(const App& app, int i) {
     if (i != 2) return false;
     for (int n = 21; n <= 47; ++n)
-        if (auto it = app.game.items.find(n); it != app.game.items.end() && it->second > 0) return false;
+        if (auto it = app.game.items.find(n); it != app.game.items.end() && it->second > 0 &&
+            app.battleActions.get(n + 79)) return false;
     return true;
+}
+
+// Defend's guard pose is only a preview until the round starts. If the player returns to
+// the top page or chooses another command, clear the preview so hits can flinch normally.
+void dropGuardPreview(App& app, int member) {
+    if (App::Battle::Actor* a = battleActor(app, member); a && a->slot == btlui::kSlotGuard)
+        playSlot(app, *a, btlui::kSlotIdle);
 }
 
 void battleChooseTop(App& app, int i) {
     App::Battle& b = app.battle;
     b.topCursor = i;
+    dropGuardPreview(app, 0), dropGuardPreview(app, 1);
     b.cmds[0] = b.cmds[1] = cr::BattleCommand();
     b.pendingItem = b.pendingGene = 0;
     switch (i) {
@@ -1329,6 +1338,7 @@ void battleChooseCommand(App& app, int i) {
     b.cmdCursor[b.rules.pair ? 0 : std::clamp(b.member, 0, 1)] = i;
     cr::BattleCommand& c = b.cmds[b.rules.pair ? 0 : b.member];
     c = cr::BattleCommand();
+    dropGuardPreview(app, b.member);
     b.pendingItem = 0;
     switch (i) {
     case 0: battleOpenTargets(app, b.rules.attackAction(b.member)); break;
@@ -2993,10 +3003,14 @@ void stepSetPiece(App& app) {
     }
     if (f == 1) setFlash(app, 0, 255, 1000), app.sound.play(0xcb);
     if (f == 22 && b.setPieceStage >= 0 && b.setPieceStage < cr::kNumBattleStages) {
-        unloadLoaded(app, b.stage);
-        loadModelFile(app, cr::kBattleStageFile[b.setPieceStage], b.stage, false);
-        readMdlHdRules(b.stage, b.setPieceStage);
-        b.start.stage = b.rules.stage = b.setPieceStage; // (G+0x8a53d)
+        LoadedModel next;
+        loadModelFile(app, cr::kBattleStageFile[b.setPieceStage], next, false);
+        if (!next.meshes.empty()) {
+            unloadLoaded(app, b.stage);
+            b.stage = std::move(next);
+            readMdlHdRules(b.stage, b.setPieceStage);
+            b.start.stage = b.rules.stage = b.setPieceStage; // (G+0x8a53d)
+        }
         setFlash(app, 255, 0, 1000);
     }
     if (f == 44) {
@@ -4413,7 +4427,8 @@ void drawBattleHud(App& app, float W, float H) {
     }
     if (g != 0 && b.breakPop > 1.0f) { // the label pops in large: tex2d_add_sca at (32 (s - 1), 10 (s - 1)), x s about its centre, opaque
         const float s = b.breakPop, sz = 64 * s, cx = 32 + (s - 1) * 32, cy = 32 + (s - 1) * 10;
-        m.pieceTo(cx - sz / 2, cy - sz / 2, sz, sz, g < 0 ? 512 : 384, 240, 128, 128, 1);
+        // The popup is the badge's label piece, not the adjacent item-icon region of the HD atlas.
+        m.pieceTo(cx - sz / 2, cy - sz / 2, sz, sz, g < 0 ? 256 : 192, 120, 64, 64, 1);
     } else {
         const std::string label = g > 0 ? tr("Player") : g < 0 ? tr("Enemy") : tr("Even");
         float size = 18.0f;
