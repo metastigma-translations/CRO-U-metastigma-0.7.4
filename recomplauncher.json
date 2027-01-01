@@ -15,10 +15,10 @@
     }
   ],
   "start": {
-    "program": ["chaosringsomega.exe", "chaosringsomega.app", "CRO-U-metastigma-0.7.4-x86_64.AppImage", "chaosringsomega"]
+    "program": ["chaosringsomega.exe", "chaosrings.app", "CRO-U-metastigma-0.7.4-x86_64.AppImage", "chaosringsomega"]
   },
   "prepare": {
-    "program": ["chaosringsomega.exe", "chaosringsomega.app", "CRO-U-metastigma-0.7.4-x86_64.AppImage", "chaosringsomega"],
+    "program": ["chaosringsomega.exe", "chaosrings.app", "CRO-U-metastigma-0.7.4-x86_64.AppImage", "chaosringsomega"],
     "args": ["--prepare", "--game={input:game}"],
     "label": "Your copy, copied (a Vita dump decrypted) into the game's folder",
     "done": ["{data}/game/prepared.txt"],
