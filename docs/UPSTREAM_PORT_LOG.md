@@ -424,7 +424,7 @@ Audited the current fork implementation against upstream's new outline code and 
 
 The existing fork implementation is retained:
 - `engine/src/gfx/font_outline.hpp`: optimized CPU circular grayscale dilation, implemented as nested horizontal/vertical sliding maxima (O(radius × pixels)), including fractional antialias coverage.
-- `engine/tools/font_outline_test.cpp`: CTest regression target compares the optimized sliding-window result against a direct circular-neighbourhood reference across multiple dimensions/radii and fractional alpha inputs.
+- `engine/tools/font_outline_test.cpp`: CTest regression target compares the optimized sliding-window result against a direct circular-neighbourhood reference across multiple dimensions/radii and fractional alpha inputs; it also checks that drawing the edge beneath the glyph reproduces the full dilated alpha coverage.
 - `engine/CMakeLists.txt`: `font-outline-tests` / CTest `font-outline` already registered.
 - `engine/src/gfx/menu_painter.cpp`: caches the glyph edge texture, prefers `Renderer::makeGlyphOutline()`, then falls back to the CPU outline path; existing gradient text, HD icon atlas, button and localized UI behavior remain.
 - `engine/src/gfx/renderer.hpp/.cpp` and `engine/src/gfx/vk_device.cpp`: Vulkan compute implementation of the glyph dilation; unsupported devices/backends fall back to CPU.
@@ -637,3 +637,21 @@ Verification:
 - New checks reject unterminated or overflowing CAF packet-size varints and unterminated ESDS descriptor-length fields; the `music-caf` CTest includes both regression cases.
 - External music's existing `finished=false` reset at track start was confirmed already present; no duplicate external-music state change was made.
 - CI for the latest branch head must complete before calling this parser/test verified; no local execution is claimed.
+
+
+### Stage 13c — antialiased glyph-edge alpha correction (CPU/Vulkan parity)
+
+A closer source audit found that the optimized CPU helper and Vulkan compute shader both used the raw difference `dilatedCoverage - faceCoverage`. That is not the correct alpha for an outline drawn underneath a partially transparent glyph pixel: for face alpha 128 and dilated coverage 255, edge alpha 127 composites to only about 191, leaving the background visible.
+
+Adapted the upstream alpha-normalisation correction without replacing the fork's optimized implementation:
+- CPU: edge alpha is rounded integer `(coverage - face) * 255 / (255 - face)`, guarded by `coverage > face`.
+- Vulkan compute: the same relationship is applied in normalized float space as `(expanded - face) / (1 - face)`.
+- Both paths now produce a composite face+outline alpha equal to the circularly dilated glyph coverage.
+- Updated `font-outline` CTest to require full edge alpha under the 128-alpha antialiased sample and to compare the optimized output with the normalized circular reference, including the final composited coverage.
+
+Upstream history:
+- Commit `109c2166` (2026-11-27) explicitly says the Text Outline option/helper was ported from this fork and lists `metastigma` as co-author.
+- Commit `d75c67a` (2026-12-13) adds the upstream edge-alpha normalisation for the antialiased rim.
+- The integration retains the fork's faster sliding-window CPU dilation, Vulkan implementation, HD/menu renderer and fallback behavior; only the matching alpha calculation and its test were adapted here.
+
+Verification: source/test changes are committed, but `font-outline` has not yet been executed. The current Actions run was still queued at the time of this update; the new commits will trigger CI for the updated branch head.
