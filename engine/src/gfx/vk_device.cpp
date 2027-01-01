@@ -172,6 +172,7 @@ struct UploadSlot {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
     VkFence fence = VK_NULL_HANDLE;
     std::vector<Alloc> staging;
+    std::vector<std::pair<size_t, uint64_t>> pendingTextures; // texture slot + generation owned by this batch
     uint64_t submitOrder = 0;
     bool submitted = false;
 };
@@ -183,6 +184,7 @@ struct TextureRec {
     std::array<VkDescriptorSet, 64> sets{}; // per sampler (16+: mipmaps, 32: 2D UI stays linear)
     VkDescriptorSet outlineSet = VK_NULL_HANDLE; // compute input glyph + output storage image
     VkImageView outlineSourceView = VK_NULL_HANDLE; // refresh the compute sampler after filter changes
+    uint64_t uploadToken = 0; // distinguishes a pending upload from a later reuse of this slot
     uint32_t mips = 1;
     bool live = false;
 };
@@ -232,6 +234,7 @@ public:
         for (UploadSlot& slot : uploadSlots_) {
             for (const Alloc& a : slot.staging) freeAlloc(a);
             slot.staging.clear();
+            slot.pendingTextures.clear();
             slot.submitted = false;
         }
         pendingUploadBytes_ = 0;
@@ -346,6 +349,7 @@ public:
         if (index == textures_.size()) textures_.emplace_back();
         TextureRec& rec = textures_[index];
         rec = TextureRec();
+        rec.uploadToken = ++nextTextureToken_;
 
         VkImageCreateInfo ii{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
         ii.imageType = VK_IMAGE_TYPE_2D;
@@ -425,12 +429,14 @@ public:
         }
         barrierMip(cb, rec.image, rec.mips - 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                    VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
-        uploadSlots_[size_t(activeUploadSlot_)].staging.push_back(staging);
+        UploadSlot& slot = uploadSlots_[size_t(activeUploadSlot_)];
+        slot.staging.push_back(staging);
+        slot.pendingTextures.emplace_back(index, rec.uploadToken);
         pendingUploadBytes_ += bytes;
         rec.live = true;
         t.id = unsigned(index + 1);
         // Keep the staging arena bounded while retaining batched submission and fence reuse.
-        if (pendingUploadBytes_ >= kUploadBatchLimit) flushUploads();
+        if (pendingUploadBytes_ >= kUploadBatchLimit && !flushUploads()) t.id = 0;
         return t;
     }
 
@@ -455,6 +461,7 @@ public:
         if (index == textures_.size()) textures_.emplace_back();
         TextureRec& rec = textures_[index];
         rec = TextureRec();
+        rec.uploadToken = ++nextTextureToken_;
 
         const VkImageUsageFlags usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         if (!createImage(source.width, source.height, kColorFormat, usage, rec.image, rec.mem)) {
@@ -511,6 +518,7 @@ public:
                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
 
+        uploadSlots_[size_t(activeUploadSlot_)].pendingTextures.emplace_back(index, rec.uploadToken);
         rec.live = true;
         output.id = unsigned(index + 1);
         output.width = source.width;
@@ -2292,6 +2300,18 @@ private:
         t = TextureRec();
     }
 
+    void rollbackUploadSlot(UploadSlot& slot) {
+        for (const auto& pending : slot.pendingTextures) {
+            const size_t index = pending.first;
+            const uint64_t token = pending.second;
+            if (index < textures_.size() && textures_[index].uploadToken == token)
+                freeTexture(textures_[index]);
+        }
+        slot.pendingTextures.clear();
+        for (const Alloc& a : slot.staging) freeAlloc(a);
+        slot.staging.clear();
+    }
+
     void later(std::function<void()> f) { deletions_.push_back({serial_, std::move(f)}); }
 
     // Releases what frames up to `done` used (their fences have signalled)
@@ -2363,6 +2383,7 @@ private:
         }
         for (const Alloc& a : slot.staging) freeAlloc(a);
         slot.staging.clear();
+        slot.pendingTextures.clear();
         slot.submitted = false;
         slot.submitOrder = 0;
         return true;
@@ -2422,6 +2443,8 @@ private:
         if (!ok(vkEndCommandBuffer(slot.cmd))) {
             uploadBatchFailed_ = true;
             SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan texture upload command buffer could not end");
+            rollbackUploadSlot(slot);
+            pendingUploadBytes_ = 0;
             return false;
         }
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
@@ -2431,12 +2454,15 @@ private:
             !ok(vkQueueSubmit(queue_, 1, &si, slot.fence))) {
             uploadBatchFailed_ = true;
             SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan texture upload batch submit failed");
+            rollbackUploadSlot(slot);
+            pendingUploadBytes_ = 0;
             return false;
         }
         // Upload and frame work use one queue: transfer barriers make copied images
         // visible to fragment shaders in subsequently submitted frames.
         slot.submitted = true;
         slot.submitOrder = ++uploadSubmitOrder_;
+        slot.pendingTextures.clear(); // the submitted batch now owns valid GPU resources
         pendingUploadBytes_ = 0;
         return true;
     }
@@ -2726,6 +2752,7 @@ private:
     TextureFiltering filtering_, filteringWanted_; // (the samplers', the options')
     std::vector<Block> blocks_;
     std::vector<TextureRec> textures_;
+    uint64_t nextTextureToken_ = 0;
     std::vector<MeshRec> meshes_;
     std::vector<std::pair<uint64_t, std::function<void()>>> deletions_;
     std::array<Frame, kFrames> frames_{};

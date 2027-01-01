@@ -1018,3 +1018,13 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - The failed frame is not presented and `haveFrame_` remains false. If the device is lost, the fallback submission is naturally reported by the existing Vulkan error path.
 - Adapted to the fork's fence and present-semaphore handling; no camera, projection, trajectory, render transform, or animation logic changed.
 - No injected queue-submit/device-loss test or hardware runtime test was run. Cross-platform CI/CTest remains pending.
+
+
+## Stage 17m — roll back unsubmitted asynchronous Vulkan texture batches
+
+- The fork batches texture copies and glyph-outline compute work asynchronously, unlike upstream's synchronous one-image upload. A failed command-buffer end or queue submission previously left staging ranges occupied and could leave live texture slots referring to images whose upload/compute commands never executed.
+- Each texture slot receives a monotonically increasing upload token. The active upload slot records (texture index, token) pairs for both decoded texture uploads and generated glyph-outline images.
+- On end/submit failure, the batch now frees its staging ranges and destroys only texture records whose generation still matches that failed batch. A slot reused after the original record was released cannot be accidentally destroyed by a later rollback.
+- A successful submission clears the pending rollback list; staging allocations remain owned by the submitted slot until its fence is reclaimed. A threshold-triggered flush failure now returns texture id 0.
+- This is an adaptation for the fork's asynchronous upload slots and deferred resource lifetimes; no whole-file upstream replacement, camera, projection, trajectory, render transform, or animation changes.
+- No forced Vulkan queue-submit failure or GPU runtime test was run. Cross-platform CI/CTest remains pending.
