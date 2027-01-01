@@ -841,4 +841,4 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Preserved the fork's `skinFitsBuffer` checks, paired-skin selection, duplicate-position mapping and all existing skeleton/animation handling. Did not port the upstream parent-cycle rewrite: this batch does not change skeleton hierarchy or camera anchor transforms.
 - Added desktop CTest `model-loader` for the wrapped MCM offset and truncated fixed-header regressions. CMake registers the test alongside the existing native tests.
 - No changes to camera trajectories, camera interpolation, battle presentation, HD BC1/BC3 upload, HD image decoding, or Vita art.
-- Code/test source commit: pending publication in this batch; the final CMake commit triggers the full matrix. No CI result is claimed yet.
+- Code/test source commit: `a44aa7ab0f59e608f7f4cab5bf292a4a09abf5d6`; CTest registration commit: `22949ab0314e7cd4cdb74377c7b70d926ce18959`. Full-matrix run `53136225611` is pending for the final HEAD; no test result is claimed yet.
