@@ -229,6 +229,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 15e | Loop-aware quaternion animation sampling + malformed skin index guard | Ported; CI pending |
 | 15f | Self-test settings sandbox + remaining explore bounds guards | Ported; CI pending |
 | 15g | Battle Defend preview, item command availability and transactional stage change | Ported; CI pending |
+| 15h | Capture CLI input/event validation and settle-frame write failures | Ported; CI run 53135678404 pending |
 | 16 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
@@ -820,3 +821,13 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - `stepSetPiece` now loads a replacement stage into a temporary `LoadedModel` first. The current stage is unloaded only after the new model has meshes, so a missing/corrupt replacement resource no longer leaves an empty battle floor.
 - This is a narrow edit to the fork's existing `battle.cpp`; the fork's `playSlot` / `MotionBlend`, battle animation timing, effects, and other renderer additions remain intact.
 - No local build or in-game battle test was run for these hunks; the current branch-push CI must provide compile and CTest results. Manual battle-menu and set-piece runtime verification remains separate.
+
+
+## Stage 15h — capture utility input and output validation (2027-01-01)
+
+- `engine/src/app/explore.cpp`: adapted three narrow upstream changes; preserved all fork-specific explore, rendering, camera and capture behavior.
+- `--give-items` now accepts only item IDs 1..1000 and rejects reversed/out-of-range ranges before writing the inventory.
+- `--event` capture now returns failure when `CR_CAPTURE_AT` does not resolve to executable event code or the requested event script cannot start. It no longer proceeds to save an unrelated scene as if the requested capture succeeded.
+- When `CR_CAPTURE_EVERY` requests settle-frame images, every requested readback and BMP write is checked. A failed frame is reported and makes the overall capture return nonzero, even if the final still image succeeds.
+- No camera paths, camera interpolation, battle presentation, scene movement, HD rendering, or game assets were changed by this batch.
+- Source commit: `e36e1096d70deb04bbb911782952569bb5f61718`. Full cross-platform CI run `53135678404` was queued at the time of this entry; no result is claimed yet.
