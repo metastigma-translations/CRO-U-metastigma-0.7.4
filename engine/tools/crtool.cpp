@@ -1121,7 +1121,10 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
     for (size_t i = 0; i < nb && same; ++i) {
         match[i] = i;
         double d = 0;
-        for (int c = 0; c < 3; ++c) d += (double(b0[i * 3 + c]) - double(a0[i * 3 + c])) * (b0[i * 3 + c] - a0[i * 3 + c]);
+        for (int c = 0; c < 3; ++c) {
+            const double delta = double(b0[i * 3 + c]) - double(a0[i * 3 + c]);
+            d += delta * delta;
+        }
         same = std::sqrt(d) < 1e-4 * size;
         restWorst = std::max(restWorst, std::sqrt(d));
     }
@@ -1129,9 +1132,15 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
         double best = 1e30;
         for (size_t j = 0; j < na; ++j) {
             double d = 0;
-            for (int c = 0; c < 3; ++c) d += double(b0[i * 3 + c] - a0[j * 3 + c]) * (b0[i * 3 + c] - a0[j * 3 + c]);
-            if (j * 2 + 1 < ua.size() && i * 2 + 1 < ub.size())
-                d += 1e-3 * ((double(ub[i * 2]) - double(ua[j * 2])) * (ub[i * 2] - ua[j * 2]) + (double(ub[i * 2 + 1]) - double(ua[j * 2 + 1])) * (ub[i * 2 + 1] - ua[j * 2 + 1]));
+            for (int c = 0; c < 3; ++c) {
+                const double delta = double(b0[i * 3 + c]) - double(a0[j * 3 + c]);
+                d += delta * delta;
+            }
+            if (j * 2 + 1 < ua.size() && i * 2 + 1 < ub.size()) {
+                const double du = double(ub[i * 2]) - double(ua[j * 2]);
+                const double dv = double(ub[i * 2 + 1]) - double(ua[j * 2 + 1]);
+                d += 1e-3 * (du * du + dv * dv);
+            }
             if (d < best) best = d, match[i] = j;
         }
         restWorst = std::max(restWorst, std::sqrt(best));
