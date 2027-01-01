@@ -230,6 +230,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 15f | Self-test settings sandbox + remaining explore bounds guards | Ported; CI pending |
 | 15g | Battle Defend preview, item command availability and transactional stage change | Ported; CI pending |
 | 15h | Capture CLI input/event validation and settle-frame write failures | Ported; CI run 53135678404 pending |
+| 15i | MCM model parser bounds and index-run limits | Ported; CI pending |
 | 16 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
@@ -830,4 +831,14 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - `--event` capture now returns failure when `CR_CAPTURE_AT` does not resolve to executable event code or the requested event script cannot start. It no longer proceeds to save an unrelated scene as if the requested capture succeeded.
 - When `CR_CAPTURE_EVERY` requests settle-frame images, every requested readback and BMP write is checked. A failed frame is reported and makes the overall capture return nonzero, even if the final still image succeeds.
 - No camera paths, camera interpolation, battle presentation, scene movement, HD rendering, or game assets were changed by this batch.
-- Source commit: `e36e1096d70deb04bbb911782952569bb5f61718`. Full cross-platform CI run `53135678404` was queued at the time of this entry; no result is claimed yet.
+- Source commit: `e36e1096d70deb04bbb911782952569bb5f61718`. CI run `53135678404` began but was superseded by the Stage 15i source push before the platform matrix completed; no result is claimed for this run.
+
+
+## Stage 15i — MCM model parser bounds and index-run validation (2027-01-01)
+
+- `engine/src/assets/model.cpp`: reject a payload whose reader cursor has already crossed its record end; validate the MCM marker offset without 32-bit addition wrap; reject model headers shorter than the option byte; reject truncated section counts; and skip vertex buffers with no positions.
+- Triangle-strip and triangle-list conversion now clamps each run to the remaining explicit index array (or sequential vertex range), preventing malformed run lengths from reading beyond the buffer.
+- Preserved the fork's `skinFitsBuffer` checks, paired-skin selection, duplicate-position mapping and all existing skeleton/animation handling. Did not port the upstream parent-cycle rewrite: this batch does not change skeleton hierarchy or camera anchor transforms.
+- Added desktop CTest `model-loader` for the wrapped MCM offset and truncated fixed-header regressions. CMake registers the test alongside the existing native tests.
+- No changes to camera trajectories, camera interpolation, battle presentation, HD BC1/BC3 upload, HD image decoding, or Vita art.
+- Code/test source commit: pending publication in this batch; the final CMake commit triggers the full matrix. No CI result is claimed yet.
