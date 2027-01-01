@@ -8829,8 +8829,15 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
     else {
         for (int f : app.captureFlags) app.game.setFlag(f, true);
         captureVars(app);
-        for (const auto& [from, to] : app.captureItems)
+        // Item IDs are 1..1000. Refuse invalid or reversed ranges instead of indexing the
+        // inventory out of bounds or incrementing an unbounded range.
+        for (const auto& [from, to] : app.captureItems) {
+            if (from < 1 || to < from || to > 1000) {
+                std::printf("--give-items %d-%d: not item numbers (1..1000)\n", from, to);
+                return 1;
+            }
             for (int i = from; i <= to; ++i) app.game.items[i] = std::max(1, ownedCount(app, i));
+        }
         if (const char* w = SDL_getenv("CR_CAPTURE_WEAR")) { // "slot:item[,slot:item]": the leader's slots 0-2 gear, 3-6 genes
             for (const char* q = w; *q;) {
                 const int slot = SDL_atoi(q), item = std::strchr(q, ':') ? SDL_atoi(std::strchr(q, ':') + 1) : 0;
@@ -8857,10 +8864,14 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
         app.runner.stop();
         captureVars(app); // (again: the map's own entry may have used them as counters)
         if (const char* at = SDL_getenv("CR_CAPTURE_AT")) { // (an address in the area's file instead: a branch reached by state)
-            if (!app.runner.startAt(app.events, uint32_t(std::strtoul(at, nullptr, 0)), app.captureEvent, app.game, app.area, app.mapNumber))
+            if (!app.runner.startAt(app.events, uint32_t(std::strtoul(at, nullptr, 0)), app.captureEvent, app.game, app.area, app.mapNumber)) {
                 std::printf("area %d: no code at %s\n", app.area, at);
-        } else if (!app.runner.start(app.events, app.captureEvent, app.game, app.area, app.mapNumber))
+                return 1; // A picture without the requested event is not a valid capture.
+            }
+        } else if (!app.runner.start(app.events, app.captureEvent, app.game, app.area, app.mapNumber)) {
             std::printf("area %d has no script %d\n", app.area, app.captureEvent);
+            return 1;
+        }
     }
     const bool traceRunner = SDL_getenv("CR_CAPTURE_TRACE") != nullptr; // the script's state each frame it changes
     std::string lastWhere;
@@ -9722,15 +9733,18 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
     const Uint64 frame = Uint64(SDL_NS_PER_SECOND / (app.captureSettleFps > 0 ? float(app.captureSettleFps) : kFramesPerSecond));
     const char* every = SDL_getenv("CR_CAPTURE_EVERY"); // (debugging: each --settle-moving frame as <dir>/sNNNN.bmp)
     const int everyN = std::max(1, SDL_getenv("CR_CAPTURE_EVERY_N") ? SDL_atoi(SDL_getenv("CR_CAPTURE_EVERY_N")) : 1); // (every nth only)
+    int everyFailed = 0; // A failed readback or write invalidates a requested frame series.
     for (int f = 0; f < app.captureSettle; ++f) {
         app.lastTicks = app.captureSettleMoving ? SDL_GetTicksNS() - frame : 0;
         drawFrame(app, false);
         int fw = 0, fh = 0;
         std::vector<uint8_t> fp;
-        if (every && f % everyN == 0 && app.renderer.readPixels(fp, fw, fh)) {
+        if (every && f % everyN == 0) {
             char name[32];
             SDL_snprintf(name, sizeof name, "/s%04d.bmp", f);
-            saveFrameBmp(fp, fw, fh, (std::string(every) + name).c_str());
+            const std::string path = std::string(every) + name;
+            if (!app.renderer.readPixels(fp, fw, fh) || !saveFrameBmp(fp, fw, fh, path.c_str()))
+                std::printf("FAILED settle frame %d -> %s\n", f, path.c_str()), ++everyFailed;
         }
     }
     app.lastTicks = app.captureSettleMoving && app.captureSettle ? SDL_GetTicksNS() - frame : 0;
@@ -9791,7 +9805,7 @@ int runCapture(App& app, const char* mapName, const char* outPath) {
                     app.playerName.c_str(), app.walker.pos.x, app.walker.pos.y, app.walker.pos.z, app.walker.radius,
                     x0, x1, y0, y1, y1 - y0);
     }
-    return ok ? 0 : 1;
+    return ok && !everyFailed ? 0 : 1;
 }
 
 } // namespace crapp
