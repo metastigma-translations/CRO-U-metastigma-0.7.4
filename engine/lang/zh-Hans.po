@@ -405,16 +405,16 @@ msgid "None"
 msgstr "无"
 
 #: src/app/scene_fx.cpp
-msgid "The game's data"
-msgstr "游戏数据"
-
-#: src/app/scene_fx.cpp
 msgid "{0} (next start)"
 msgstr "{0}（下次启动）"
 
 #: src/app/scene_fx.cpp
 msgid "{0} (not found)"
 msgstr "{0}（未找到）"
+
+#: src/app/scene_fx.cpp
+msgid "The game's data"
+msgstr "游戏数据"
 
 #: src/app/scene_fx.cpp
 msgid "Vita Assets"
