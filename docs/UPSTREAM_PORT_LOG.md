@@ -205,12 +205,53 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 5 | GLTF/GLB HD-model importer/exporter hardening | Ported; CI pending; fork model/texture/pose files preserved |
 | 6 | Original audio decoders and sound effects | Ported; CI pending; external music preserved |
 | 7 | Original MCT/PVRTC texture decoding safety | Ported; CI pending; HD texture header preserved |
-| 8a | Vita/iOS save import core + Python converter safety protocol | Ported; UI/archive follow-up pending |
-| 8b | Archive picking and user-facing import UI/catalogs | Not started; manual UI/catalog integration |
-| 9 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
-| 10 | External music integration fixes | Not started; requires manual merge of protected music files |
-| 11 | Build, packaging, translations, documentation and final regression | Not started |
+| 8a | Vita/iOS save import core + Python converter safety protocol | Ported; CI pending |
+| 8b | Archive picking, Android file picker, import UI and catalogs | Ported; CI pending; fork-specific UI retained |
+| 9 | Platform setup, paths, shared-folder and package safety | Not started; review each dependency |
+| 10 | Graphics, fonts, animation, menu/UI fixes | Not started; protected/manual merge only |
+| 11 | External music / audio integration follow-ups | Not started; protected/manual merge only |
+| 12 | Build, packaging and final regression | Not started; after all source batches |
+
+### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
+
+Code/import commit: `ede3f2ee4efa48c4cd7bc0e5296234fbff52a7d9`
+Catalog additions commit: `417f362ad48bd54ad6195ce9431c81e68c70c16f`
+C++ newline-literal correction: `5b5d35182ce15abb3cc44ced49adbaa76e17671e`
+Obsolete label cleanup commit: `37cb206eb7dc3dc3910c1e1d6bcb582c53843b7f`
+
+Imported / changed:
+- Added `engine/src/platform/vita_import_archive.cpp` and `.hpp` for archive-backed imports.
+- Updated `engine/src/platform/vita_import_ui.hpp` to accept folder imports on desktop and `.zip/.7z/.rar` archive picks on Android; archive unpacking is staged under the profile path.
+- Updated `engine/tools/vita_import_test.cpp` with iOS-save and interrupted-import recovery cases.
+- Updated `engine/src/platform/ui_text.cpp` so out-of-range placeholder indexes in translations remain literal rather than throwing during message formatting.
+- Modified only the necessary hunks in the fork-modified `engine/CMakeLists.txt`: register the new archive source and link the archive library to the importer test when available.
+- Modified only the necessary save-import hunks in the fork-modified `engine/src/app/scene_fx.cpp`: expose the combined Vita/iOS option, Android archive hint/picker text, and retain the result screen with an error if stale `data.dat` cannot be removed after import. A double-escaped newline in that error message was caught during review and corrected in commit `5b5d351`.
+- Updated the nine existing gettext catalogs: `template.pot`, `ru.po`, `de.po`, `es.po`, `fr.po`, `ja.po`, `ko.po`, `zh-Hans.po`, `zh-Hant.po`. Seven keys were added with upstream translations; only three obsolete Vita-only labels were removed (`Import Vita Saves` and its two old Vita-specific help strings). No user-added Russian wording or any other old translation entries were replaced.
+
+Pre-check / preservation:
+- `vita_import_ui.hpp`, `vita_import_test.cpp`, and `ui_text.cpp` were unchanged in the fork relative to the common ancestor before import.
+- `menus.cpp` was deliberately not modified.
+- Existing app-level UI changes in `scene_fx.cpp` remain intact; only the importer block changed.
+- Existing build logic in `CMakeLists.txt` remains intact; only one source-list entry and the Vita import test target were altered.
+- No external music, HD textures/models, font files, rendering/Vulkan code, battle animation helper header, or research documents were replaced.
+- Catalog set checks: all nine files retained all 335 original identifiers when the seven new keys were added; no duplicates were introduced. The three removed IDs were confirmed obsolete against current source. The final catalog set is expected to contain 339 unique identifiers per file.
+- Source-order inspection for the modified `scene_fx.cpp` and `vita_import_ui.hpp` catalog groups found no order inversions; the real `ui-strings` CI test still needs to pass.
+
+CI / test status:
+- Current Actions run for the latest branch head at the time of this log update: `53061110079`, queued.
+- This is not a build or test pass. Do not merge this PR until GitHub Actions and targeted importer tests complete successfully.
 
 ## Verification record
 
 No build or runtime test has been claimed for this integration yet. Every subsequent result must say whether it is a local build, a GitHub Actions run, a targeted unit test, or a manual in-game check. Never label an unrun test as passed.
+
+
+## Latest handoff — 2027-01-01
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest source/catalog commit at this handoff: `37cb206eb7dc3dc3910c1e1d6bcb582c53843b7f`
+- PR: [#26](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/pull/26), open as draft, base is fork `main`.
+- Fork `main` remains at the pinned baseline; it has not been changed by these batches.
+- Latest branch diff at this handoff: 45 paths total (including this journal), all staged source/test/catalog files; no `menus.cpp`, `music.cpp`, `music.hpp`, `external_music.*`, `hd_texture.cpp`, `texture.hpp`, `model.cpp`, `pose.cpp`, `pose.hpp`, `font.*`, `menu_painter.*`, `vk_device.*`, or user research documents.
+- Latest CI run `53061110079` is queued; no complete build, test, or runtime verification is claimed.
+- Next planned work: Stage 9 — examine `setup.cpp`, `setup.hpp`, `paths.cpp`, `paths.hpp`, and related tooling one file/dependency at a time. Never wholesale replace a fork-modified header or CMake file.
