@@ -83,6 +83,15 @@ Deliberately excluded:
 
 Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
 
+### Batch 7 — MCT/PVRTC decoder fix
+
+- Imported only `engine/src/assets/texture.cpp`.
+- The source file was unchanged in the fork relative to the common ancestor before import.
+- Preserved the fork-modified `texture.hpp` exactly. The source still uses the shared `Image` member names and does not rely on aggregate initialization of the expanded HD/BC image struct.
+- Corrected PVRTC1 translucent alpha expansion (three encoded bits expanded with a low zero bit, matching the reference decoder) and rejects non-power-of-two PVRTC dimensions before block/twiddle access.
+- This is a source decoder fix; the fork's HD DDS/BC1/BC3 implementation in `texture.hpp` and `hd_texture.cpp` was not replaced.
+- Commit: `99e240fde94c62dbd488cb5b0d429da0fb4e7114`.
+
 ### Batch 6 — original audio decoders and sound playback
 
 Imported:
@@ -161,7 +170,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 ### CI state at handoff
 - Initial workflow run: `53058805450`, triggered for the earlier journal commit `c904928c258a9bbb1628fbb1af65de1e4114755a`.
 - At last inspection it had begun several jobs (Android build, MSVC/configure and Linux package preparation); no final result was available.
-- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`; Batch 4 to `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`; Batch 5 to `fabd2982e57e13d9cd26652636e74aa139532096`; Batch 6 to `37e87f145fa7f9cf1663b32270b15acc2eb28d6e`.
+- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`; Batch 4 to `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`; Batch 5 to `fabd2982e57e13d9cd26652636e74aa139532096`; Batch 6 to `37e87f145fa7f9cf1663b32270b15acc2eb28d6e`; Batch 7 to `99e240fde94c62dbd488cb5b0d429da0fb4e7114`.
 - CI is pending, not a pass. Inspect Actions runs for the latest head before calling any batch verified.
 
 ### Commit details
@@ -180,10 +189,11 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 4 | Battle rules and battle data | Ported; CI pending; fork header preserved |
 | 5 | GLTF/GLB HD-model importer/exporter hardening | Ported; CI pending; fork model/texture/pose files preserved |
 | 6 | Original audio decoders and sound effects | Ported; CI pending; external music preserved |
-| 7 | Platform setup, paths, Vita/iOS save import | Not started; high-risk review |
-| 8 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
-| 9 | External music integration fixes | Not started; requires manual merge of protected music files |
-| 10 | Build, packaging, translations, documentation and final regression | Not started |
+| 7 | Original MCT/PVRTC texture decoding safety | Ported; CI pending; HD texture header preserved |
+| 8 | Platform setup, paths, Vita/iOS save import | Not started; high-risk review |
+| 9 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
+| 10 | External music integration fixes | Not started; requires manual merge of protected music files |
+| 11 | Build, packaging, translations, documentation and final regression | Not started |
 
 ## Verification record
 
