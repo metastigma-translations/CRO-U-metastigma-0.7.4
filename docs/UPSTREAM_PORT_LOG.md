@@ -220,8 +220,9 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 13a | OpenType cmap glyph delta and Android font test bounds | Ported; user font renderer untouched |
 | 13b | Outline/animation/rendering integration | Not started; manual merge only |
 | 14a | FSR 4 SDK files in Linux/Windows archives and license metadata | Ported; workflow/script checks pending |
-| 14 | External music / audio integration follow-ups | Not started; protected/manual merge only |
-| 15 | Final build, packaging and runtime regression | Not started; after all source batches |
+| 14b | Vita/iOS save documentation | Ported; README save section narrowly updated |
+| 15 | External music / audio integration follow-ups | Not started; protected/manual merge only |
+| 16 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
 
@@ -338,6 +339,14 @@ Verification pending:
 - No release packaging script or archive was run locally in this chat.
 - GitHub Actions must verify the Linux bridge build, Windows SDK downloads, iOS versioning, and final archives.
 - Third-party notices were updated manually; CI/release artifacts need review before release.
+
+### Batch 14b — Vita/iOS save documentation
+
+Commit: `ffd893a1090425dea33d83e5a1275d121c978bf8`.
+
+- Replaced `docs/VITA_SAVES.md` with the upstream guide; the fork version was unchanged relative to the common ancestor before import. The updated guide documents iOS files (`data.dat`, `cont.dat`), folder discovery, backup behavior, Android archive picking (.zip/.7z/.rar), and Python converter usage.
+- `README.md` is user-modified, so it was NOT replaced. Only the section heading and the short save-import paragraph were edited to say Vita/iOS, explain desktop folder vs Android archive picking, and link to `docs/VITA_SAVES.md`. The profile table, HD texture/model tutorial, translations, and all other user README content remain.
+- No game code or assets changed in this documentation commit.
 
 ### Batch 13a — OpenType cmap correction and Android font test
 
@@ -544,3 +553,12 @@ Verification:
 - FSR4 packaging script is executable and pinned to upstream SDK/bridge commits; no AMD driver DLL is packaged.
 - The iOS workflow now defers to the CMake default version 0.8.2 unless a release tag overrides it.
 - FSR4 binary packaging has not yet been executed; CI is the required verification.
+
+
+## Latest handoff update — Vita/iOS documentation
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest docs commit: `ffd893a1090425dea33d83e5a1275d121c978bf8`
+- `docs/VITA_SAVES.md` describes Vita and iOS imports, including Android archive support.
+- README changed only the save-import section heading and paragraph; other user README content is preserved.
+- CI for current branch remains queued; no complete build/test result is claimed.
