@@ -1128,6 +1128,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
         same = std::sqrt(d) < 1e-4 * size;
         restWorst = std::max(restWorst, std::sqrt(d));
     }
+    if (!same) restWorst = 0; // discard the failed vertex-order comparison before nearest matching
     for (size_t i = 0; i < nb && !same; ++i) {
         double best = 1e30;
         for (size_t j = 0; j < na; ++j) {
@@ -1185,7 +1186,7 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb, const std::
     }
     std::printf("size %.2f: at rest the replacement lies within %.5f (%.4f%%) of the original; in %zu motions within %.5f (%.4f%%, %s)\n",
                 size, restWorst, 100 * restWorst / size, acts.size(), worst, 100 * worst / size, worstAt.c_str());
-    return worst / size < 1e-3 ? 0 : 2;
+    return std::max(restWorst, worst) / size < 1e-3 ? 0 : 2;
 }
 
 int gltfcheckAll(const char* dirArg) {
