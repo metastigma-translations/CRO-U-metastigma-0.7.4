@@ -616,14 +616,24 @@ public:
             vkDeviceWaitIdle(device_);
             dlss_.sizesChanged();
             destroyTarget();
-            createTarget(w, h);
+            if (!createTarget(w, h)) {
+                ++errors_;
+                // The frame fence was reset above; an empty submission makes its next wait safe.
+                VkSubmitInfo empty{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                ok(vkQueueSubmit(queue_, 1, &empty, f.fence));
+                return;
+            }
         }
         int sw = w, sh = h;
         sceneSize(w, h, sw, sh);
         if (active_ != Upscaler::Off && (sw != sceneW_ || sh != sceneH_)) {
             vkDeviceWaitIdle(device_);
             destroySceneTarget();
-            createSceneTarget(sw, sh);
+            if (!createSceneTarget(sw, sh)) {
+                active_ = Upscaler::Off;
+                ++errors_;
+                sw = w, sh = h; // this frame falls back to the ordinary full-size pass
+            }
             historyReset_ = true;
         }
         if (active_ == Upscaler::Fsr3 && fsr_.needsResize(sw, sh, w, h)) {
@@ -2447,23 +2457,31 @@ private:
                ok(vkBindImageMemory(device_, image, blocks_[size_t(mem.block)].memory, mem.offset));
     }
 
-    void createTarget(int w, int h) {
+    bool createTarget(int w, int h) {
+        haveFrame_ = false;
+        // The frame: also written by the upscalers (storage) or a stretched scene (transfer)
+        bool made =
+            createImage(w, h, kColorFormat,
+                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                            VK_IMAGE_USAGE_TRANSFER_DST_BIT | (upscaleCaps_ ? VK_IMAGE_USAGE_STORAGE_BIT : 0),
+                        colorImage_, colorMem_) &&
+            (colorView_ = makeView(colorImage_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT)) != VK_NULL_HANDLE;
+        if (made && samples_ > 1)
+            made = createImage(w, h, kColorFormat,
+                               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
+                               msColorImage_, msColorMem_, samples_) &&
+                   (msColorView_ = makeView(msColorImage_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT)) != VK_NULL_HANDLE;
+        if (made)
+            made = createImage(w, h, depthFormat_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, depthImage_, depthMem_,
+                               samples_) &&
+                   (depthView_ = makeView(depthImage_, depthFormat_, depthAspect_ & VK_IMAGE_ASPECT_DEPTH_BIT)) != VK_NULL_HANDLE;
+        if (!made) {
+            destroyTarget();
+            return false;
+        }
         targetW_ = w;
         targetH_ = h;
-        // The frame: also written by the upscalers (storage) or a stretched scene (transfer)
-        createImage(w, h, kColorFormat,
-                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-                        VK_IMAGE_USAGE_TRANSFER_DST_BIT | (upscaleCaps_ ? VK_IMAGE_USAGE_STORAGE_BIT : 0),
-                    colorImage_, colorMem_);
-        colorView_ = makeView(colorImage_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-        if (samples_ > 1) {
-            createImage(w, h, kColorFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT,
-                        msColorImage_, msColorMem_, samples_);
-            msColorView_ = makeView(msColorImage_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-        }
-        createImage(w, h, depthFormat_, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, depthImage_, depthMem_, samples_);
-        depthView_ = makeView(depthImage_, depthFormat_, depthAspect_ & VK_IMAGE_ASPECT_DEPTH_BIT);
-        haveFrame_ = false;
+        return true;
     }
 
     void destroyTarget() {
@@ -2485,19 +2503,25 @@ private:
         targetW_ = targetH_ = 0;
     }
 
-    void createSceneTarget(int w, int h) {
+    bool createSceneTarget(int w, int h) {
+        const VkImageUsageFlags use = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        const bool made =
+            createImage(w, h, kColorFormat, use | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, sceneColor_, sceneColorMem_) &&
+            createImage(w, h, kMotionFormat, use, sceneMotion_, sceneMotionMem_) &&
+            createImage(w, h, kReactiveFormat, use, sceneReactive_, sceneReactiveMem_) &&
+            createImage(w, h, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                        sceneDepth_, sceneDepthMem_) &&
+            (sceneColorView_ = makeView(sceneColor_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT)) != VK_NULL_HANDLE &&
+            (sceneMotionView_ = makeView(sceneMotion_, kMotionFormat, VK_IMAGE_ASPECT_COLOR_BIT)) != VK_NULL_HANDLE &&
+            (sceneReactiveView_ = makeView(sceneReactive_, kReactiveFormat, VK_IMAGE_ASPECT_COLOR_BIT)) != VK_NULL_HANDLE &&
+            (sceneDepthView_ = makeView(sceneDepth_, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT)) != VK_NULL_HANDLE;
+        if (!made) {
+            destroySceneTarget();
+            return false;
+        }
         sceneW_ = w;
         sceneH_ = h;
-        const VkImageUsageFlags use = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        createImage(w, h, kColorFormat, use | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, sceneColor_, sceneColorMem_);
-        createImage(w, h, kMotionFormat, use, sceneMotion_, sceneMotionMem_);
-        createImage(w, h, kReactiveFormat, use, sceneReactive_, sceneReactiveMem_);
-        createImage(w, h, VK_FORMAT_D32_SFLOAT, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                    sceneDepth_, sceneDepthMem_);
-        sceneColorView_ = makeView(sceneColor_, kColorFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-        sceneMotionView_ = makeView(sceneMotion_, kMotionFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-        sceneReactiveView_ = makeView(sceneReactive_, kReactiveFormat, VK_IMAGE_ASPECT_COLOR_BIT);
-        sceneDepthView_ = makeView(sceneDepth_, VK_FORMAT_D32_SFLOAT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        return true;
     }
 
     void destroySceneTarget() {
@@ -2519,7 +2543,11 @@ private:
     void createSwapchain() {
         vkDeviceWaitIdle(device_);
         VkSurfaceCapabilitiesKHR caps;
-        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu_, surface_, &caps);
+        if (const VkResult r = vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu_, surface_, &caps); r != VK_SUCCESS) {
+            if (r == VK_ERROR_SURFACE_LOST_KHR) surfaceStale_ = true;
+            else ok(r);
+            return;
+        }
         int w = 0, h = 0;
         SDL_GetWindowSizeInPixels(window_, &w, &h);
         VkExtent2D extent = caps.currentExtent;
@@ -2566,7 +2594,11 @@ private:
         ci.clipped = VK_TRUE;
         ci.oldSwapchain = swapchain_;
         VkSwapchainKHR sc = VK_NULL_HANDLE;
-        if (!ok(vkCreateSwapchainKHR(device_, &ci, nullptr, &sc))) return;
+        if (!ok(vkCreateSwapchainKHR(device_, &ci, nullptr, &sc))) {
+            // The old swapchain must not be reused after a failed replacement attempt.
+            destroySwapchain();
+            return;
+        }
         destroySwapchain();
         swapchain_ = sc;
         swapExtent_ = extent;
@@ -2596,15 +2628,17 @@ private:
     // The window's surface anew (back from the background, or VK_ERROR_SURFACE_LOST_KHR): the swapchain on
     // it first, then the surface from SDL again; the next present makes a swapchain on the new one
     void recreateSurface() {
-        surfaceStale_ = false;
+        const bool retrying = surface_ == VK_NULL_HANDLE;
         vkDeviceWaitIdle(device_);
         destroySwapchain();
         if (surface_) SDL_Vulkan_DestroySurface(instance_, surface_, nullptr);
         surface_ = VK_NULL_HANDLE;
         if (!SDL_Vulkan_CreateSurface(window_, instance_, nullptr, &surface_)) {
-            SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan surface again: %s", SDL_GetError());
+            if (!retrying) SDL_LogError(SDL_LOG_CATEGORY_RENDER, "Vulkan surface again: %s", SDL_GetError());
             surface_ = VK_NULL_HANDLE;
+            return; // still stale: the next frame retries without waiting for another lifecycle event
         }
+        surfaceStale_ = false;
         swapchainDirty_ = true;
         SDL_Log("vulkan: the window's surface made again");
     }

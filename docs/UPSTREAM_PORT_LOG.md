@@ -999,3 +999,13 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Filtering changes now construct all replacement samplers before retiring the current set; on partial failure, the temporary samplers are destroyed and the current filtering remains active for a later retry.
 - These are targeted adaptations of upstream `cc9b0a4` to the fork's renderer and resource arenas. No whole-file replacement and no camera, projection, trajectory, render transform, or animation changes.
 - No local Vulkan runtime test was run. Cross-platform CI/CTest and deliberate GPU-allocation failure testing remain pending.
+
+
+## Stage 17k — Vulkan target allocation and surface recovery (2027-01-01)
+
+- `createTarget` and `createSceneTarget` now publish their dimensions only after every required image and view has been created. Partial target sets are destroyed on failure.
+- If the full-size target cannot be made, `beginFrame` skips the frame and submits an empty batch to signal the fence it already reset. If only the temporal scene target fails, that frame falls back to the ordinary full-size pass and leaves the upscaler off for that frame.
+- `createSwapchain` now checks the surface-capabilities query before reading its output; a lost surface is marked stale. A failed replacement retires the previous swapchain rather than continuing to acquire from an obsolete one.
+- `recreateSurface` now keeps the stale state when SDL cannot create a replacement. The following frame retries; repeated failures do not spam the log.
+- Adapted narrowly from upstream `cc9b0a4` to the fork's frame-fence and offscreen-rendering flow. No camera, projection, trajectory, render transform, or animation logic changed.
+- No local Vulkan runtime test was run. Cross-platform CI/CTest and deliberate out-of-memory / surface-loss runtime verification remain pending.
