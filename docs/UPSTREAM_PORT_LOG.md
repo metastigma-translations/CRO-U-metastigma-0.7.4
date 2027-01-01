@@ -883,8 +883,8 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 
 ## Stage 15n — two-bone animated skinning through the GLB bridge (2027-01-01)
 
-- Extended desktop CTest \`model-loader\`: the recovered two-node MCM hierarchy now carries a skinned triangle with mixed weights across both bones, UVs and vertex colours, plus a translation action on node 0.
-- The fixture uses the production \`exportGlb\` and \`applyGltfReplacement\` functions. It requires one exported GLB animation/channel, zero unmatched joints, preserved triangle indices, UVs, colours, bone mapping and influence weights.
-- The test runs the production \`computeWorld\` + \`skinMesh\` path at frames 0, 2.5, 5, 7.5 and 10 before and after the GLB round trip; deformed positions must match within 1e-4 and remain finite. It also checks that the repaired parent tree survives.
+- Extended desktop CTest `model-loader`: the recovered two-node MCM hierarchy now carries a skinned triangle with mixed weights across both bones, UVs and vertex colours, plus a translation action on node 0.
+- The fixture uses the production `exportGlb` and `applyGltfReplacement` functions. It requires one exported GLB animation/channel, zero unmatched joints, preserved triangle indices, UVs, colours, bone mapping and influence weights.
+- The test runs the production `computeWorld` + `skinMesh` path at frames 0, 2.5, 5, 7.5 and 10 before and after the GLB round trip; deformed positions must match within 1e-4 and remain finite. It also checks that the repaired parent tree survives.
 - This closes the rigid-only test gap from Stage 15l. It is still a synthetic integration fixture, not a claim that proprietary shipped assets have been run.
-- Test source commit: \`24592208436a9ebd35d8247ee735eb2b03ee2d54\`; explicit standard-library includes: \`3925e29bbb26fa22e53fed326b02dffcebcecccd\`. CI build/CTest results are pending; no local build or in-game run is claimed.
+- Test source commit: `24592208436a9ebd35d8247ee735eb2b03ee2d54`; explicit standard-library includes: `3925e29bbb26fa22e53fed326b02dffcebcecccd`. CI build/CTest results are pending; no local build or in-game run is claimed.
