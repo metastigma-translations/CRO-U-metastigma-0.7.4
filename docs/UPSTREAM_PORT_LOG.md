@@ -897,3 +897,11 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - The result code now includes rest-pose deviation as well as animated deviation. When vertex order differs, the failed direct-index comparison is discarded before nearest-vertex matching, so the reported rest error reflects the actual fallback mapping.
 - No changes to the runtime camera path, camera interpolation, battle pose rendering, HD assets or external music.
 - Source commits: `3fd339653596950d33103a13af538089b5568945`, `49be901ab42f1b52e8e53c61d8f6879a6acaaa69`, `3e5e7c8418e7719c577ca5b2b6e8bc92d81090f2`, `1dae143ac45c7cd8e8627f998a50fba32ab08250`. CI build/CTest is pending; this repository does not contain proprietary game data, so no real `dataHD` sweep is claimed.
+
+
+## Stage 15n correction — four-slot influence fixture layout (2027-01-01)
+
+- CI diagnostics on Linux showed the GLB importer was correctly collapsing duplicate joint references; the synthetic test input was malformed. `Mesh::influenceBone` and `influenceWeight` are four slots per position, but the fixture had packed the six active values contiguously as pairs. That left the third position with zero weights and padding values in the wrong positions.
+- Corrected the fixture to store `{0,1,0,0}` bone slots and two weights plus two zero padding values for each of the three positions. This now represents the intended 75/25, 50/50 and 25/75 two-bone blends.
+- Removed temporary array dumps and retained per-assertion failure messages. No runtime skinning, GLB import/export, camera or presentation source was changed.
+- Fixture correction commit: `f97eb6ed6b470ca3215867833ee0705cefa1c2d5`. CI/CTest for the corrected fixture is pending; no pass is claimed yet.
