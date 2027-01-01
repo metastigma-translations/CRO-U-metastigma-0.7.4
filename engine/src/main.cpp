@@ -435,6 +435,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (const char* env = SDL_getenv("CR_VITA")) vitaArg = env, vitaGiven = true;
     if (!vitaGiven) vitaArg = storedVitaPath();
     app->vitaPath = vitaArg == "none" ? std::string() : vitaArg; // (kept for settings.ini even if it fails to open)
+    app->vitaNone = vitaArg == "none";
     std::string vitaBeside; // (found in vita/: used, not written to settings.ini)
     if (!vitaGiven && app->vitaPath.empty()) { // (a Vita dump copied into vita/ - a phone's way -, its files encrypted: decrypted into place first)
         bool quiet = false; // (a capture's, a test's: logged, no messages)
@@ -447,6 +448,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
     }
     if (!vitaGiven && app->vitaPath.empty()) vitaBeside = found("vita", vitaThere);
+    app->vitaFound = vitaBeside;
     if (app->dataDir.empty()) {
         std::string dataArg;
         for (int i = 1; i + 1 < argc; ++i)
@@ -465,10 +467,11 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
             for (int i = 1; i + 1 < argc; ++i)
                 if (SDL_strcmp(argv[i], "--android") == 0) tries.push_back(argv[i + 1]);
             if (const char* env = SDL_getenv("CR_ANDROID")) tries.push_back(env);
-            tries.push_back(storedSetting("android="));
+            if (std::string stored = storedSetting("android="); stored != "none") tries.push_back(stored);
             tries.push_back(found("android", androidThere));
             for (const std::string& p : tries) {
-                if (p.empty() || p == "none") continue;
+                if (p.empty()) continue;
+                if (p == "none") break;
                 app->androidOnly = true;
                 if (openAndroid(*app, p)) break;
                 app->androidOnly = false;
@@ -481,7 +484,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
     } else if (!app->vitaPath.empty())
         openVita(*app, app->vitaPath);
-    else if (!vitaBeside.empty()) {
+    else if (!vitaBeside.empty() && !app->vitaNone) {
         openVita(*app, vitaBeside);
         app->vitaPath.clear(); // (openVita takes it as the setting)
     }
@@ -496,10 +499,11 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (!given)
             if (const char* env = SDL_getenv("CR_ANDROID")) a = env, given = true;
         if (!given) a = storedSetting("android=");
-        if (!app->androidOnly) app->androidPath = a == "none" ? std::string() : a;
+        if (!app->androidOnly) app->androidPath = a == "none" ? std::string() : a, app->androidNone = a == "none";
         if (!app->androidPath.empty() && !app->vitaOnly && !app->androidOnly) openAndroid(*app, app->androidPath);
         else if (!given && a.empty() && !app->vitaOnly && !app->androidOnly) // (found in android/: used, not written to settings.ini)
-            if (const std::string f = found("android", androidThere); !f.empty() && openAndroid(*app, f)) app->androidPath.clear();
+            if (const std::string foundPath = found("android", androidThere); !foundPath.empty() && openAndroid(*app, foundPath))
+                app->androidPath.clear(), app->androidFound = foundPath;
     }
     if (const char* sd = SDL_getenv("CR_SAVE_DIR")) { // save.dat / resume.dat elsewhere (tests)
         app->saveDirOverride = sd;

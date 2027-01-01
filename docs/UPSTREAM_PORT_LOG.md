@@ -916,3 +916,13 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - `vk_device.cpp`: log effective Vulkan swapchain dimensions, window pixel dimensions, surface transform and present mode when the extent/transform changes.
 - Adapted from upstream commits `915ada0` (resume), `f122584` (held input), `7e64ba3` (bars), and `996fc5b` (Android/Vulkan diagnostics). The fork's camera and renderer-specific code paths were preserved.
 - Verification: source-level guards checked during patch creation; CI not yet run for this commit. No game-data runtime test is claimed.
+
+
+## Stage 17b — independent Vita / Android asset switches
+
+- Added explicit `vitaNone` / `androidNone` state and preserved the automatically discovered `vita/` / `android/` folders separately from user-selected paths. An explicitly disabled add-on is no longer silently reopened on the next start.
+- Options now displays the discovered folder name, a selected folder, or Off / (next start), and Left / Right switches the add-on without destroying its configured path. On Android, where there is no folder picker, Enter also toggles the add-on.
+- A standalone Vita or Android copy remains usable as the game's primary data even when the corresponding add-on setting is off; the off switch only suppresses overlay assets when another game data source exists.
+- The selected folder clears the off state; settings.ini stores `vita=none` / `android=none` explicitly. No asset decoding, model, music, or camera code changed.
+- Adapted from upstream commit `6ac07e4`, including its later MSVC-safe static `addOnPick` adjustment.
+- Verification: source-level state and startup paths reviewed; CI not yet run for this commit. No game-data runtime test claimed.

@@ -386,7 +386,7 @@ void takeVitaFolder(App& app) {
     for (const char* rel : {"", "/CRO/resources/cro.psarc", "/resources/cro.psarc", "/cro.psarc"})
         if ((found = probe.open(path + rel))) break;
     if (!found) { app.vitaNote = "No Vita data (CRO/resources/cro.psarc) in that folder"; return; }
-    app.vitaPath = path;
+    app.vitaPath = path, app.vitaNone = false;
     app.vitaNote = path == app.vitaLoaded ? "In use" : "Used from the next start: " + path;
     saveMix(app);
 }
@@ -470,7 +470,7 @@ void takeAndroidFolder(App& app) {
     cr::ObbArchive probe;
     std::string err;
     if (!findAndroid(path, probe, &err)) { app.androidNote = err; return; }
-    app.androidPath = path;
+    app.androidPath = path, app.androidNone = false;
     app.androidNote = path == app.androidLoaded ? "In use" : "Used from the next start: " + path;
     saveMix(app);
 }
@@ -969,7 +969,8 @@ std::string settingsText(const App& app) {
                               std::to_string(int(app.environmentEffects)) + "\nclean_text_outline=" +
                               std::to_string(int(app.cleanTextOutline)) + "\nlock_orientation=" +
                               std::to_string(int(app.lockOrientation)) + "\nlock_landscape_flipped=" +
-                              std::to_string(int(app.lockLandscapeFlipped)) + "\n" + "vita=" + app.vitaPath + "\n" + "android=" + app.androidPath + "\n" + "pad_confirm=" +
+                              std::to_string(int(app.lockLandscapeFlipped)) + "\n" + "vita=" + (app.vitaNone ? std::string("none") : app.vitaPath) + "\n" +
+                              "android=" + (app.androidNone ? std::string("none") : app.androidPath) + "\n" + "pad_confirm=" +
                               (app.padConfirmEast ? "east" : "south") + "\n" + "button_prompts=" +
                               (app.xboxButtonPrompts ? "xbox" : "playstation") + "\n" + "field_speed=" + std::to_string(app.fieldSpeed) +
                               "\nbattle_speed=" + std::to_string(app.battleSpeed) + "\n";
