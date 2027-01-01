@@ -219,6 +219,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 12b | HD texture processing tool | Ported; outputs/assets not regenerated |
 | 13a | OpenType cmap glyph delta and Android font test bounds | Ported; user font renderer untouched |
 | 13b | Outline/animation/rendering integration | Not started; manual merge only |
+| 14a | FSR 4 SDK files in Linux/Windows archives and license metadata | Ported; workflow/script checks pending |
 | 14 | External music / audio integration follow-ups | Not started; protected/manual merge only |
 | 15 | Final build, packaging and runtime regression | Not started; after all source batches |
 
@@ -317,6 +318,26 @@ CMake correction: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
 - Stage 9a and 9b are committed separately from the prior parser/gameplay/import batches.
 - No claim of successful build or tests: GitHub Actions for previous heads were queued; check the workflow run for this exact head before merging.
 
+
+### Batch 14a — FSR 4 SDK packaging and iOS version alignment
+
+Commit: `b4048f98d6c2fb8f908294ec9c56bd90aa1112bb`.
+
+Changed:
+- Added executable `packaging/fsr4.sh` (mode 100755). It downloads AMD FSR SDK 2.4.0's two signed Vulkan DLLs and `docs/license.md`, verifies each SHA-256, and on Linux fetches/builds the pinned `ffx-vk-linux` bridge with its SPIRV-Tools dependency and accompanying license notices.
+- Added Linux and Windows conditional FSR4 packaging steps to `.github/workflows/build.yml`. Linux builds the native bridge; Windows ships only the two unmodified AMD SDK DLLs and SDK license.
+- The script does NOT download or package `amdvkffx64.dll` (AMD display driver DLL); that remains an optional file supplied by the user's installed driver.
+- Updated `packaging/folders/fsr4/README.txt` to explain the included SDK files, native Linux bridge, the optional non-distributed driver DLL, and the menu/CLI option.
+- Updated the existing user-modified `THIRD_PARTY.md` narrowly: SDL entry now says SDL 3.5.0/pinned commit, FSR header text references the new distribution files, and an FSR4 license section was appended. Existing external audio, compression, and other dependency notices were preserved.
+- Updated `.gitignore` to unignore root `recomplauncher.json`, so local edits to the new tracked launcher descriptor won't be hidden by the repository's root ignore rule.
+- Corrected the iOS workflow's default `ver` from hard-coded 0.7.4 to empty, allowing CMake's `CR_VERSION=0.8.2` to apply; tagged release builds still set it from the tag. This prevents Android/desktop/iOS version skew.
+- The release workflow's existing recomplauncher descriptor copy remains, and FSR4 files land in `dist/fsr4` before archive packaging.
+- The fork's Vulkan/FSR4 renderer code and user settings were not changed.
+
+Verification pending:
+- No release packaging script or archive was run locally in this chat.
+- GitHub Actions must verify the Linux bridge build, Windows SDK downloads, iOS versioning, and final archives.
+- Third-party notices were updated manually; CI/release artifacts need review before release.
 
 ### Batch 13a — OpenType cmap correction and Android font test
 
@@ -514,3 +535,12 @@ Verification:
 - The third-party cmap fix and Android font test are imported; the fork's font rendering and custom fallback remain untouched.
 - The new outline implementation is not yet integrated.
 - CI for the latest branch head remains pending; no build/test pass is claimed.
+
+
+## Latest handoff update — FSR 4 packaging
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest FSR4/iOS workflow commit: `b4048f98d6c2fb8f908294ec9c56bd90aa1112bb`
+- FSR4 packaging script is executable and pinned to upstream SDK/bridge commits; no AMD driver DLL is packaged.
+- The iOS workflow now defers to the CMake default version 0.8.2 unless a release tag overrides it.
+- FSR4 binary packaging has not yet been executed; CI is the required verification.
