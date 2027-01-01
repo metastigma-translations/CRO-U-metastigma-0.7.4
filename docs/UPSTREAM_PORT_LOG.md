@@ -454,6 +454,7 @@ CAF parser test:
 - New `music_caf_tests` builds synthetic in-memory CAF data, validates raw and nested ESDS AAC configuration, and checks rejection of invalid sample rates, zero-sized packets, packet overrun, packet-count/table mismatch, incomplete packet varints and over-nested ESDS descriptors.
 - The target links the existing `crcore` and does not require the original game's CAF resources or FAAD2 playback tests; the parser is exercised regardless of whether the optional FAAD2 decoder is available.
 - The test and CMake target have only been statically reviewed here; no local execution or CI pass is claimed.
+- Follow-up checks: packet-size varints now require a terminating byte within ten bytes and must not overflow 64-bit arithmetic; the test also rejects a four-byte ESDS length field with no terminator. The external MusicPlayer branch already resets `finished` on a new external track, so no duplicate reset was added.
 
 ### Batch 11a — SDL 3.5.0 platform alignment and Android build versioning
 
@@ -622,8 +623,17 @@ Verification:
 ## Latest handoff update — Stage 13b and 15a
 
 - Active branch: `sync/upstream-v0.8.2-stage1-safe`
-- Latest code/test commit: `f0d9abbace9200ac9fd929929cb8aa6022546d26`
+- Latest code/test commit: `2e803a242619fc603b8c89ee20c0fecb9e06bd40` (ESDS field-length terminator regression added after `f0d9abb`).
 - Stage 13b is already implemented by the fork's optimized CPU/Vulkan outline path and existing differential CTest; no upstream rendering/animation code was copied.
 - Stage 15a is adapted in fork-modified `music.cpp`; user external music and its decoder subsystem remain intact. New `music-caf` CTest covers CAF/ESDS parsing and packet table edge cases.
 - Latest GitHub Actions run for this exact head: `53065548929`, queued. Do not mark the code or tests as passing until the full matrix completes.
 - PR #26 remains draft; `main` remains untouched.
+
+
+## Latest handoff update — CAF/ESDS boundary checks
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest code/test commit: `2e803a242619fc603b8c89ee20c0fecb9e06bd40`
+- New checks reject unterminated or overflowing CAF packet-size varints and unterminated ESDS descriptor-length fields; the `music-caf` CTest includes both regression cases.
+- External music's existing `finished=false` reset at track start was confirmed already present; no duplicate external-music state change was made.
+- CI for the latest branch head must complete before calling this parser/test verified; no local execution is claimed.
