@@ -140,6 +140,7 @@ int main() {
     rejects(makeCaf(384001.0, rawAsc, 1, {4}), "sample rate above supported limit", problems);
     rejects(makeCaf(44100.0, rawAsc, 1, {0}), "zero-sized packet", problems);
     rejects(makeCaf(44100.0, rawAsc, 1, {4}, 4, true), "unterminated packet-size varint", problems);
+    rejects(makeCaf(44100.0, std::vector<uint8_t>(6, 0x80), 1, {4}), "unterminated ESDS descriptor length", problems);
     rejects(makeCaf(44100.0, rawAsc, 1, {5}), "packet extends past data", problems);
     rejects(makeCaf(44100.0, rawAsc, 2, {4}), "truncated packet-size table", problems);
 

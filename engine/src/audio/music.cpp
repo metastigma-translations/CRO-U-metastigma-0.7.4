@@ -45,11 +45,13 @@ uint32_t be32(const uint8_t* p) { return uint32_t(p[0]) << 24 | uint32_t(p[1]) <
 uint64_t be64(const uint8_t* p) { return uint64_t(be32(p)) << 32 | be32(p + 4); }
 
 // MPEG-4 descriptor length: up to four 7-bit groups
-size_t descLen(const uint8_t* p, const uint8_t* end, const uint8_t*& next) {
+size_t descLen(const uint8_t* p, const uint8_t* end, const uint8_t*& next, bool& terminated) {
     size_t n = 0;
+    terminated = false;
     for (int i = 0; i < 4 && p < end; ++i) {
-        n = n << 7 | (*p & 0x7f);
-        if (!(*p++ & 0x80)) break;
+        const uint8_t b = *p++;
+        n = n << 7 | (b & 0x7f);
+        if (!(b & 0x80)) { terminated = true; break; }
     }
     next = p;
     return n;
@@ -62,8 +64,9 @@ bool findAsc(const uint8_t* p, const uint8_t* end, std::vector<uint8_t>& out, in
     while (end - p >= 2) {
         const uint8_t tag = *p++;
         const uint8_t* body;
-        const size_t len = descLen(p, end, body);
-        if (body > end || len > size_t(end - body)) return false;
+        bool lengthTerminated = false;
+        const size_t len = descLen(p, end, body, lengthTerminated);
+        if (!lengthTerminated || body > end || len > size_t(end - body)) return false;
         const uint8_t* bodyEnd = body + len;
         if (tag == 5) { out.assign(body, bodyEnd); return true; }
         if (tag == 3) { // ES_Descriptor: ES_ID(2), flags(1), then optional fields
