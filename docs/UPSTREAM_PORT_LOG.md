@@ -888,3 +888,12 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - The test runs the production `computeWorld` + `skinMesh` path at frames 0, 2.5, 5, 7.5 and 10 before and after the GLB round trip; deformed positions must match within 1e-4 and remain finite. It also checks that the repaired parent tree survives.
 - This closes the rigid-only test gap from Stage 15l. It is still a synthetic integration fixture, not a claim that proprietary shipped assets have been run.
 - Test source commit: `24592208436a9ebd35d8247ee735eb2b03ee2d54`; explicit standard-library includes: `3925e29bbb26fa22e53fed326b02dffcebcecccd`. The first CI compile exposed that the fixture also needs the public `scene/pose.hpp` declarations; added that include in `ca3c2fbf6ccacf7553909f2483a06be511d3e0c7`. The corrected source commit triggers a fresh build/CTest run; no local build or in-game run is claimed.
+
+
+## Stage 15o — stricter real-data GLB pose validation (2027-01-01)
+
+- `crtool gltfcheck` now samples every fitting action at nine evenly spaced times including both endpoints, rather than only start/middle/end. The command is used by `gltfcheck-all` to validate the user's real `dataHD` models and companion `.mca` actions before accepting an HD replacement.
+- Rejects non-finite rest-pose positions/UVs, invalid action durations, changed vertex counts during skinning, non-finite animated positions and invalid vertex deltas. Distance calculations are promoted to double before subtraction so finite float inputs cannot overflow during comparison.
+- The result code now includes rest-pose deviation as well as animated deviation. When vertex order differs, the failed direct-index comparison is discarded before nearest-vertex matching, so the reported rest error reflects the actual fallback mapping.
+- No changes to the runtime camera path, camera interpolation, battle pose rendering, HD assets or external music.
+- Source commits: `3fd339653596950d33103a13af538089b5568945`, `49be901ab42f1b52e8e53c61d8f6879a6acaaa69`, `3e5e7c8418e7719c577ca5b2b6e8bc92d81090f2`, `1dae143ac45c7cd8e8627f998a50fba32ab08250`. CI build/CTest is pending; this repository does not contain proprietary game data, so no real `dataHD` sweep is claimed.
