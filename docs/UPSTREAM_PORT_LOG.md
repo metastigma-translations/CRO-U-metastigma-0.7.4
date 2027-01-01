@@ -83,6 +83,19 @@ Deliberately excluded:
 
 Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
 
+### Batch 5 — GLTF/GLB HD-model importer/exporter hardening
+
+- Imported only `engine/src/assets/gltf_model.cpp`.
+- The source file was unchanged in the fork relative to the common ancestor before import.
+- Dependency review:
+  - `gltf_model.hpp` and `model.hpp` are unchanged in the fork.
+  - `texture.hpp` is fork-modified for HD image formats and native BC1/BC3 upload. Its existing image fields remain present; this source creates `Image` objects by default construction and assigns named fields, so no fork-added fields are replaced or positional initializers are changed.
+  - `scene/pose.hpp` is fork-modified for animation blending/loop support. Existing functions used by this source keep compatible signatures through default arguments; the fork's `MotionBlend` additions remain untouched.
+  - `platform/atomic_file.hpp` was already integrated in Batch 3 and supplies the atomic export write used by this upstream source.
+- The GLTF source now checks buffer-view/accessor bounds, rejects unsupported sparse accessors and cyclic node hierarchies, limits animation export samples, preserves multiple skeleton roots, checks image buffer ranges, and writes GLB exports through atomic replacement.
+- Deliberately did not touch `model.cpp`, `hd_texture.cpp`, `texture.hpp`, `pose.cpp`, or `pose.hpp`.
+- Commit: `fabd2982e57e13d9cd26652636e74aa139532096`.
+
 ### Batch 4 — battle rules and battle data
 
 Imported:
@@ -132,7 +145,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 ### CI state at handoff
 - Initial workflow run: `53058805450`, triggered for the earlier journal commit `c904928c258a9bbb1628fbb1af65de1e4114755a`.
 - At last inspection it had begun several jobs (Android build, MSVC/configure and Linux package preparation); no final result was available.
-- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`; Batch 4 to `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
+- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`; Batch 4 to `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`; Batch 5 to `fabd2982e57e13d9cd26652636e74aa139532096`.
 - CI is pending, not a pass. Inspect Actions runs for the latest head before calling any batch verified.
 
 ### Commit details
@@ -149,10 +162,11 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 2 | Save/gameplay logic hardening | Ported; CI pending |
 | 3 | Atomic save staging path portability + focused test | Ported; CI pending |
 | 4 | Battle rules and battle data | Ported; CI pending; fork header preserved |
-| 5 | Platform setup, paths, Vita/iOS save import | Not started; high-risk review |
-| 6 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
-| 7 | Audio/music and fork-only external music compatibility | Not started; protected |
-| 8 | Build, packaging, translations, documentation and final regression | Not started |
+| 5 | GLTF/GLB HD-model importer/exporter hardening | Ported; CI pending; fork model/texture/pose files preserved |
+| 6 | Platform setup, paths, Vita/iOS save import | Not started; high-risk review |
+| 7 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
+| 8 | Audio/music and fork-only external music compatibility | Not started; protected |
+| 9 | Build, packaging, translations, documentation and final regression | Not started |
 
 ## Verification record
 
