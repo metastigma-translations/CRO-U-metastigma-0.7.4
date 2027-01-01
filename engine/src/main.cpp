@@ -20,8 +20,13 @@
 
 #define SDL_MAIN_USE_CALLBACKS 1
 #include "app/app.hpp"
+#include "platform/atomic_file.hpp"
 #include <SDL3/SDL_main.h>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <system_error>
 
@@ -168,6 +173,102 @@ std::unique_ptr<cr::FileLock> droppedLock(const std::string& place, const char* 
     auto lock = std::make_unique<cr::FileLock>(place + "prepare.lock");
     return lock->held ? std::move(lock) : nullptr;
 }
+
+// RecompLauncher: accepts --game <copy> and --game=<copy>.
+static const char* gameArg(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        if (SDL_strncmp(argv[i], "--game=", 7) == 0) return argv[i] + 7;
+        if (SDL_strcmp(argv[i], "--game") == 0 && i + 1 < argc) return argv[i + 1];
+    }
+    return nullptr;
+}
+
+// Whether the current game folder already contains this port's Vita release.
+bool vitaInPlace() {
+    const cr::SetupGame game = crSetupGame();
+    for (const std::string& folder : cr::gameFolders())
+        if (cr::vitaHoldsCopy(game, folder)) return true;
+    return false;
+}
+
+// Stable identity written to prepared.txt so the launcher's next check can skip an already-installed copy.
+std::string copyIdentity(const std::string& copy) {
+    SDL_PathInfo info{};
+    if (!SDL_GetPathInfo(copy.c_str(), &info)) return {};
+    std::string id = "copy=" + copy + "\n";
+    if (info.type == SDL_PATHTYPE_FILE)
+        id += "size=" + std::to_string(info.size) + "\nmodified=" + std::to_string(info.modify_time) + "\n";
+    return id;
+}
+
+// 1: installed now; 0: already installed; -1: failed.
+int setUpCopy(const char* copy, std::string& why, bool& notACopy,
+              const std::function<void(const std::string&, double)>& progress) {
+    namespace fs = std::filesystem;
+    notACopy = false;
+    const std::vector<std::string> folders = cr::gameFolders();
+    if (folders.empty()) { why = "No game folder to set the copy up in."; return -1; }
+    const std::string folder = folders.front();
+    std::error_code ec;
+    fs::create_directories(fs::u8path(folder), ec);
+    cr::FileLock lock(folder + "prepare.lock");
+    if (!lock.held) { why = "Another setup of the game is running. Let it finish, then try again."; return -1; }
+    cr::sweepLeftovers(crSetupGame(), folder);
+
+    const std::string doneFile = folder + "prepared.txt";
+    std::string was;
+    if (char* text = static_cast<char*>(SDL_LoadFile(doneFile.c_str(), nullptr))) {
+        was = text;
+        SDL_free(text);
+    }
+    const char* noArgs[] = {"chaosringsomega"};
+    const bool inPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() ||
+                         vitaInPlace() || !cr::releaseFolders("android").empty();
+    const std::string identity = copy ? copyIdentity(copy) : std::string();
+    if (!was.empty() && inPlace && (!copy || was == identity)) return 0;
+    if (!copy) { why = "Your copy of Chaos Rings Omega isn't set up yet. Choose it again."; return -1; }
+
+    SDL_RemovePath(doneFile.c_str());
+    if (progress) progress("Checking your copy ...", 0);
+    cr::SetupResult installed;
+    if (!cr::importCopy(crSetupGame(), copy, folder, installed, why, notACopy, progress)) {
+        const bool stillInPlace = !cr::findDataDir(1, const_cast<char**>(noArgs)).empty() ||
+                                  vitaInPlace() || !cr::releaseFolders("android").empty();
+        if (!was.empty() && stillInPlace) crstorage::replaceFile(doneFile, was, nullptr);
+        return -1;
+    }
+    SDL_Log("setup: from %s - iOS %s, Android %s, Vita %s", copy,
+            installed.ios.c_str(), installed.android.c_str(), installed.vita.c_str());
+    std::string error;
+    if (!crstorage::replaceFile(doneFile, identity, &error)) {
+        SDL_Log("setup: %s: %s", doneFile.c_str(), error.c_str());
+        why = "Your copy is in place, but the record of it (prepared.txt) couldn't be written: " +
+              error + ". Check the game folder, then try again.";
+        return -1;
+    }
+    return 1;
+}
+
+// RecompLauncher's silent setup phase: progress records go to stdout; no game window is opened.
+SDL_AppResult runPrepare(const char* copy) {
+    auto say = [](double fraction, const std::string& message) {
+        std::printf("progress %.3f %s\n", fraction, message.c_str());
+        std::fflush(stdout);
+    };
+    say(0, copy ? "Setting up your copy" : "Checking the game");
+    std::string why;
+    bool notACopy = false;
+    const int result = setUpCopy(copy, why, notACopy,
+                                 [&](const std::string& message, double fraction) { say(fraction, message); });
+    if (result >= 0) {
+        say(1, result ? "Your copy is set up" : "Already set up");
+        return SDL_APP_SUCCESS;
+    }
+    std::printf("%s%s\n", notACopy ? "wrong-input game " : "", why.c_str());
+    std::fflush(stdout);
+    if (!copy || notACopy) std::exit(2);
+    return SDL_APP_FAILURE;
+}
 } // namespace
 
 // The desktop log file (from CR3-U: its Windows build is a GUI app with no console, so a start that
@@ -231,7 +332,30 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (test && choice.mode == cr::UserDirChoice::Auto) choice.mode = cr::UserDirChoice::PerUser;
         cr::setUserDirChoice(choice);
     }
+    for (int i = 1; i < argc; ++i) {
+        if (SDL_strcmp(argv[i], "--prepare") == 0) {
+            const auto cancelled = [](int) { std::_Exit(3); };
+            std::signal(SIGINT, cancelled);
+            std::signal(SIGTERM, cancelled);
+            return runPrepare(gameArg(argc, argv));
+        }
+    }
     logfile::start(argc, argv);
+    if (const char* copy = gameArg(argc, argv)) {
+        static bool done = false;
+        if (!done) {
+            done = true;
+            std::string why;
+            bool notACopy = false;
+            auto progress = cr::progressWindow(crSetupGame(), "CRO-U -");
+            if (setUpCopy(copy, why, notACopy,
+                          [&](const std::string& message, double fraction) { progress(message, fraction); }) < 0) {
+                progress = nullptr;
+                SDL_Log("--game %s: %s", copy, why.c_str());
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Chaos Rings Omega", why.c_str(), nullptr);
+            }
+        }
+    }
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     SDL_SetAppMetadata("Chaos Rings Omega HD (reimplementation)", "0.1", "local.preservation.chaosringsomega");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
