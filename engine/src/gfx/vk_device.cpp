@@ -979,7 +979,25 @@ public:
                     VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT,
                     VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
         }
-        ok(vkEndCommandBuffer(cmd_));
+        auto discardFrame = [&] {
+            // A refused frame must not strand its reset fence or leave an acquired image tied to this swapchain.
+            VkSubmitInfo empty{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            const VkPipelineStageFlags allStages = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+            if (image != UINT32_MAX) {
+                empty.waitSemaphoreCount = 1;
+                empty.pWaitSemaphores = &f.acquired;
+                empty.pWaitDstStageMask = &allStages;
+                swapchainDirty_ = true;
+            }
+            ok(vkQueueSubmit(queue_, 1, &empty, f.fence));
+            image = UINT32_MAX;
+            cmd_ = VK_NULL_HANDLE;
+            haveFrame_ = false;
+        };
+        if (!ok(vkEndCommandBuffer(cmd_))) {
+            discardFrame();
+            return;
+        }
         VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
         const VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
         si.commandBufferCount = 1;
@@ -991,7 +1009,10 @@ public:
             si.signalSemaphoreCount = 1;
             si.pSignalSemaphores = &presentSems_[image];
         }
-        ok(vkQueueSubmit(queue_, 1, &si, f.fence));
+        if (!ok(vkQueueSubmit(queue_, 1, &si, f.fence))) {
+            discardFrame();
+            return;
+        }
         if (image != UINT32_MAX) {
             VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
             pi.waitSemaphoreCount = 1;

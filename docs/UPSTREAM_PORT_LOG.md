@@ -1009,3 +1009,12 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - `recreateSurface` now keeps the stale state when SDL cannot create a replacement. The following frame retries; repeated failures do not spam the log.
 - Adapted narrowly from upstream `cc9b0a4` to the fork's frame-fence and offscreen-rendering flow. No camera, projection, trajectory, render transform, or animation logic changed.
 - No local Vulkan runtime test was run. Cross-platform CI/CTest and deliberate out-of-memory / surface-loss runtime verification remain pending.
+
+
+## Stage 17l — recover frame fence and acquired image after submit refusal (2027-01-01)
+
+- `endFrame` now treats command-buffer end or graphics-queue submission failure as a discarded frame instead of continuing to present it.
+- The discard path submits an empty batch against the frame fence; when an image was acquired, it also consumes the acquire semaphore and marks the swapchain dirty so the acquired image is retired with that swapchain.
+- The failed frame is not presented and `haveFrame_` remains false. If the device is lost, the fallback submission is naturally reported by the existing Vulkan error path.
+- Adapted to the fork's fence and present-semaphore handling; no camera, projection, trajectory, render transform, or animation logic changed.
+- No injected queue-submit/device-loss test or hardware runtime test was run. Cross-platform CI/CTest remains pending.
