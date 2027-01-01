@@ -1,7 +1,9 @@
 #include "assets/gltf_model.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <filesystem>
+#include <utility>
 
 #include <cstdint>
 #include <cstdio>
