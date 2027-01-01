@@ -729,3 +729,11 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Post-edit structural verification: all nine files have 341 msgids in the same order as `template.pot`; both new setup messages have non-empty translations in all eight locales. The order of strings whose first source reference is `src/platform/setup.cpp` now matches the first-occurrence order in source.
 - CI run `53080770462` was created for the ordering fix. At the time of this log entry it was pending and had not exposed jobs yet; `ui-strings` is not claimed as passed until its CTest output confirms it.
 - Fork `main` remains `bcaa15f01b3c34113c6c35ee028d1f7d74d9e7c0`.
+
+## Stage 16f — Windows release archive allowlist (2027-01-01)
+
+- Inspected the actual Windows artifact from run `53080770462`. Its ZIP contained 17 CTest executables because the workflow copied every `build/*.exe` into the release archive.
+- Narrowed the Windows package step to copy only `chaosringsomega.exe` and `crtool.exe`; test executables remain built and run by CI but are no longer staged for release.
+- Workflow fix: `d9f51f75f2b632ac541fdf54a0a0fb8887d80fc4`. Its one-file diff changes only the Windows executable copy command.
+- New full-matrix run: `53082394408`. It is pending; no result for the corrected Windows archive is claimed yet.
+- `main` remains unchanged; PR #26 remains a draft.
