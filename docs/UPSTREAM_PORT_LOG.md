@@ -209,9 +209,12 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 8b | Archive picking, Android file picker, import UI and catalogs | Ported; CI pending; fork-specific UI retained |
 | 9a | Portable/profile paths and path discovery API | Ported; fork HD/font paths preserved |
 | 9b | Setup/install code and per-folder/shared Vita locks | Ported; main startup integrated narrowly |
-| 10 | Graphics, fonts, animation, menu/UI fixes | Not started; protected/manual merge only |
-| 11 | External music / audio integration follow-ups | Not started; protected/manual merge only |
-| 12 | Build, packaging and final regression | Not started; after all source batches |
+| 9c | Shared Vita recovery regression test | Added; CI pending; CMake adapted to fork crcore |
+| 10a | Diagnostic tools, crtool, gettext checker and analysis scripts | Ported; CI pending |
+| 10b | EVT/MCA/LZW/MCT tools and Android/Vita utilities | Ported; CI pending |
+| 11 | Graphics, fonts, animation, menu/UI fixes | Not started; protected/manual merge only |
+| 12 | External music / audio integration follow-ups | Not started; protected/manual merge only |
+| 13 | Build, packaging and final regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
 
@@ -309,8 +312,85 @@ CMake correction: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
 - No claim of successful build or tests: GitHub Actions for previous heads were queued; check the workflow run for this exact head before merging.
 
 
+### Stage 9c CMake correction — target reuses fork's existing core path object
+
+Commit: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
+
+The fork's `crcore` already compiles `src/platform/paths.cpp`. The shared Vita test target therefore compiles `setup.cpp` only and links `crcore`; it does not compile another copy of `paths.cpp`. This was a static CMake review correction, not a test result.
+
+### Batch 10a — diagnostic tools, crtool and standalone analysis utilities
+
+Commit: `fa02fcd45d12fe66e4fc07967fdec69d43e79562`.
+
+Imported 7 files:
+- `engine/tools/crtool.cpp`
+- `engine/tools/ui_strings.py`
+- `tools/anim_check.py`
+- `tools/annotate_stubs.py`
+- `tools/cmp.py`
+- `tools/descx.py`
+- `tools/dis.sh`
+
+All 7 were unchanged in the fork relative to the common ancestor before import.
+Compatibility checks for `crtool.cpp`:
+- `game/event_vm.hpp` is unchanged and declares the `EventHost::loadNpc(int)` override used by the new NPC-load trace.
+- The source does not call the fork's custom `battleApproachEnabled` helper.
+- The expanded `Image` and external music fields in fork headers are additional named fields; the tool constructs Image objects by default and calls the unchanged decoder/music public interfaces.
+- The fork's extended `pose.hpp` methods are not removed or called with incompatible argument lists by this source.
+- No header or source file implementing external music, HD textures/models, battle animation or font rendering was changed in this batch.
+
+Functional improvements:
+- `crtool`: fail nonzero on unreadable/malformed inputs, bound effects tables, report incomplete NPC-load trials, validate trace arguments and event entries, detect failed model/animation/export/OBB/sound comparisons, and avoid unaligned Vita audio reads.
+- `ui_strings.py`: refuse `--new` when combined with `--check`; preserves existing catalog translations because it derives current strings from source and keeps matching msgstr entries.
+- `anim_check.py`: accepts surplus empty action segments and handles reverse rotation and no-visible-edge cases.
+- `annotate_stubs.py`: write temp then atomically replace disassembly listing.
+- `cmp.py`: bound header/count-derived reads.
+- `descx.py`: track predicated writes and stack multiple-register stores; treat out-of-file literals as unknown.
+- `dis.sh`: report missing symbols and return failure.
+
+### Batch 10b — EVT/MCA/LZW/MCT and Android/Vita analysis utilities
+
+Commit: `9c4c1d9c4c911fb8339803e443a79ebe21499fa1`.
+
+Imported 8 files:
+- `tools/evt.py`
+- `tools/gen_tables.py`
+- `tools/hilzw.py`
+- `tools/macho.py`
+- `tools/mca.py`
+- `tools/mct.py`
+- `tools/re_setup_android.sh`
+- `tools/vita_self.py`
+
+All 8 were unchanged in the fork relative to the common ancestor before import.
+- `evt.py`: validate headers/tables/operands, cap expression nesting, check negative/out-of-file offsets, include EvrStart entries and Break terminal semantics.
+- `gen_tables.py`: bound virtual-to-file reads, add the field alpha-model table, publish generated .cpp/.hpp through temporary files, and use the explicit battle animation table width.
+- The existing fork `stage_tables.hpp/.cpp` already contain the upstream alpha-model table and battle-animation width, verified before importing the generator. Those generated files were deliberately not overwritten.
+- `hilzw.py`: refuse truncated sub-blocks and invalid LZW codes.
+- `macho.py`: require the whole requested address range to fit a segment.
+- `mca.py`: refuse animation key components truncated by end-of-file.
+- `mct.py`: correctly read the last high nibble for odd texel counts; PVRTC RGB pictures are forced opaque; translucent PVRTC alpha uses the same three-bit expansion as the engine fix in Batch 7.
+- `re_setup_android.sh`: place each Android ABI's analysis output in its own folder and select the correct disassembly target.
+- `vita_self.py`: validate ELF segment data against file and memory sizes, close output before reporting success, and refuse tab-containing labels.
+
+Verification:
+- The 15 imported tool blobs (7 in 10a, 8 in 10b) were re-fetched at the combined branch head and their SHA values match the upstream `platforms` versions exactly.
+- Static dependency review only; the scripts and crtool have not yet been executed as a test suite. CI is queued and must be checked before merging.
+
 ## Latest handoff update — shared Vita regression test
 
 - Branch head after adding the test and correcting its CMake target: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
 - `engine/tools/vita_shared_test.cpp` is now part of the PR; the target reuses `crcore`'s existing `paths.cpp` to avoid duplicate symbols.
 - CI remains pending. Do not mark the test as passed until the Windows/Linux jobs run it.
+
+
+## Latest handoff update — Stage 10 tools
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest code/tool commit: `9c4c1d9c4c911fb8339803e443a79ebe21499fa1`
+- PR: [#26](https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/pull/26), open as draft; base `main` remains `bcaa15f01b3c34113c6c35ee028d1f7d74d9e7c0`.
+- Stage 10 imported 15 independent developer/research tool files. Every one was unchanged in the fork against the common ancestor before replacement.
+- `stage_tables.hpp/.cpp` already include the generator's added symbols and were not overwritten.
+- GitHub Actions run for the current tool commit: `53062592426`, queued; no complete build or test pass claimed.
+- Protected mod code remains excluded: external music, HD model/texture source and data headers, battle animation/camera helper header, font rendering, menus, Vulkan, and user research reports.
+- Next: review packaging/build fixes (SDL, release packaging, Android identity/icons and RecompLauncher) one file/dependency at a time; don't replace CMake wholesale.
