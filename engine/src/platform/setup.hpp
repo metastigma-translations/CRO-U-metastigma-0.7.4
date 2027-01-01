@@ -34,6 +34,8 @@ struct SetupGame {
     const char* trilogyAddon = ""; // the trilogy's add-on with its data (ux0/addcont/PCSG00457/"DIESEL1000ADDCON"; "" none - CR3's in the app)
     const char* obbHint = "";    // the expansion file's name ("main.100.com...obb"; or a hint, for the message)
     const char* package = "";    // the Android package ("com.square_enix.chaosrings"; "" none): APKs beside a pick that carry it go along
+    const char* iosApp = "";     // the iOS release's app's name, its start ("ChaosRingsOmega": ChaosRingsOmegaHDeng.app; "" unknown):
+                                 // an earlier build's untagged leftovers of that name in ios/ are this port's own (sweepLeftovers)
     bool oneRelease = false;     // (CR2-U, CR3-U: one copy is the game; the others aren't added to it)
     bool vitaProgram = false;    // (CR2-U: the Vita program read too - an encrypted one decrypted beside it, <name>.elf)
     // whether a folder holds the release (the .app's / its data folder; an Android folder or OBB; a Vita game folder)
@@ -59,6 +61,15 @@ struct SetupResult {
 // (then Continue), and Look again takes what was copied in meanwhile (CRU_SETUP_PHONE: that on a PC)
 bool runSetup(const SetupGame& game, const std::string& folder, const std::string& fallback, SetupResult& out);
 
+// The same without a window or a question (a launcher's setup step, --game): `picked` - an .ipa or
+// an unpacked .app, a Vita release (a folder, or a dump packed as .vpk / .zip / .rar / .7z), the
+// Android release (an .apks / .xapk, an APK with its OBB beside it, or a folder holding them) -
+// put in place in `folder` as runSetup puts it, told by what is in it. `progress` gets each step's
+// text and 0 .. 1 as it goes. False: nothing new in place, `why` says why in one line (`notACopy`:
+// it isn't any release the port reads)
+bool importCopy(const SetupGame& game, const std::string& picked, const std::string& folder, SetupResult& out, std::string& why,
+                bool& notACopy, const std::function<void(const std::string&, double)>& progress);
+
 // A NoNpDrm dump copied by hand into the game folder's vita/ (a phone's way: no dialogs there) - its
 // folder as it was dumped (app/, addcont/ beside it), the app folder or ux0 -, its files still
 // encrypted: decrypted into vita/<id>/ (the trilogy's PCSG00457/) as runSetup would, with a progress
@@ -67,14 +78,14 @@ bool runSetup(const SetupGame& game, const std::string& folder, const std::strin
 bool installDroppedVita(const SetupGame& game, const std::string& folder, SetupResult& out, bool quiet = false);
 
 // An iOS release's .ipa copied by hand into the game folder's ios/: its Payload/<name>.app unpacked
-// there (as the setup's iOS button does), with a progress window, once - ios/.unpacked lists those
+// there (as the setup's iOS button does), with a progress window, once - ios/.cro.unpacked lists those
 // done. Nothing to do (no .ipa there, one unpacked already, or an unpacked .app there): false at once
 bool installDroppedIpa(const SetupGame& game, const std::string& folder, bool quiet = false);
 
 // The Android release as a bundle copied by hand into the game folder's android/ - an .xapk (its APKs
 // and Android/obb/<package>/main.*.obb), an .apks (its APKs; the OBB beside it), a .zip holding the
 // OBB -: its OBB and APKs unpacked there (as the setup's Android button does), with a progress
-// window, once - android/.unpacked lists those done. Nothing to do (no bundle there, one unpacked
+// window, once - android/.cro.unpacked lists those done. Nothing to do (no bundle there, one unpacked
 // already, or the release read there as it is): false at once. True: the release is there now
 bool installDroppedAndroid(const SetupGame& game, const std::string& folder, bool quiet = false);
 
@@ -82,6 +93,50 @@ bool installDroppedAndroid(const SetupGame& game, const std::string& folder, boo
 // game folder's translation/: unpacked into translation/<id>/, with a progress window. Nothing to do
 // (no archive there, or a translation unpacked already; a game without one): false at once
 bool installDroppedPatch(const SetupGame& game, const std::string& folder, bool quiet = false);
+
+// The Prequel Trilogy's vita/PCSG00457/ can be shared: CR1-U, CRO-U, CR2-U and CR3-U all set theirs up there when their
+// game folders are one (an AppImage's folder, /Applications), each its own folder and program (<dir>/, <dir>.self,
+// <dir>.elf) in it. A setup carries the other games' into its staged PCSG00457.part/ and puts them back if it doesn't
+// take the place, so none is lost (`folder`: the game folder):
+//   vitaUncarry    the other games' parts a setup cut short left in vita/PCSG00457.part/ put back into PCSG00457/ - before
+//                  that is swept (false: not all - the .part is then kept)
+//   vitaHoldsCopy  whether vita/ is there and holds something of this game's - not only a PCSG00457/ without it (the
+//                  other ports' copies)
+bool vitaUncarry(const SetupGame& game, const std::string& folder, bool sharedLockHeld = false);
+// A lock the system lets go of when the run ends, however it ends (`held`: got - not when another run holds it, nor
+// when the file can't be made). A game folder's prepare.lock: one setup there at a time. vita/PCSG00457.lock: the
+// trilogy's shared folder, one port's setup or recovery in it at a time (the four ports take the same file).
+// `busy`: not held because another run holds it (else the file couldn't be made: the folder can't be written)
+struct FileLock {
+    bool held = false, busy = false;
+    int fd = -1;
+    explicit FileLock(const std::string& path);
+    ~FileLock();
+    FileLock(const FileLock&) = delete;
+    FileLock& operator=(const FileLock&) = delete;
+};
+bool vitaHoldsCopy(const SetupGame& game, const std::string& folder);
+
+// What a setup leaves in the game folder for a while - staged, set aside, recorded - carries the port's tag (kOwnTag),
+// so that the four ports in one game folder (an AppImage's, /Applications) never sweep, put back or read another's:
+//   <game folder>/.cro.picked/   the picks handed over as URIs, copied in (a phone's)
+//   <dir>/<name>.cro.part        a copy being made (a folder or a file), renamed to <name> once whole
+//   <dir>/<name>.cro.old         the copy there before, set aside till the new one is in
+//   <dir>/.cro.unpack/           an archive unpacked (vita/, translation/), gone after
+//   vita/.cro.addon.part/        the trilogy's add-on decrypted, merged into the staged copy
+//   <dir>/.cro.unpacked          the files dropped into ios/, android/, vita/, translation/ that were dealt with
+// (but the trilogy's shared vita/PCSG00457.part/, .old/, .carried, .lock - the four ports' one protocol - and the game
+// folder's prepare.lock, prepared.txt - one setup at a time; a launcher reads prepared.txt -: untagged, as all take them.
+// Earlier builds tagged none: their untagged <dir>/.unpacked, any port's, is read alone where this game's copy of that
+// kind is in place, and never written; sweepLeftovers takes their untagged leftovers only where the name is this game's)
+inline constexpr char kOwnTag[] = "cro";
+
+// A run cut short's leftovers in the game folder `folder` gone - its staged copies, unpacked archives and picks; a copy
+// set aside as <name>.cro.old put back where its new one isn't there, else gone - before a setup there, under its
+// prepare.lock. The trilogy's shared vita/: under the four ports' PCSG00457.lock - the other games' parts a Vita setup
+// carried into its PCSG00457.part/ put back first (kept with it if they can't be) -, and left alone while another port's
+// setup holds it
+void sweepLeftovers(const SetupGame& game, const std::string& folder);
 
 // whether CRU_SETUP_ANSWERS answers it (a test's run: no windows)
 bool setupScripted();
@@ -92,12 +147,13 @@ bool setupScripted();
 std::function<void(const std::string&, double)> progressWindow(const SetupGame& game, const std::string& what);
 
 // An .ipa's Payload/<name>.app unpacked into `folder` (<folder>/<name>.app/); its path in `app`.
-// `progress` (0 .. 1) as it goes
+// `progress` (0 .. 1) as it goes. `accept` (when given) judges the unpacked app before it replaces an earlier
+// one of the same name: refused, the earlier stays and it fails
 bool unpackIpa(const std::string& ipa, const std::string& folder, std::string& app, std::string* error,
-               const std::function<void(double)>& progress = {});
+               const std::function<void(double)>& progress = {}, const std::function<bool(const std::string&)>& accept = {});
 
 // The game's folder from a Vita3K folder (its own, or the pref path its config.yml names: ux0/app/<id>),
 // ux0, the app folder, the game's folder itself or the trilogy's; "" none
-std::string findVitaGame(const std::string& picked, const SetupGame& game);
+std::string findVitaGame(const std::string& picked, const SetupGame& game, int depth = 0);
 
 } // namespace cr

@@ -119,6 +119,7 @@ static cr::SetupGame crSetupGame() {
     setup.trilogyAddon = "DIESELOM00ADDCON"; // (the Prequel Trilogy keeps the game's data in its add-on)
     setup.obbHint = "main.110.com.square_enix.chaosringsomega.googleplay.obb";
     setup.package = "com.square_enix.chaosringsomega.googleplay";
+    setup.iosApp = "ChaosRingsOmega"; // identifies this port's earlier untagged iOS setup leftovers
     setup.iosOk = [](const std::string& p) {
         const char* args[] = {"chaosringsomega", "--data", p.c_str()};
         return !cr::findDataDir(3, const_cast<char**>(args)).empty();
@@ -158,6 +159,16 @@ static cr::SetupGame crSetupGame() {
     };
     return setup;
 }
+
+namespace {
+// One start/drop-file installation in a game folder at a time; missing folders are not an error.
+std::unique_ptr<cr::FileLock> droppedLock(const std::string& place, const char* kind) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(std::filesystem::u8path(place + kind), ec)) return nullptr;
+    auto lock = std::make_unique<cr::FileLock>(place + "prepare.lock");
+    return lock->held ? std::move(lock) : nullptr;
+}
+} // namespace
 
 // The desktop log file (from CR3-U: its Windows build is a GUI app with no console, so a start that
 // goes wrong left nothing to read): SDL's log teed into chaosrings.log in the profile folder, the
@@ -254,10 +265,10 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         }
         if (!dataGiven) // (an iPhone's too: the .ipa copied into the Files app's ios/)
             for (const std::string& place : cr::gameFolders())
-                if (cr::installDroppedIpa(crSetupGame(), place, quiet)) break;
+                if (auto lock = droppedLock(place, "ios"); lock && cr::installDroppedIpa(crSetupGame(), place, quiet)) break;
         if (!androidGiven)
             for (const std::string& place : cr::gameFolders())
-                if (cr::installDroppedAndroid(crSetupGame(), place, quiet)) break;
+                if (auto lock = droppedLock(place, "android"); lock && cr::installDroppedAndroid(crSetupGame(), place, quiet)) break;
     }
     // Your copy, found by itself (platform/paths.hpp): ios/, android/ and vita/ in the game folder
     // (beside the program, the .app or the AppImage; on Android its folder on the shared storage) -
@@ -312,7 +323,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
                 if (SDL_strcmp(argv[i], f) == 0) quiet = true;
         for (const std::string& place : cr::gameFolders()) {
             cr::SetupResult got;
-            if (cr::installDroppedVita(crSetupGame(), place, got, quiet)) break;
+            if (auto lock = droppedLock(place, "vita"); lock && cr::installDroppedVita(crSetupGame(), place, got, quiet)) break;
         }
     }
     if (!vitaGiven && app->vitaPath.empty()) vitaBeside = found("vita", vitaThere);
@@ -550,7 +561,7 @@ SDL_AppResult SDL_AppInit(void** state, int argc, char** argv) {
         if (!given) given = SDL_getenv("CR_TRANSLATION");
         if (!given || !*given)
             for (const std::string& place : cr::gameFolders())
-                if (cr::installDroppedPatch(crSetupGame(), place, quiet)) break;
+                if (auto lock = droppedLock(place, "translation"); lock && cr::installDroppedPatch(crSetupGame(), place, quiet)) break;
         openFanTranslation(*app, given ? given : "");
     }
     app->systemText.load(app->dataDir);
