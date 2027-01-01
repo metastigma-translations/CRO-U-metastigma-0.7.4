@@ -779,7 +779,7 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Applied the next low-conflict group of upstream gameplay fixes without replacing fork files.
 - Added an explicit `App::Between::cut` flag. Warps set it, each new simulation-step snapshot clears it, and `shownWalker` skips interpolation across a cut; short warps can no longer be rendered as a walk across the old/new field boundary.
 - `toughTap` now ignores another Toughness tap while any object's previous `hit` message is still waiting for `stepTough`, preventing a second ESP charge before the first simulation update.
-- Included the adjacent field-state corrections from the same upstream patch: hide the field-menu trigger during quit confirmation, freeze player input while `quitAsk` is active, and keep field scripts/fades ticking when no player actor exists.
+- Also kept field scripts and fades advancing when no player actor exists. The adjacent upstream `quitAsk` menu/input hunks were not applicable: this fork has no `App::quitAsk` state, so no upstream-only UI state was introduced.
 - Files changed: `engine/src/app/app.hpp`, `engine/src/app/field_puzzle.cpp`, and this log. Existing fork-specific field, menu, puzzle, and input code was preserved.
 - No local build or dedicated gameplay test was run for these hunks; the new branch-push CI run is the compile/regression check. No runtime/gameplay pass is claimed.
 
