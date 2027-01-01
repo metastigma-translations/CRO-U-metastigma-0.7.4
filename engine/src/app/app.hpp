@@ -2113,7 +2113,11 @@ void menuPointAt(const App& app, float lx, float ly, float origin, float& mx, fl
 void menuPointFit(const App& app, float lx, float ly, float& mx, float& my);
 void menuPoint(const App& app, float lx, float ly, float& mx, float& my);
 void stepOptions(App& app);
-void resetAnswer(App& app, bool yes);
+void resetAnswer(App& app, bool yes, bool cancelled = false);
+void openQuitAsk(App& app, bool sound = true);
+void quitAskKey(App& app, SDL_Keycode key);
+void quitAskClick(App& app, float px, float py);
+void drawQuitAsk(App& app);
 void optionsKey(App& app, SDL_Keycode key);
 int optionsBackPart(float mx, float my);
 void optionsClick(App& app, float px, float py);
@@ -2462,7 +2466,7 @@ bool titleTapFront(const App& app);
 // A menu's held touch (App::press): its screen, and whether it is now inside a control's box - in
 // menu units of the group drawn from `origin` (uiX, wideLeft, wideRight)
 enum PressScreen { kPressNone = 0, kPressSave, kPressCharSelect, kPressCamp, kPressLastBattle, kPressWorld, kPressShop,
-                   kPressBattle, kPressResume, kPressTitle, kPressChoice, kPressCollection, kPressScenarios };
+                   kPressBattle, kPressResume, kPressTitle, kPressChoice, kPressCollection, kPressScenarios, kPressQuit };
 int pressScreen(const App& app);
 bool pressIn(const App& app, int screen, float origin, float x, float y, float w, float h);
 void pressCountStep(App& app, float dt);

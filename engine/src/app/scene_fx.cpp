@@ -4,7 +4,7 @@ namespace crapp {
 
 void holdSkip(App& app, unsigned source, bool held) {
     // A held skip must not start behind Options or the manual; repeats count as held too.
-    if (held && (app.optionsOpen || app.manualOpen)) return;
+    if (held && (app.optionsOpen || app.manualOpen || app.resetAsk == 4)) return;
     app.skipHeld = held ? app.skipHeld | source : app.skipHeld & ~source;
     app.skipScene = app.skipHeld != 0;
 }
@@ -1737,15 +1737,16 @@ void stepOptions(App& app) {
 }
 
 
-void resetAnswer(App& app, bool yes) {
+void resetAnswer(App& app, bool yes, bool cancelled) {
     if (yes && app.resetAsk == 1) {
         app.resetAsk = 2, app.resetConfirm = 1;
         menuSound(app, se::kChoose);
         return;
     }
-    if (app.resetAsk == 4) { // Quit Game (ours, #16): Yes - the app closes, as its window's close button does
+    if (app.resetAsk == 4) { // Quit Game: Yes closes the app; No returns to the game or title
         app.resetAsk = 0;
-        menuSound(app, se::kChoose);
+        app.press = App::Press();
+        menuSound(app, cancelled ? se::kBack : se::kChoose);
         if (!yes) return;
         SDL_Event quit{};
         quit.type = SDL_EVENT_QUIT;
@@ -1770,6 +1771,64 @@ void resetAnswer(App& app, bool yes) {
     SDL_RemovePath(savePath(app, "resume.dat").c_str());
     app.game = cr::GameState();
     app.playSeconds = 0; // (prty_init_all: the play time is in the block it clears)
+}
+
+
+// Open the shared Quit Game question over the title or field. The Options row also uses resetAsk == 4.
+void openQuitAsk(App& app, bool sound) {
+    app.resetAsk = 4;
+    app.resetConfirm = 1; // No under the cursor
+    dropHeldInput(app);
+    app.press = App::Press();
+    if (sound) menuSound(app, se::kChoose);
+}
+
+void quitAskKey(App& app, SDL_Keycode key) {
+    if (app.resetAsk != 4) return;
+    switch (key) {
+    case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT:
+    case SDLK_W: case SDLK_S: case SDLK_A: case SDLK_D:
+        app.resetConfirm ^= 1;
+        menuSound(app, se::kCursor);
+        break;
+    case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: case SDLK_E:
+        resetAnswer(app, app.resetConfirm == 0);
+        break;
+    case SDLK_ESCAPE: case SDLK_BACKSPACE: case SDLK_AC_BACK:
+        resetAnswer(app, false, true);
+        break;
+    default: break;
+    }
+}
+
+void quitAskClick(App& app, float px, float py) {
+    if (app.resetAsk != 4) return;
+    float lx, ly, mx, my;
+    app.renderer.toLogical(px, py, lx, ly);
+    menuPointFit(app, lx, ly, mx, my);
+    if (mx >= 336 && mx < 472 && my >= 104 && my < 144) resetAnswer(app, true);
+    else if (mx >= 336 && mx < 472 && my >= 160 && my < 200) resetAnswer(app, false);
+}
+
+// The field/title version of the same Quit question used by Options. Darken the complete window,
+// including side bars in fixed 4:3 and phone layouts.
+void drawQuitAsk(App& app) {
+    if (app.resetAsk != 4 || app.optionsOpen || !app.windowTex.id) return;
+    cr::Renderer& r = app.renderer;
+    cr::MenuPainter& m = app.menu;
+    m.begin(r, app.windowTex, &app.font, app.cleanTextOutline, app.hdDir, app.video.hdTextures);
+    float l = 0, t = 0, rr = 0, b = 0;
+    r.toLogical(0, 0, l, t);
+    r.toLogical(float(r.frameWidth()), float(r.frameHeight()), rr, b);
+    r.setOrigin(0);
+    r.fillRect(l, t, rr - l, b - t, 0, 0, 0, 0.75f);
+    r.setOrigin(r.uiX());
+    const PhoneMenu phoneMenu(app, m);
+    m.picture(12, 0, 220, 1);
+    m.text(tr("Quit the game?"), 24, 234, false, 1, 14);
+    m.plate(336, 104, 0, -1, app.resetConfirm == 0, 1, false, tr("Yes"), true);
+    m.plate(336, 160, 1, -1, app.resetConfirm == 1, 1, false, tr("No"), true);
+    r.setOrigin(r.uiX());
 }
 
 // Keys: Up/Down rows (then Back), Left/Right change, Enter activates, Q/E PgUp/PgDn pages
@@ -3640,6 +3699,7 @@ void drawFrame(App& app, bool present) {
         }
         if (app.manualOpen) drawManual(app);
     }
+    drawQuitAsk(app); // the field/title question; Options draws the same question in its own layer
     stepAchievements(app, realDt); // achievement_prc: last in gameapp_prc, over everything
     drawAchievementBanner(app);
     drawStickPointer(app); // (the port's: a controller's touch in a puzzle room)

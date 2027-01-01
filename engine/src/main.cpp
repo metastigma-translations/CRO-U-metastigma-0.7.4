@@ -1010,7 +1010,7 @@ namespace crapp {
 // A screen that takes the cursor keys (else, on the field, the stick walks and the arrows would be
 // the viewer's own keys)
 bool padMenus(const App& app) {
-    return app.optionsOpen || app.manualOpen || app.scc.open || app.collection.open || app.saveScreen.open || app.charSelectOpen || app.campOpen ||
+    return app.resetAsk == 4 || app.optionsOpen || app.manualOpen || app.scc.open || app.collection.open || app.saveScreen.open || app.charSelectOpen || app.campOpen ||
            app.lastBattle.open || (app.shop.open && app.shop.phase != App::Shop::Talk) || app.resumePrompt ||
            (app.mode == Mode::Maps && (app.titleOpen || app.battle.active || app.worldChoiceOpen || app.choiceFlag >= 0)) ||
            app.puzzle.pkState == 1;
@@ -1021,6 +1021,7 @@ bool padField(const App& app) { // the field itself, nothing over it
 }
 // The menu a touch goes down on (the mouse-down's order)
 int pressScreen(const App& app) {
+    if (app.resetAsk == 4 && !app.optionsOpen && !(app.mode == Mode::Maps && app.titleOpen)) return kPressQuit;
     if (app.collection.open) return kPressCollection; // (over the Camp)
     if (app.scc.open) return kPressScenarios;
     if (app.saveScreen.open) return kPressSave;
@@ -1060,6 +1061,7 @@ void pressRelease(App& app, int screen, float px, float py) {
     case kPressBattle: battleClick(app, px, py); break;
     case kPressResume: resumeClick(app, px, py); break;
     case kPressTitle: titleClick(app, px, py); break;
+    case kPressQuit: quitAskClick(app, px, py); break;
     case kPressScenarios: { // the scenarios' pictures, a card's cells and arrows, Back - lifted on
         float lx, ly, mx, my;
         app.renderer.toLogical(px, py, lx, ly);
@@ -1551,6 +1553,10 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
                 app.vitaLogo.skip = true;
             break;
         }
+        if (app.resetAsk == 4 && !app.optionsOpen && !(app.mode == Mode::Maps && app.titleOpen)) {
+            quitAskKey(app, event->key.key);
+            break;
+        }
         if (event->key.key == SDLK_F3) { app.showHud = !app.showHud; saveMix(app); break; } // the saved Control Hints setting
         if (event->key.key == SDLK_V && !app.manualOpen && !app.scc.open) { // the Options screen
             if (app.optionsOpen) app.optionsOpen = false;
@@ -1685,7 +1691,11 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
             }
         }
         switch (event->key.key) {
-        case SDLK_ESCAPE: case SDLK_AC_BACK: if (app.padKeyNow) break; return SDL_APP_SUCCESS; // (the pad's × never quits)
+        case SDLK_ESCAPE: case SDLK_AC_BACK:
+            if (app.padKeyNow) break; // the pad's × never opens Quit
+            if (app.viewer || !app.windowTex.id) return SDL_APP_SUCCESS;
+            openQuitAsk(app);
+            break;
         // (the viewer's stepping: a game's field leaves them alone - the pad's L / R send PgUp / PgDn,
         // and the arrow keys or L / R on the field changed the map, ten at a time)
         case SDLK_RIGHT: if (app.viewer) step(app, 1); break;
@@ -1770,6 +1780,14 @@ SDL_AppResult SDL_AppEvent(void* state, SDL_Event* event) {
         }
         if (app.vitaLogo.phase) { // (a tap: the same)
             if (app.vitaLogo.phase == 2) app.vitaLogo.skip = true;
+            break;
+        }
+        if (app.resetAsk == 4 && !app.optionsOpen && !(app.mode == Mode::Maps && app.titleOpen)) {
+            int ww = 0, wh = 0;
+            SDL_GetWindowSize(app.window, &ww, &wh);
+            const float kx = ww > 0 ? float(app.renderer.frameWidth()) / float(ww) : 1.0f;
+            const float ky = wh > 0 ? float(app.renderer.frameHeight()) / float(wh) : 1.0f;
+            app.press = App::Press{true, kPressQuit, event->button.x * kx, event->button.y * ky};
             break;
         }
         if (app.manualOpen || app.scc.open || app.collection.open || app.ach.listOpen) {

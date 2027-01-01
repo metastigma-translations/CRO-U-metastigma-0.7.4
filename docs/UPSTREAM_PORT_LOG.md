@@ -926,3 +926,13 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - The selected folder clears the off state; settings.ini stores `vita=none` / `android=none` explicitly. No asset decoding, model, music, or camera code changed.
 - Adapted from upstream commit `6ac07e4`, including its later MSVC-safe static `addOnPick` adjustment.
 - Verification: source-level state and startup paths reviewed; CI not yet run for this commit. No game-data runtime test claimed.
+
+
+## Stage 17c — Esc / Android Back confirmation before exit
+
+- Reused the fork's existing `resetAsk == 4` Quit Game state rather than adding a second competing prompt state. The title's Quit plate and Esc / Android Back on the field or title now open the same question.
+- Yes posts SDL_QUIT; No, a second Esc / Back, or the controller's cancel button dismisses it. D-pad / keyboard directions move the Yes/No cursor; mouse/touch presses are resolved on release over the plates.
+- The prompt drops held inputs, prevents the field menu/player/scene skip from running behind it, and draws over the complete window including side bars. The window-close button and model viewer's Esc retain immediate close behavior; the controller's cancel button does not initiate a prompt.
+- The Options Quit Game path keeps its existing UI and now shares the same answer handling. No camera, trajectory, render projection or field-camera logic was changed.
+- Adapted from upstream `a2d159c`; adapted to the fork's pre-existing `resetAsk == 4` state.
+- Verification: source-level routing reviewed; CI not yet run for this commit. No game-data runtime test claimed.
