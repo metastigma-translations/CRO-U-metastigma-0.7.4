@@ -869,3 +869,13 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - The regression checks exported mesh/triangle counts, imported vertex/index data, rigid attachment to node 0, and preservation of the repaired two-node acyclic hierarchy after the GLB round trip.
 - This exercises the same model-to-GLB and GLB-replacement functions used by `crtool gltfcheck` and the HD replacement path. It remains a synthetic integration test; it does not prove that a shipped game model or a user's HD asset loads correctly in a running game.
 - Source/test commit: `a2f9c2869217af02f4d89ca1a709d6c606d830c4`. CI has been triggered by the push; build and CTest results are pending. No local build or in-game runtime test is claimed.
+
+
+## Stage 15m — real-data model/GLB sweep tool (2027-01-01)
+
+- \`engine/tools/crtool.cpp\`: added \`crtool gltfcheck-all <dataHD dir>\`. It sorts every top-level \`.bin\`, distinguishes model packages from unrelated binary files, and runs each model package through the production GLB export/import and rest/animation-pose comparison path.
+- \`gltfcheck\` now includes matching standalone \`<model>e*.mca\` actions as well as package-embedded actions. The batch command enumerates the directory once and shares that sidecar list across each model check.
+- Packages with no exportable triangle meshes are reported as skipped, not false failures. Unreadable model candidates, malformed animation sidecars, failed exports/imports and round-trip mismatches remain failures; the command returns nonzero if any model fails or no model packages are found.
+- Added a guard against empty/malformed source or replacement vertex sets before nearest-vertex pose comparison.
+- The repository intentionally excludes original game data. No real \`dataHD\` files are present in the checkout, so no real package has been run in this environment. The command is intended for the user's local game-data directory; CI can verify compilation, not the result against proprietary game assets.
+- Source commit: \`7fb6bec0b4546d6367fb6bf3999155572b19645d\`. CI run \`53142725134\` was queued after the source push; build and CTest results are pending. No local build or in-game runtime pass is claimed.
