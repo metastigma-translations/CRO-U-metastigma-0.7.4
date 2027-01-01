@@ -10,7 +10,7 @@ licences, kept beside them in `engine/third_party/`:
 | `libatrac9/` | LibAtrac9 by Alex Barney, commit efca2e3 (the Vita release's ATRAC9 voices and music) | MIT (`LICENSE`) |
 | `hevag/` | The HE-VAG prediction filter table from vgmstream (the Vita's sound effects) | ISC (`COPYING`) |
 | `fidelityfx/` | AMD FSR SDK 2.4.0's FSR 3.1.6 GPU passes (SDK 1.1.4's GLSL core) | MIT (`LICENSE.txt`) |
-| `ffx/` | AMD FSR SDK 2.4.0's FSR API headers: the interface of AMD's Vulkan DLLs (FSR 4; the DLLs aren't here) | MIT (each file's header) |
+| `ffx/` | AMD FSR SDK 2.4.0's FSR API headers: the interface of AMD's Vulkan DLLs (FSR 4; the DLLs are described below) | MIT (each file's header) |
 | `stb/` | stb_truetype and stb_vorbis 1.22 (commit 1ee679c; the Android release's Ogg Vorbis music) by Sean Barrett | MIT / public domain (in the files) |
 | `dr_flac.h` | dr_flac by David Reid (external FLAC music replacements) | MIT-0 (selected alternative, full notices in the header) |
 | `dr_mp3.h` | dr_mp3 by David Reid (external MP3 music replacements; based on minimp3) | MIT-0 / public domain (notices in the header) |
@@ -39,7 +39,7 @@ Built from source by CMake (fetched at build time, not in the repository; in the
 
 | What | Licence |
 |---|---|
-| [SDL 3.4.20](https://github.com/libsdl-org/SDL) (linked in statically; on Windows its development branch at 59ccf612) | zlib |
+| [SDL 3.5.0](https://github.com/libsdl-org/SDL) (development commit 59ccf612, linked in statically on every platform) | zlib |
 | [zlib 1.3.1](https://github.com/madler/zlib) (Windows, Android) | zlib |
 | [libarchive 3.8.11](https://github.com/libarchive/libarchive) (Windows, macOS, iOS, Android: the setup reads a Vita dump's .rar, .7z, .zip, .vpk) | BSD-2-Clause |
 | [libogg 1.3.6](https://github.com/xiph/ogg) (Ogg container for Vorbis/Opus files) | BSD-3-Clause (`engine/third_party/ogg/COPYING`) |
@@ -62,3 +62,15 @@ without it.
 
 No game data is included or distributed: *Chaos Rings Omega* and its assets are the property
 of Square Enix and Media.Vision. The port loads them at runtime from a copy you own.
+
+## FSR 4 in the downloads
+
+The Linux and Windows downloads carry these in `fsr4/`, put there by `packaging/fsr4.sh` and loaded at run
+ time only. They are fetched unmodified from AMD's SDK and from the Linux bridge project.
+
+| File | What | Licence |
+|---|---|---|
+| `amd_fidelityfx_loader_vk.dll`, `amd_fidelityfx_upscaler_vk.dll` | AMD FSR SDK 2.4.0 Vulkan DLLs, unmodified | MIT (AMD's `docs/license.md`; `AMD-FSR-SDK-LICENSE.md` beside them) |
+| `libffx_vk_linux.so` (Linux) | `ffx-vk-linux`, which maps the AMD DLL interface natively, with SPIRV-Tools linked in | MIT (`ffx-vk-linux-LICENSE.txt`); SPIRV-Tools Apache-2.0 (`SPIRV-Tools-LICENSE.txt`) |
+
+The AMD driver DLL `amdvkffx64.dll` is not distributed; it remains an optional file supplied by the user's installed AMD driver.

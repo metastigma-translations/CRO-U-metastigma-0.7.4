@@ -90,6 +90,9 @@ jobs:
           mkdir -p dist
           cp build/chaosringsomega build/crtool dist/
           cp README.md LICENSE THIRD_PARTY.md recomplauncher.json dist/
+      - name: FSR 4 (Linux)
+        if: runner.os == 'Linux' && !matrix.dlss
+        run: packaging/fsr4.sh linux dist/fsr4
       - name: AppImage (Linux)
         if: runner.os == 'Linux' && !matrix.dlss
         env:
@@ -111,6 +114,10 @@ jobs:
           cp build/*.exe dist/
           cp build/*.dll dist/ 2>/dev/null || true
           cp README.md LICENSE THIRD_PARTY.md recomplauncher.json dist/
+      - name: FSR 4 (Windows)
+        if: runner.os == 'Windows' && !matrix.dlss
+        shell: bash
+        run: packaging/fsr4.sh windows dist/fsr4
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: |
@@ -227,7 +234,7 @@ jobs:
         run: |
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
-          ver=0.7.4
+          ver= # CMake's CR_VERSION (0.8.2) unless a v* tag supplies its own
           case "$GITHUB_REF_NAME" in v[0-9]*) ver="${GITHUB_REF_NAME#v}" ;; esac
           cmake -S engine -B build -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
             -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=ON -DCMAKE_DISABLE_FIND_PACKAGE_Freetype=ON "-DCR_MOLTENVK=$RUNNER_TEMP/MoltenVK" "-DCR_VERSION=$ver"
