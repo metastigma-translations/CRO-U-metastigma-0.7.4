@@ -83,6 +83,21 @@ Deliberately excluded:
 
 Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
 
+### Batch 8a — Vita/iOS save import core and matching Python safety protocol
+
+Imported:
+- `engine/src/platform/vita_import.hpp`
+- `tools/import_vita_save.py`
+- `tools/test_import_vita_save.py`
+
+Pre-import checks:
+- All three files were unchanged in the fork relative to the common ancestor.
+- The C++ importer remains header-only and uses dependencies already present in the fork: standard filesystem/OS locking APIs and zlib.
+- The existing UI `Session::prepareFolder()` still calls `prepare(path, game)`; the upstream `prepare()` now detects iOS save folder layouts in addition to Vita exports. This enables folder-based iOS save import even before the separate UI label/archive-picker batch.
+- Python converter and tests were updated together so they share the native installer's lock, pending/done marker and recovery protocol. This avoids leaving the native and Python import paths with incompatible concurrent-write behavior.
+- `vita_import_ui.hpp`, `menus.cpp`, UI catalogs, archive modules and CMake are deliberately not changed in this batch.
+- Commit: `d13185f90f256a7ad59e96623aeb2a3e07ee92d8`.
+
 ### Batch 7 — MCT/PVRTC decoder fix
 
 - Imported only `engine/src/assets/texture.cpp`.
@@ -170,7 +185,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 ### CI state at handoff
 - Initial workflow run: `53058805450`, triggered for the earlier journal commit `c904928c258a9bbb1628fbb1af65de1e4114755a`.
 - At last inspection it had begun several jobs (Android build, MSVC/configure and Linux package preparation); no final result was available.
-- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`; Batch 4 to `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`; Batch 5 to `fabd2982e57e13d9cd26652636e74aa139532096`; Batch 6 to `37e87f145fa7f9cf1663b32270b15acc2eb28d6e`; Batch 7 to `99e240fde94c62dbd488cb5b0d429da0fb4e7114`.
+- Batch 2 advanced the branch to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; Batch 3 to `e7348593acc1ad3dd41933ec9f2a9ee0285f4d1a`; Batch 4 to `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`; Batch 5 to `fabd2982e57e13d9cd26652636e74aa139532096`; Batch 6 to `37e87f145fa7f9cf1663b32270b15acc2eb28d6e`; Batch 7 to `99e240fde94c62dbd488cb5b0d429da0fb4e7114`; Batch 8a to `d13185f90f256a7ad59e96623aeb2a3e07ee92d8`.
 - CI is pending, not a pass. Inspect Actions runs for the latest head before calling any batch verified.
 
 ### Commit details
@@ -190,7 +205,8 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 5 | GLTF/GLB HD-model importer/exporter hardening | Ported; CI pending; fork model/texture/pose files preserved |
 | 6 | Original audio decoders and sound effects | Ported; CI pending; external music preserved |
 | 7 | Original MCT/PVRTC texture decoding safety | Ported; CI pending; HD texture header preserved |
-| 8 | Platform setup, paths, Vita/iOS save import | Not started; high-risk review |
+| 8a | Vita/iOS save import core + Python converter safety protocol | Ported; UI/archive follow-up pending |
+| 8b | Archive picking and user-facing import UI/catalogs | Not started; manual UI/catalog integration |
 | 9 | Graphics, fonts, animations, UI: manual merge only | Not started; protected |
 | 10 | External music integration fixes | Not started; requires manual merge of protected music files |
 | 11 | Build, packaging, translations, documentation and final regression | Not started |
