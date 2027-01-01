@@ -215,9 +215,11 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 11a | SDL 3.5.0 on every platform and Android version/SDK | Ported; CMake/Gradle/workflow narrow edits |
 | 11b | RecompLauncher prepare/game integration | Ported; narrow main.cpp changes |
 | 11c | RecompLauncher JSON and desktop release packaging | Ported; validated JSON and names |
-| 12 | Graphics, fonts, animation, menu/UI fixes | Not started; protected/manual merge only |
-| 13 | External music / audio integration follow-ups | Not started; protected/manual merge only |
-| 14 | Final build, packaging and runtime regression | Not started; after all source batches |
+| 12a | Ghidra analysis scripts and Windows cross-toolchain guidance | Ported; all files unchanged in fork before replacement |
+| 12b | HD texture processing tool | Ported; outputs/assets not regenerated |
+| 13 | Graphics, fonts, animation, menu/UI fixes | Not started; protected/manual merge only |
+| 14 | External music / audio integration follow-ups | Not started; protected/manual merge only |
+| 15 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
 
@@ -314,6 +316,35 @@ CMake correction: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
 - Stage 9a and 9b are committed separately from the prior parser/gameplay/import batches.
 - No claim of successful build or tests: GitHub Actions for previous heads were queued; check the workflow run for this exact head before merging.
 
+
+### Batch 12a — Ghidra scripts and Windows cross-toolchain path
+
+Commit: `4b40ae04f2565b2fed3f816cb45dba33153137ad`.
+
+Imported 9 files, all verified unchanged in the fork relative to the common ancestor before replacement:
+- `tools/ghidra/ApplyNames.java`: read tab-separated name tables as UTF-8 rather than the JVM's local default encoding.
+- `tools/ghidra/ExportDecomp.java` and `ExportFeatures.java`: check PrintWriter failures after close; ExportFeatures also invalidates a stale movw half when a later instruction overwrites the register.
+- `tools/ghidra/SetNames.java`: validate every address/name row before changing any symbol, so a malformed row does not partially rename the program.
+- `tools/ghidra/VitaFindFunctions.java`: search every executable block rather than the last one only; do not overwrite an existing decoded instruction context.
+- `tools/ghidra/VitaSetup.java`: validate five-column Vita import/export/module records and handle stubs where no function was created.
+- `tools/ghidra/combine_names.py`: weak name matches alone are no longer treated as independent confidence; keep overloads' mangled names honest.
+- `tools/ghidra/match_functions.py`: retain withdrawn test anchors, check string anchors before other stages, search a broader size bucket for cross-build matching, and handle an empty target build.
+- `engine/cmake/llvm-mingw-x86_64.cmake`: correct the documented relative toolchain path from the engine source directory.
+- No game resources, decompilation exports or Ghidra project databases were rewritten.
+
+### Batch 12b — HD texture processing tool safety
+
+Commit: `e7ddc0f8ab43937ce1a7819fb8a580851c5783e1`.
+
+- Imported only `tools/hd_textures.py`, verified unchanged in the fork relative to the common ancestor before replacement.
+- Edge bleed now pads the image instead of rolling pixels around opposite edges; left/right or top/bottom edges no longer bleed into each other.
+- The script now finds the waifu2x and Real-ESRGAN executable files with the .exe suffix when the supplied folder is on Windows.
+- The maximum output side is capped at 8192, matching the engine's accepted texture limit.
+- Vita PNG alias files are kept only while they are still the same picture; stale aliases are recreated through a temporary path and atomic replacement.
+- Older .crhd aliases are removed when a newer PNG is generated, because the engine checks the legacy extension first.
+- This updates only the HD processing utility; no texture/model output files or folders were regenerated, deleted or modified by this integration.
+
+Static verification only; the Python tool hasn't been executed against the user's generated HD asset set. CI and an isolated image-processing smoke test remain pending.
 
 ### Batch 11b — RecompLauncher command-line setup/start support
 
@@ -454,3 +485,13 @@ Verification:
 - The fork-specific descriptor JSON parses successfully; executable names and all three desktop release copy points match this repository's CMake/workflow outputs.
 - Latest GitHub Actions run for this exact branch head: `53063358633`, queued. No full build, test suite, launcher handoff, or runtime verification is claimed.
 - Fork `main` remains unchanged; PR #26 remains a draft.
+
+
+## Latest handoff update — Stage 12 tools
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest code/tool commit: `e7ddc0f8ab43937ce1a7819fb8a580851c5783e1`
+- Ghidra and toolchain commit: `4b40ae04f2565b2fed3f816cb45dba33153137ad`
+- `tools/hd_textures.py` updated, but no HD outputs or user texture/model assets were regenerated.
+- The script `packaging/make_icons.py` remains deliberately excluded because it now has Android icon-generation behavior; the fork's existing launcher icon remains intact.
+- CI for the latest branch head must be checked before merging; no build/test pass is claimed.
