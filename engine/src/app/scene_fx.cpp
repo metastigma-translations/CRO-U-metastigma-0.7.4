@@ -1168,8 +1168,10 @@ std::vector<OptRow> optionRows(App& app, int page) {
             rows.back().enabled = !app.vitaOnly && !app.androidOnly;
             rows.back().hint = app.vitaOnly ? trf("Running from the Vita copy alone: {0}", {app.vitaRoot})
                 : !app.vitaNote.empty() ? app.vitaNote
-                : addOnPick ? tr("Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none")
-                : std::string();
+                : addOnPick ? tr("Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; "
+                                 "Left / Right: on or off")
+                : tr("The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; "
+                     "Left / Right: on or off");
         }
         {
             const std::string shown = app.androidOnly ? std::string(tr("The game's data"))
@@ -1184,8 +1186,9 @@ std::vector<OptRow> optionRows(App& app, int page) {
                 : app.vitaOnly ? trf("Running from the Vita copy alone: {0}", {app.vitaRoot})
                 : !app.androidNote.empty() ? app.androidNote
                 : addOnPick ? tr("Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art "
-                                 "only it has; Left / Right: none")
-                : std::string();
+                                 "only it has; Left / Right: on or off")
+                : tr("The Android copy in the game folder's android/ - its textures and the art only it "
+                     "has; Left / Right: on or off");
         }
         const auto speed = [&](const char* label, int* x, const char* what) { // (Off, 2x .. 5x)
             value(label, *x > 1 ? std::to_string(*x) + "x" : std::string(tr("Off")), [&app, x](int dir) {

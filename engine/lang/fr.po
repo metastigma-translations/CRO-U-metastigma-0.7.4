@@ -429,9 +429,15 @@ msgstr "Jeu lancé depuis la seule copie Vita : {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: none"
+"Enter: your Vita copy's PCSG00499 folder - its textures, voices, music and scripts; Left / Right: on or off"
 msgstr ""
-"Entrée : dossier PCSG00499 de la copie Vita (textures, voix, musique, scripts) ; Gauche / Droite : aucune"
+"Entrée : dossier PCSG00499 de la copie Vita (textures, voix, musique, scripts) ; Gauche / Droite : activer ou désactiver"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Vita copy in the game folder's vita/ - its textures, voices, music and scripts; Left / Right: on or off"
+msgstr ""
+"La copie Vita dans vita/ du dossier du jeu (textures, voix, musique, scripts) ; Gauche / Droite : activer ou désactiver"
 
 #: src/app/scene_fx.cpp
 msgid "Android Assets"
@@ -443,9 +449,15 @@ msgstr "Jeu lancé depuis la seule version Android : {0}"
 
 #: src/app/scene_fx.cpp
 msgid ""
-"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: none"
+"Enter: a folder with your Android copy's main.*.obb and its APK - its textures and the art only it has; Left / Right: on or off"
 msgstr ""
-"Entrée : dossier avec main.*.obb et l'APK de la copie Android (textures, images propres) ; Gauche / Droite : aucune"
+"Entrée : dossier avec main.*.obb et l'APK de la copie Android (textures, images propres) ; Gauche / Droite : activer ou désactiver"
+
+#: src/app/scene_fx.cpp
+msgid ""
+"The Android copy in the game folder's android/ - its textures and the art only it has; Left / Right: on or off"
+msgstr ""
+"La copie Android dans android/ du dossier du jeu (textures, images propres) ; Gauche / Droite : activer ou désactiver"
 
 #: src/app/scene_fx.cpp
 msgid "Field Speed"

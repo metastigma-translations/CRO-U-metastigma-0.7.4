@@ -938,3 +938,6 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Verification: source-level routing reviewed; CI not yet run for this commit. No game-data runtime test claimed.
 
 - Follow-up to Stage 17c: the existing Options confirmation board now darkens the full viewport too, including the side bars; README's keyboard help now documents the new Esc / Android Back confirmation. This preserves the same whole-frame behavior for both entry points.
+
+
+- Stage 17b UI follow-up: corrected the Vita/Android Assets hints so desktop clearly says Left / Right toggles On/Off, and Android shows the discovered `vita/` / `android/` source plus its Enter toggle instructions. Updated only the four corresponding catalog entries in the German, Spanish, French and template catalogs in this commit; the remaining catalogs follow in the next commit.
