@@ -129,6 +129,7 @@ bool parseCafAac(const std::vector<uint8_t>& file, CafAac& out, std::string* err
                 }
                 sizes.push_back(v);
             }
+            if (sizes.size() != n) return fail("packet table truncated");
         } else if (std::memcmp(f + p, "data", 4) == 0 && len >= 4) {
             out.data.assign(c + 4, c + len);
             data = true;
