@@ -743,3 +743,19 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Cross-checked the packaged descriptor against CMake and the actual macOS packaging commands: the app bundle is produced and archived as `chaosrings.app` (target `chaosrings`); `MACOSX_BUNDLE_BUNDLE_NAME` only sets its display name.
 - Corrected both RecompLauncher `prepare.program` and `start.program` entries from `chaosringsomega.app` to `chaosrings.app`.
 - Descriptor fix: `eba61aa2d56f55f0725ae86266315bb51d8d59d1`. The current CI run must verify the corrected macOS bundle/package before this is called runtime-verified.
+
+## Stage 16h — partial verification of final packaging and RecompLauncher prepare mode (2027-01-01)
+
+- Code under test: `eba61aa2d56f55f0725ae86266315bb51d8d59d1` (`launcher: use the actual macOS app bundle name`); workflow run `53082573442`.
+- Five of seven matrix jobs completed successfully: Linux, Linux-DLSS, Windows, Windows-DLSS and Android. macOS and iOS are still queued. This is not a full-matrix pass.
+- CTest on Linux, Linux-DLSS, Windows and Windows-DLSS: 18 tests total, 17 passed, `gl-context-recovery` skipped by its configured skip result, 0 failed. The external-music PCM, CAF parser and audio-lifecycle tests passed in all four desktop configurations.
+- Android Gradle `assembleRelease` succeeded and uploaded the APK. The release-keystore verification step was skipped, as expected for a pull-request build without the repository's signing secrets; this artifact is not evidence of the production release signature.
+- Downloaded and inspected the three available artifacts:
+  - Windows outer ZIP and nested release ZIP pass CRC validation. The nested package contains exactly two executables: `chaosringsomega.exe` and `crtool.exe`; no CTest executables are included.
+  - Linux ZIP and TAR.GZ pass integrity checks. The TAR contains `chaosringsomega`, `crtool`, and `recomplauncher.json`; the artifact also contains the AppImage.
+  - Android ZIP and APK pass ZIP integrity checks; the APK contains `AndroidManifest.xml`.
+- The packaged `recomplauncher.json` parses as JSON. Its `start.program` and `prepare.program` arrays are identical in both Linux and Windows packages and name the corresponding platform executable; the macOS entry is `chaosrings.app`.
+- Headless Linux smoke test of the actual packaged `chaosringsomega` binary: both `--game=PATH` and `--game PATH` forms reach `--prepare`; progress is emitted; a deliberately invalid input is rejected with exit code 2; no false `prepared.txt` is written; a second attempt using the same RecompLauncher data directory can reacquire the setup lock. This checks argument dispatch, the rejection path and lock release only, not a successful import of a real game copy.
+- A GUI start and successful real-copy import have not been verified in this headless environment. The Linux binary cannot initialize SDL video here (`No available video device`); actual RecompLauncher UI handoff, in-game runtime and playback of real external-music tracks remain unverified.
+- macOS packaging has not yet been inspected: its job must complete and its artifact must contain `chaosrings.app`. The iOS job must also complete; its workflow builds an unsigned `.ipa`.
+- Fork `main` remains `bcaa15f01b3c34113c6c35ee028d1f7d74d9e7c0`; PR #26 remains open and Draft. No source files or build configuration were changed by this verification note.
