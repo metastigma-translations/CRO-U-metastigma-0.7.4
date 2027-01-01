@@ -737,3 +737,9 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Workflow fix: `d9f51f75f2b632ac541fdf54a0a0fb8887d80fc4`. Its one-file diff changes only the Windows executable copy command.
 - New full-matrix run: `53082394408`. It is pending; no result for the corrected Windows archive is claimed yet.
 - `main` remains unchanged; PR #26 remains a draft.
+
+## Stage 16g — correct the macOS launcher bundle path (2027-01-01)
+
+- Cross-checked the packaged descriptor against CMake and the actual macOS packaging commands: the app bundle is produced and archived as `chaosrings.app` (target `chaosrings`); `MACOSX_BUNDLE_BUNDLE_NAME` only sets its display name.
+- Corrected both RecompLauncher `prepare.program` and `start.program` entries from `chaosringsomega.app` to `chaosrings.app`.
+- Descriptor fix: `eba61aa2d56f55f0725ae86266315bb51d8d59d1`. The current CI run must verify the corrected macOS bundle/package before this is called runtime-verified.
