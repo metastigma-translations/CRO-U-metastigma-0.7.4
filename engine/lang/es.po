@@ -376,10 +376,6 @@ msgid ""
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Importar partidas Vita"
-
-#: src/app/scene_fx.cpp
 msgid "Choose Archive"
 msgstr "Elegir archivo comprimido"
 
@@ -392,12 +388,6 @@ msgstr ""
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
 msgstr "Examinar"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
-msgstr ""
-"Elige la exportación descifrada de las partidas de Vita. Se hará una copia de seguridad de las existentes."
 
 #: src/app/scene_fx.cpp
 msgid ""
@@ -847,10 +837,6 @@ msgstr "y"
 
 #: src/app/scene_fx.cpp
 msgid "Up/Down  Left/Right  Enter  Q/E or PgUp/PgDn: page  Esc: back"
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid "Choose the folder containing your decrypted Vita saves."
 msgstr ""
 
 #: src/app/scene_fx.cpp

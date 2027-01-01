@@ -375,10 +375,6 @@ msgid ""
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "匯入Vita存檔"
-
-#: src/app/scene_fx.cpp
 msgid "Choose Archive"
 msgstr "選擇壓縮檔"
 
@@ -390,11 +386,6 @@ msgstr "選擇已解密匯出的Vita/iOS存檔的.zip、.7z或.rar壓縮檔。�
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
 msgstr "選擇資料夾"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
-msgstr "選擇已解密匯出的Vita存檔。現有存檔將會備份。"
 
 #: src/app/scene_fx.cpp
 msgid ""
@@ -824,10 +815,6 @@ msgstr "與"
 
 #: src/app/scene_fx.cpp
 msgid "Up/Down  Left/Right  Enter  Q/E or PgUp/PgDn: page  Esc: back"
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid "Choose the folder containing your decrypted Vita saves."
 msgstr ""
 
 #: src/app/scene_fx.cpp

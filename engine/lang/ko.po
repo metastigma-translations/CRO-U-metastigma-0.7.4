@@ -375,10 +375,6 @@ msgid ""
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Vita 세이브 가져오기"
-
-#: src/app/scene_fx.cpp
 msgid "Choose Archive"
 msgstr "압축 파일 선택"
 
@@ -391,11 +387,6 @@ msgstr ""
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
 msgstr "폴더 선택"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
-msgstr "복호화된 Vita 세이브 데이터 폴더를 선택하세요. 기존 세이브는 백업됩니다."
 
 #: src/app/scene_fx.cpp
 msgid ""
@@ -827,10 +818,6 @@ msgstr "와"
 
 #: src/app/scene_fx.cpp
 msgid "Up/Down  Left/Right  Enter  Q/E or PgUp/PgDn: page  Esc: back"
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid "Choose the folder containing your decrypted Vita saves."
 msgstr ""
 
 #: src/app/scene_fx.cpp

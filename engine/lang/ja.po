@@ -375,10 +375,6 @@ msgid ""
 msgstr ""
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Vitaセーブ取り込み"
-
-#: src/app/scene_fx.cpp
 msgid "Choose Archive"
 msgstr "アーカイブを選択"
 
@@ -390,11 +386,6 @@ msgstr "復号済みのVita/iOSセーブデータのフォルダを.zip、.7z、
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
 msgstr "フォルダを選択"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
-msgstr "復号済みのVitaセーブデータのフォルダを選択。既存のセーブはバックアップされます"
 
 #: src/app/scene_fx.cpp
 msgid ""
@@ -823,10 +814,6 @@ msgstr "と"
 
 #: src/app/scene_fx.cpp
 msgid "Up/Down  Left/Right  Enter  Q/E or PgUp/PgDn: page  Esc: back"
-msgstr ""
-
-#: src/app/scene_fx.cpp
-msgid "Choose the folder containing your decrypted Vita saves."
 msgstr ""
 
 #: src/app/scene_fx.cpp

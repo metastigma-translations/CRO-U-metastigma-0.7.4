@@ -377,10 +377,6 @@ msgstr ""
 "Показывать подсказки управления и строку состояния. При выборе «Выключить» справка WASD скрывается; F3 также переключает их отображение."
 
 #: src/app/scene_fx.cpp
-msgid "Import Vita Saves"
-msgstr "Импорт сохранений Vita"
-
-#: src/app/scene_fx.cpp
 msgid "Choose Archive"
 msgstr "Выбрать архив"
 
@@ -393,12 +389,6 @@ msgstr ""
 #: src/app/scene_fx.cpp
 msgid "Choose Folder"
 msgstr "Выбрать папку"
-
-#: src/app/scene_fx.cpp
-msgid ""
-"Choose your decrypted Vita save export. Existing saves will be backed up."
-msgstr ""
-"Выберите папку с расшифрованными сохранениями Vita. Для существующих сохранений будет создана резервная копия."
 
 #: src/app/scene_fx.cpp
 msgid ""
@@ -850,10 +840,6 @@ msgstr "и"
 msgid "Up/Down  Left/Right  Enter  Q/E or PgUp/PgDn: page  Esc: back"
 msgstr ""
 "Вверх/Вниз  Влево/Вправо  Enter  Q/E или PgUp/PgDn: страница  Esc: назад"
-
-#: src/app/scene_fx.cpp
-msgid "Choose the folder containing your decrypted Vita saves."
-msgstr "Выберите папку с расшифрованными сохранениями PS Vita."
 
 #: src/app/scene_fx.cpp
 msgid "Quit the game?"
