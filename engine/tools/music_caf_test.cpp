@@ -36,7 +36,7 @@ std::vector<uint8_t> descriptor(uint8_t kind, const std::vector<uint8_t>& body) 
 
 std::vector<uint8_t> makeCaf(double rate, const std::vector<uint8_t>& cookie,
                              uint64_t packetCount, const std::vector<uint64_t>& packetSizes,
-                             size_t dataBytes = 4) {
+                             size_t dataBytes = 4, bool unterminatedSize = false) {
     std::vector<uint8_t> file;
     tag(file, "caff");
     be(file, 1, 2);
@@ -77,6 +77,7 @@ std::vector<uint8_t> makeCaf(double rate, const std::vector<uint8_t>& cookie,
             pakt.push_back(uint8_t(value | (count ? 0x80 : 0)));
         }
     }
+    if (unterminatedSize && !pakt.empty()) pakt.back() |= 0x80;
     tag(file, "pakt");
     be(file, pakt.size(), 8);
     file.insert(file.end(), pakt.begin(), pakt.end());
@@ -138,6 +139,7 @@ int main() {
     rejects(makeCaf(0.0, rawAsc, 1, {4}), "zero sample rate", problems);
     rejects(makeCaf(384001.0, rawAsc, 1, {4}), "sample rate above supported limit", problems);
     rejects(makeCaf(44100.0, rawAsc, 1, {0}), "zero-sized packet", problems);
+    rejects(makeCaf(44100.0, rawAsc, 1, {4}, 4, true), "unterminated packet-size varint", problems);
     rejects(makeCaf(44100.0, rawAsc, 1, {5}), "packet extends past data", problems);
     rejects(makeCaf(44100.0, rawAsc, 2, {4}), "truncated packet-size table", problems);
 

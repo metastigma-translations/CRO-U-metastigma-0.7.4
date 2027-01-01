@@ -122,11 +122,14 @@ bool parseCafAac(const std::vector<uint8_t>& file, CafAac& out, std::string* err
             const uint8_t* q = c + 24;
             for (uint64_t i = 0; i < n && q < c + len; ++i) { // variable-length big-endian sizes
                 uint64_t v = 0;
-                while (q < c + len) {
+                bool terminated = false;
+                for (int byte = 0; byte < 10 && q < c + len; ++byte) {
                     const uint8_t b = *q++;
-                    v = v << 7 | (b & 0x7f);
-                    if (!(b & 0x80)) break;
+                    if (v > (UINT64_MAX >> 7)) return fail("packet size overflows");
+                    v = (v << 7) | (b & 0x7f);
+                    if (!(b & 0x80)) { terminated = true; break; }
                 }
+                if (!terminated) return fail("packet size varint truncated");
                 sizes.push_back(v);
             }
             if (sizes.size() != n) return fail("packet table truncated");
