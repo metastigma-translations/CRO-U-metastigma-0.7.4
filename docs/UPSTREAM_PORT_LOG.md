@@ -340,6 +340,14 @@ Verification pending:
 - GitHub Actions must verify the Linux bridge build, Windows SDK downloads, iOS versioning, and final archives.
 - Third-party notices were updated manually; CI/release artifacts need review before release.
 
+### Batch 14c — portable profile documentation correction
+
+Commit: `5c9a0f74f274e765a9966933f165dda7e1e1b5c2`.
+
+- The fork README's existing profile table described only the pre-port per-user save paths. After Stage 9, Windows/Linux default to writable `user/` beside the program, while macOS/iOS/Android and non-writable installs use the per-user folder.
+- Updated only the introductory paragraph and table label in the existing save section to describe the portable default, per-user fallback, and `--portable`, `--per-user`, `--user-dir <folder>` overrides.
+- The paths table itself, game-specific save explanation, iOS/Vita import instructions, HD tutorials and remaining user-authored README content were preserved.
+
 ### Batch 14b — Vita/iOS save documentation
 
 Commit: `ffd893a1090425dea33d83e5a1275d121c978bf8`.
@@ -562,3 +570,11 @@ Verification:
 - `docs/VITA_SAVES.md` describes Vita and iOS imports, including Android archive support.
 - README changed only the save-import section heading and paragraph; other user README content is preserved.
 - CI for current branch remains queued; no complete build/test result is claimed.
+
+
+## Latest handoff update — portable profile docs
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest docs commit: `5c9a0f74f274e765a9966933f165dda7e1e1b5c2`
+- README now reflects the actual portable/per-user profile behavior from Stage 9; only the profile intro and column label were changed.
+- CI is still queued; no successful build/test result is claimed.
