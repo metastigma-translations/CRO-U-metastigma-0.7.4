@@ -224,6 +224,7 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 14c | Portable profile documentation | Ported; README profile section narrowly updated |
 | 15a | CAF/AAC/Vita/Ogg music stream safety + CAF parser regression test | Adapted in fork-modified music.cpp; external music preserved; CI pending |
 | 15b | External music codec/features follow-ups | Protected; manual review only, no whole-file replacement |
+| 15c | Remaining low-conflict gameplay safety hunks | Ported narrowly; CI compile/test pending |
 | 16 | Final build, packaging and runtime regression | Not started; after all source batches |
 
 ### Batch 8b — archive picking, iOS/Vita user-facing flow and catalogs
@@ -759,3 +760,13 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - A GUI start and successful real-copy import have not been verified in this headless environment. The Linux binary cannot initialize SDL video here (`No available video device`); actual RecompLauncher UI handoff, in-game runtime and playback of real external-music tracks remain unverified.
 - macOS packaging has not yet been inspected: its job must complete and its artifact must contain `chaosrings.app`. The iOS job must also complete; its workflow builds an unsigned `.ipa`.
 - Fork `main` remains `bcaa15f01b3c34113c6c35ee028d1f7d74d9e7c0`; PR #26 remains open and Draft. No source files or build configuration were changed by this verification note.
+
+
+## Stage 15c — remaining low-conflict gameplay safety hunks (2027-01-01)
+
+- Revisited upstream `platforms` changes in files omitted from the earlier selective port because the fork had independently modified those files. Applied only four narrow, directly matching upstream hunks; no file was replaced wholesale.
+- `engine/src/app/assets_io.cpp`: decode the Vita/Android model-table offset explicitly as little-endian and compare it with `file_size - 4`, avoiding 32-bit overflow in `offset + 4`.
+- `engine/src/app/battle.cpp`: address `kBattleAnimTable` by row and column instead of walking a pointer beyond the first inner array.
+- `engine/src/app/field_puzzle.cpp`: refuse to apply a warp when `showMap` did not load the requested collision map/area; validate the computed puzzle-grid index against the vector size so cleared rooms with an empty grid return no slot.
+- No changes to `app.hpp`, battle data tables, animation/pose code, menus, font/rendering/Vulkan, HD assets, or external-music files.
+- No targeted test was added for these file-local branches. The code edits have not been built or run locally here; the branch-push CI must provide the compile and regression result. Do not mark this batch verified until the new run completes.

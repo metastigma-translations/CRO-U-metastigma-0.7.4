@@ -12,12 +12,12 @@ void battleSlotsLoaded(LoadedModel& lm, int modelId, bool party, bool six) {
         if (n.rfind("built-in ", 0) == 0) count = std::max(count, SDL_atoi(n.c_str() + 9));
     }
     lm.slotOn.assign(size_t(std::max(count, 1)), 0);
-    const signed char* table = &cr::kBattleAnimTable[0][0];
     const int total = cr::kNumBattleModels * cr::kBattleAnimTableWidth;
     for (int s = 0; s < int(lm.slotOn.size()); ++s) {
-        const int at = modelId * cr::kBattleAnimTableWidth + s;
-        lm.slotOn[size_t(s)] = (modelId >= 0 && at < total && table[at] != 0) || (party && (s == 1 || s == 4 || s == 6 || s == 7)) ||
-                               (six && s == 6);
+        const int at = modelId * cr::kBattleAnimTableWidth + s; // (by row and column: a pointer past row 0 is UB)
+        lm.slotOn[size_t(s)] = (modelId >= 0 && at < total &&
+                                cr::kBattleAnimTable[at / cr::kBattleAnimTableWidth][at % cr::kBattleAnimTableWidth] != 0) ||
+                               (party && (s == 1 || s == 4 || s == 6 || s == 7)) || (six && s == 6);
     }
 }
 

@@ -44,9 +44,9 @@ bool isModelFile(const App& app, const std::string& name) {
     if (app.vitaOnly || app.androidOnly) {
         std::vector<uint8_t> f;
         if (!(app.vitaOnly ? app.vita.read(name, f) : app.android.read(name, f)) || f.size() < 8) return false;
-        uint32_t off = 0;
-        std::memcpy(&off, f.data(), 4);
-        return off + 4 <= f.size() && std::memcmp(&f[off], "MCM_", 4) == 0;
+        const uint32_t off = uint32_t(f[0]) | uint32_t(f[1]) << 8 | uint32_t(f[2]) << 16 | uint32_t(f[3]) << 24;
+        // Compared in size_t: off + 4 in 32 bits wraps for an offset near 4 GiB and would pass.
+        return off <= f.size() - 4 && std::memcmp(&f[off], "MCM_", 4) == 0;
     }
     const std::string path = app.dataDir + name;
     SDL_IOStream* io = SDL_IOFromFile(path.c_str(), "rb");

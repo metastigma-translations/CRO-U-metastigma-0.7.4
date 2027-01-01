@@ -390,6 +390,7 @@ bool performWarp(App& app, const cr::WarpRequest& wIn, int fromEvent) {
                                      w.angleDegrees = app.walker.heading * 180.0f / 3.14159265f;
     if (w.map != app.mapNumber || area != app.area || again || reloads) {
         showMap(app, int(it - app.maps.begin()), w.map, area);
+        if (app.mapNumber != w.map || (area >= 0 && app.area != area)) return false; // destination collision failed to load
         // FieldScene::onLoading calls SetMask2(1): retain the outgoing mask's
         // colour and reveal the loaded field over 500 ms. Area-changing scripts
         // end at Warp and rely on this, notably puzzle crystals' white-out.
@@ -2577,7 +2578,8 @@ bool cleared(const App& app) { return app.puzzle.stage >= 0 && app.game.flag(300
 int* cellSlot(App& app, int layer, int r, int c) {
     const cr::PuzzleStage* st = stage(app);
     if (!st || layer < 0 || layer > 2 || r < 0 || c < 0 || r >= st->rows || c >= st->cols) return nullptr;
-    return &app.puzzle.grid[size_t((layer * st->rows + r) * st->cols + c)];
+    const size_t at = size_t((layer * st->rows + r) * st->cols + c);
+    return at < app.puzzle.grid.size() ? &app.puzzle.grid[at] : nullptr; // cleared rooms can have no grid
 }
 
 int objectAt(App& app, int layer, int r, int c) {
