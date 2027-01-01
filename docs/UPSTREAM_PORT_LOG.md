@@ -703,3 +703,13 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Corrected all nine files in one commit, `6814064496ad8c6b69ad6092487c1cf655733d36`: removed duplicate references, restored relative paths, and placed `not an iOS app` after `no Payload/<name>.app in it - not an iOS app`, and the shared Vita-folder lock message after `this build can't decrypt the Vita's programs`. Existing translations were retained; Russian keeps both new translations. Each catalog now contains 341 unique message identifiers.
 - Verification after the correction: PR #26 head is `6814064496ad8c6b69ad6092487c1cf655733d36`; corrected push run `53072805913` was created, but all seven jobs were queued at the time of this log entry. This is not a CI pass yet.
 - Fork `main` remains `bcaa15f01b3c34113c6c35ee028d1f7d74d9e7c0`; no merge or main-branch change was made.
+
+## Stage 16c — restore generated catalogs from clean baseline (2027-01-01)
+
+- The previous manual normalization commit `6814064496ad8c6b69ad6092487c1cf655733d36` did not fix `ui-strings`; CI run `53072805913` repeated the same failure on Linux, Linux-DLSS, Windows and Windows-DLSS. All four builds reached CTest; the single failed test was `ui-strings`. Other native tests passed, with `gl-context-recovery` skipped.
+- Discarded the manually transformed catalog versions and restored the nine catalogs from their last clean 339-entry generated baseline at `67f9a831`. Added only the two source strings introduced in `engine/src/platform/setup.cpp`, each with the script's own `po_quote` serialization and source-relative reference:
+  - `not an iOS app`, immediately after `no Payload/<name>.app in it - not an iOS app`;
+  - the shared Vita-folder lock message, immediately after `this build can't decrypt the Vita's programs`.
+- Existing catalog entries and translations are byte-preserved from the clean baseline; the Russian catalog adds the two Russian translations. All nine catalogs now contain 341 message entries and no `/src/platform/setup.cpp` paths.
+- Code commit: `76ae1c164847701f2561f24c407a2b26cb0e7038`. Corrected push run: `53075162744`; it was queued at the time of this log entry. The generator test is not yet claimed as passing.
+- Fork `main` remains `bcaa15f01b3c34113c6c35ee028d1f7d74d9e7c0`.
