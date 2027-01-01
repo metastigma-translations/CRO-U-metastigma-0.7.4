@@ -943,3 +943,10 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Stage 17b UI follow-up: corrected the Vita/Android Assets hints so desktop clearly says Left / Right toggles On/Off, and Android shows the discovered `vita/` / `android/` source plus its Enter toggle instructions. Updated only the four corresponding catalog entries in the German, Spanish, French and template catalogs in this commit; the remaining catalogs follow in the next commit.
 
 - Stage 17b UI follow-up complete: the Japanese, Korean, Russian, Simplified Chinese and Traditional Chinese catalogs now use the same four On/Off hint entries as upstream. All eight locale catalogs plus `template.pot` have been updated without replacing unrelated translations.
+
+## Stage 17d — readable disabled Options rows (2027-01-01)
+
+- Raised disabled option-row alpha from 45% to 85%, matching upstream `4f3bcfc` so unavailable controls remain legible over the light bars.
+- The upstream selected-button label colour change was already present in the fork's `MenuPainter::button`; it was not copied again.
+- One-line adaptation in the fork's modified `engine/src/app/scene_fx.cpp`. No menu layout, control state, camera, projection, or animation path changed.
+- CI/runtime verification is pending for this adaptation.
