@@ -60,6 +60,29 @@ The intent of this batch is the upstream's narrow input/bounds/format hardening 
 - `engine/src/assets/gltf_model.cpp` and rendering/font/UI files: defer for separate graphics/HD review.
 - Game/app files, audio/music, platform setup/import, language catalogs, and CI/build changes: separate batches with explicit dependency review.
 
+### Batch 2 — isolated game/save logic hardening
+
+The following four implementation files were checked against the common ancestor. Their fork blob SHAs matched the common-ancestor versions before import. Their directly included project headers were also checked and matched the common ancestor:
+
+- `engine/src/game/event_vm.cpp`
+- `engine/src/game/field_walker.cpp`
+- `engine/src/game/genes.cpp`
+- `engine/src/game/save.cpp`
+
+Included dependency headers checked unchanged: `event_vm.hpp`, `field_walker.hpp`, `genes.hpp`, `party.hpp`, `shop.hpp`, `stage_tables.hpp`, `save.hpp`, and `platform/atomic_file.hpp`.
+
+What this batch covers:
+- Stop malformed/truncated event expressions from recursing after a failed read; enforce 32-bit game arithmetic behavior, validate Gosub depth/frame bounds, clear completed loop counts, and refuse partial warp operands.
+- Correct polygon-inside testing and recalculate floor height after collision pushback.
+- Saturate Ohm growth instead of overflowing on damaged save values.
+- Validate party records individually; clamp parsed save values and bag counts; restore missing starting gene plates from the save's own scenario rather than scenario 0.
+
+Deliberately excluded:
+- `engine/src/game/battle_rules.cpp`: although unchanged in the fork, it depends on fork-modified `engine/src/assets/battle_data.hpp`. It must be adapted and compiled against the fork's extended header, not wholesale replaced.
+- App/menu files calling these routines remain unchanged; no app/UI/HD/audio files were modified in this batch.
+
+Commit: `ea915321e9a18210a2f0e52ee6883606e7d3cd78`.
+
 ### Batch 1 progress
 
 - [x] Created this integration branch from the pinned fork `main` baseline.
@@ -67,15 +90,16 @@ The intent of this batch is the upstream's narrow input/bounds/format hardening 
 - [x] Apply the ten upstream files in one reviewable commit: `07698ca37f21073c6f9a3f8fdc2fb98ad30c9556`.
 - [x] Verify the branch diff against fork main: exactly these ten code/test files plus this log; 11 changed paths total. No other paths changed.
 - [x] Re-fetch all ten files by the integration commit SHA and verify each blob SHA matches the fetched upstream `platforms` file exactly.
-- [ ] Run/check GitHub Actions and available targeted tests.
+- [ ] Run/check GitHub Actions and available targeted tests for the current branch head.
 - [ ] Record commit SHA, exact test results, and any failures here.
 - [x] Opened draft PR #26: https://github.com/metastigma-translations/CRO-U-metastigma-0.7.4/pull/26 (not merged).
-- [ ] Inspect all seven CI jobs before treating Stage 1 as complete.
+- [ ] Inspect all CI jobs before treating Stage 1 as complete.
 
 ### CI state at handoff
-- Workflow run: `53058805450`.
-- At last check, all seven jobs were queued: Windows, Windows-DLSS, Linux, Linux-DLSS, macOS, iOS and Android.
-- This is pending, not a pass. PR mergeability was reported true; merge state was `unstable` while checks were pending.
+- Initial workflow run: `53058805450`, triggered for the earlier journal commit `c904928c258a9bbb1628fbb1af65de1e4114755a`.
+- At last inspection it had begun several jobs (Android build, MSVC/configure and Linux package preparation); no final result was available.
+- Batch 2 advanced the branch afterward to `ea915321e9a18210a2f0e52ee6883606e7d3cd78`; inspect Actions for the run associated with this latest head before calling either batch verified.
+- CI is pending, not a pass.
 
 ### Commit details
 - Journal commit: `ed6c564959ba7cd1344f42afd5459686b29a07f8`.
@@ -88,7 +112,7 @@ The intent of this batch is the upstream's narrow input/bounds/format hardening 
 | Batch | Scope | Status |
 |---|---|---|
 | 1 | Isolated core/resource parser hardening + Vita PFS test | In progress |
-| 2 | Save/gameplay and remaining independent fixes | Not started |
+| 2 | Save/gameplay and remaining independent fixes | Ported; CI pending |
 | 3 | Platform setup, paths, Vita/iOS save import | Not started |
 | 4 | Graphics, fonts, animations, UI: manual merge only | Not started |
 | 5 | Audio/music and fork-only external music compatibility | Not started |
