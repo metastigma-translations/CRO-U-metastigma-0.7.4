@@ -3,16 +3,17 @@
 name: build
 on:
   push:
-    branches: [main, platforms]
+    branches: [main, platforms, 'sync/**']
     tags: ['v*'] # (a version: the release job publishes the builds)
-  pull_request:
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
+  pull_request:
+    types: [opened, reopened, ready_for_review]
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 env:
