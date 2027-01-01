@@ -950,3 +950,10 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - The upstream selected-button label colour change was already present in the fork's `MenuPainter::button`; it was not copied again.
 - One-line adaptation in the fork's modified `engine/src/app/scene_fx.cpp`. No menu layout, control state, camera, projection, or animation path changed.
 - CI/runtime verification is pending for this adaptation.
+
+## Stage 17e — AMD FSR 4 cooperative-matrix features (2027-01-01)
+
+- Adapted upstream `cc9b0a4` and `1ceca051` within the existing `Fsr4` feature-query path: query and enable `VK_KHR_cooperative_matrix` and `VK_EXT_shader_float8` only when advertised by the AMD GPU.
+- When the GPU also exposes `VK_EXT_cooperative_matrix_maintenance1` and its conversion feature, enable it for device creation and set `FFXVK_COOPMAT_MAINTENANCE1=1` for the Linux `ffx-vk-linux` bridge without overwriting an existing user value.
+- Updated the FSR 4 fallback message to identify the Linux bridge requirement. The existing FSR 4 loader, FSR 3 path, `vk_device.cpp`, camera/render paths and HD renderer were not replaced.
+- Compile/CI verification pending; no RX 9000 hardware runtime test is claimed.
