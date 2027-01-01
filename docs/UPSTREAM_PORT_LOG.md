@@ -655,3 +655,23 @@ Upstream history:
 - The integration retains the fork's faster sliding-window CPU dilation, Vulkan implementation, HD/menu renderer and fallback behavior; only the matching alpha calculation and its test were adapted here.
 
 Verification: source/test changes are committed, but `font-outline` has not yet been executed. The current Actions run was still queued at the time of this update; the new commits will trigger CI for the updated branch head.
+
+## Handoff update — 2027-01-01: 4K outline performance watch and CI queue
+
+### Stage 13c — performance follow-up (conditional)
+
+- Preserve the optimized CPU sliding-window circular dilation and Vulkan compute path. The corrected edge-alpha normalization is a per-pixel operation during outline texture generation; it does not add a per-frame dilation pass.
+- The menu painter caches the glyph texture and outline texture. A cache hit reuses the generated textures; rebuilding happens on a cache miss or when density/font generation changes.
+- Do not assume there is no measurable cost: if a 4K text-rendering slowdown is observed, treat outline generation/cache rebuild as a candidate cause and profile it separately from steady-state cached drawing.
+- Required diagnostic split if a regression is reported: (1) cold cache build, (2) warm cached draw, (3) rebuild after font/density change. Compare old/new alpha math using the same optimized dilation implementation and same 4K workload. Do not revert the correct alpha composition without measurements.
+- This is a conditional diagnostic note, not a claim that a 4K regression exists. No 4K benchmark has been run or claimed.
+
+### CI queue diagnosis and mitigation
+
+- On 2027-01-01 the latest PR run for head `b2c0e982ba83712038cee39972d7550e1fdb375b` (`53067328545`) and all seven jobs (Windows, Windows-DLSS, Linux, Linux-DLSS, macOS, Android, iOS) were still `queued`; no job had started and no build/test result existed.
+- The 20 most recent workflow runs inspected for this branch were all queued. Each push/commit had been starting another seven-job matrix. The workflow had no per-PR concurrency group and no docs-only path filter.
+- Updated `.github/workflows/build.yml` in commit `f4656552b68bda23c5d50362150ff6b407b90b91`:
+  - group runs by workflow and PR number (or ref outside a PR), with `cancel-in-progress: true`, so newer PR updates supersede older runs;
+  - ignore Markdown and `docs/**`-only pull-request changes so journal-only edits do not invoke the full matrix.
+- This workflow change prevents future queue accumulation; it does not retroactively cancel runs already queued before concurrency was added. Check the newest run and its seven jobs after this workflow commit. Do not mark CI passed until actual compile and CTest jobs finish.
+
