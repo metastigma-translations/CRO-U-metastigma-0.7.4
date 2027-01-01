@@ -6,7 +6,14 @@ on:
     branches: [main, platforms]
     tags: ['v*'] # (a version: the release job publishes the builds)
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 env:
   MOLTENVK: v1.4.2 # (Khronos's MoltenVK release: macOS bundles it, iOS links it in)
