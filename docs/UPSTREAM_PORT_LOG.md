@@ -861,3 +861,11 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Existing acyclic parent links, node transforms, skin matching, duplicate-position mapping and the fork's pose/camera code are unchanged.
 - engine/tools/model_loader_test.cpp: extended the synthetic MCM package test with a two-node cycle (one edge must be cut) and a valid two-node chain (both parent links must remain unchanged).
 - No local compiler/build was run for this batch. The next CI run must compile every platform and pass model-loader; runtime camera/model presentation is not claimed.
+
+
+## Stage 15l — recovered model hierarchy through GLB round trip (2027-01-01)
+
+- Extended the desktop `model-loader` test so the synthetic two-node MCM parent cycle is not only parsed and repaired: it now receives a minimal rigid triangle, is exported through the production `exportGlb` path, and is imported again through `applyGltfReplacement`.
+- The regression checks exported mesh/triangle counts, imported vertex/index data, rigid attachment to node 0, and preservation of the repaired two-node acyclic hierarchy after the GLB round trip.
+- This exercises the same model-to-GLB and GLB-replacement functions used by `crtool gltfcheck` and the HD replacement path. It remains a synthetic integration test; it does not prove that a shipped game model or a user's HD asset loads correctly in a running game.
+- Source/test commit: `a2f9c2869217af02f4d89ca1a709d6c606d830c4`. CI has been triggered by the push; build and CTest results are pending. No local build or in-game runtime test is claimed.
