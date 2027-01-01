@@ -5,6 +5,8 @@
 //   crtool check    <dataHD dir>            decode every .mct and report failures
 //   crtool models   <dataHD dir> [-v]       parse every .bin model package and report stats
 //   crtool anims    <dataHD dir> [model]    parse every animation; pose + skin every fitting one
+//   crtool gltfcheck <dataHD dir> <model.bin> [file.glb]: round-trip a model package through its GLB replacement
+//   crtool gltfcheck-all <dataHD dir>      round-trip every model package with matching standalone .mca actions
 //   crtool maps     <dataHD dir>            parse every field collision mesh (.cmp)
 
 #include <SDL3/SDL.h>
@@ -1029,6 +1031,27 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
     cr::Model m;
     std::string err;
     if (!cr::readFile(dir + name, data) || !cr::loadModelPackage(data, m, &err)) { std::fprintf(stderr, "%s: %s\n", name, err.c_str()); return 1; }
+    // Companion <model>e*.mca files are part of the model's real animation set too.
+    AnimCheck inputs;
+    if (!SDL_EnumerateDirectory(dir.c_str(), listAnimInputs, &inputs)) {
+        std::fprintf(stderr, "%s: cannot list companion animations: %s\n", name, SDL_GetError());
+        return 1;
+    }
+    const std::string stem = std::string(name).substr(0, std::strlen(name) >= 4 ? std::strlen(name) - 4 : 0);
+    int sidecarFiles = 0;
+    for (const auto& file : inputs.mcaFiles) {
+        if (file.rfind(stem + "e", 0) != 0) continue;
+        std::vector<uint8_t> animation;
+        std::string animationError;
+        if (!cr::readFile(dir + file, animation) || !cr::parseMca(animation.data(), animation.size(), 0, m.actions, &animationError)) {
+            std::fprintf(stderr, "%s: companion animation %s: %s\n", name, file.c_str(),
+                         animationError.empty() ? "cannot read" : animationError.c_str());
+            return 1;
+        }
+        ++sidecarFiles;
+    }
+    if (sidecarFiles) std::printf("loaded %d companion animation files\n", sidecarFiles);
+
     std::vector<cr::Action> acts;
     for (const auto& a : m.actions)
         if (cr::actionFits(m.skeleton, a)) acts.push_back(a);
@@ -1071,6 +1094,10 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
     for (size_t k = 0; k + 2 < a0.size(); k += 3)
         for (int c = 0; c < 3; ++c) lo[c] = std::min(lo[c], a0[k + c]), hi[c] = std::max(hi[c], a0[k + c]);
     const float size = std::max({hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2], 1e-6f});
+    if (a0.empty() || b0.empty() || a0.size() % 3 || b0.size() % 3) {
+        std::fprintf(stderr, "%s: GLB round trip produced an empty or malformed vertex set\n", name);
+        return 1;
+    }
     const size_t na = a0.size() / 3, nb = b0.size() / 3;
     std::vector<size_t> match(nb);
     double restWorst = 0;
@@ -1109,6 +1136,52 @@ int gltfcheck(const char* dirArg, const char* name, const char* glb) {
     std::printf("size %.2f: at rest the replacement lies within %.5f (%.4f%%) of the original; in %zu motions within %.5f (%.4f%%, %s)\n",
                 size, restWorst, 100 * restWorst / size, acts.size(), worst, 100 * worst / size, worstAt.c_str());
     return worst / size < 1e-3 ? 0 : 2;
+}
+
+int gltfcheckAll(const char* dirArg) {
+    std::string dir = dirArg;
+    if (dir.empty()) {
+        std::fprintf(stderr, "gltfcheck-all: dataHD directory is empty\n");
+        return 2;
+    }
+    if (dir.back() != '/' && dir.back() != '\\') dir += '/';
+
+    AnimCheck inputs;
+    if (!SDL_EnumerateDirectory(dir.c_str(), listAnimInputs, &inputs)) {
+        std::fprintf(stderr, "gltfcheck-all: cannot list %s: %s\n", dir.c_str(), SDL_GetError());
+        return 1;
+    }
+    std::sort(inputs.binFiles.begin(), inputs.binFiles.end());
+
+    int packages = 0, passed = 0, failed = 0, other = 0;
+    for (const std::string& name : inputs.binFiles) {
+        std::vector<uint8_t> data;
+        if (!cr::readFile(dir + name, data)) {
+            ++failed;
+            std::printf("FAIL %s: cannot read\n", name.c_str());
+            continue;
+        }
+        if (!cr::isModelPackage(data)) {
+            ++other;
+            continue;
+        }
+        ++packages;
+        std::printf("\n[%d] %s\n", packages, name.c_str());
+        const int result = gltfcheck(dir.c_str(), name.c_str(), nullptr);
+        if (result == 0) ++passed;
+        else {
+            ++failed;
+            std::printf("FAIL %s: GLB round trip returned %d\n", name.c_str(), result);
+        }
+    }
+
+    std::printf("\nGLB model sweep: %d packages, %d passed, %d failed, %d other .bin files skipped; %zu companion .mca files discovered\n",
+                packages, passed, failed, other, inputs.mcaFiles.size());
+    if (packages == 0) {
+        std::fprintf(stderr, "gltfcheck-all: no model packages found in %s\n", dir.c_str());
+        return 1;
+    }
+    return failed == 0 ? 0 : 1;
 }
 
 int smooth(const char* dirArg, int level) {
@@ -1432,10 +1505,12 @@ int main(int argc, char** argv) {
     if (argc == 4 && std::strcmp(argv[1], "mct-raw") == 0) return mctRaw(argv[2], argv[3]);
     if (argc == 3 && std::strcmp(argv[1], "check") == 0) return check(argv[2]);
     if (argc >= 3 && std::strcmp(argv[1], "smooth") == 0) return smooth(argv[2], argc > 3 ? std::atoi(argv[3]) : 2);
+    if (argc == 3 && std::strcmp(argv[1], "gltfcheck-all") == 0) return gltfcheckAll(argv[2]);
     if (argc >= 4 && std::strcmp(argv[1], "gltfcheck") == 0) return gltfcheck(argv[2], argv[3], argc > 4 ? argv[4] : nullptr);
     std::fprintf(stderr,
                  "usage:\n  crtool mct-info <file.mct>...\n  crtool mct-raw <file.mct> <out.rgba>\n"
                  "  crtool check <dataHD dir>\n  crtool models <dataHD dir> [-v]\n  crtool gltfcheck <dataHD dir> <model.bin> [file.glb]\n"
+                 "  crtool gltfcheck-all <dataHD dir>\n"
                  "  crtool anims <dataHD dir> [model]\n  crtool maps <dataHD dir>\n  crtool events <dataHD dir> [-v]\n"
                  "  crtool obb <main.*.obb> <APK or classes.dex> [name -o out | --names [dataHD]]\n");
     return 2;
