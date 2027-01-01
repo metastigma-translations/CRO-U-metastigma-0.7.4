@@ -217,7 +217,8 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 11c | RecompLauncher JSON and desktop release packaging | Ported; validated JSON and names |
 | 12a | Ghidra analysis scripts and Windows cross-toolchain guidance | Ported; all files unchanged in fork before replacement |
 | 12b | HD texture processing tool | Ported; outputs/assets not regenerated |
-| 13 | Graphics, fonts, animation, menu/UI fixes | Not started; protected/manual merge only |
+| 13a | OpenType cmap glyph delta and Android font test bounds | Ported; user font renderer untouched |
+| 13b | Outline/animation/rendering integration | Not started; manual merge only |
 | 14 | External music / audio integration follow-ups | Not started; protected/manual merge only |
 | 15 | Final build, packaging and runtime regression | Not started; after all source batches |
 
@@ -316,6 +317,15 @@ CMake correction: `44b3eebd8bc6ae607855bca32b25ed61bbc390e5`.
 - Stage 9a and 9b are committed separately from the prior parser/gameplay/import batches.
 - No claim of successful build or tests: GitHub Actions for previous heads were queued; check the workflow run for this exact head before merging.
 
+
+### Batch 13a — OpenType cmap correction and Android font test
+
+Commit: `2c9a1ed9f00363baddb3f74f6526be45ce8ceb2b`.
+
+- Updated `engine/third_party/stb/stb_truetype.h` (unchanged in the fork relative to the common ancestor before import): for OpenType cmap format 4, add the segment's signed `idDelta` to nonzero glyph-array entries, as required by the OpenType mapping algorithm. The font lookup previously omitted this offset.
+- Updated `engine/tools/android_fonts_test.cpp` (also unchanged in the fork before import): ensure the serif-font index is both present and within the returned list, avoiding the sentinel `size_t(-1)` satisfying a mere `> 1` check.
+- No font rendering implementation was replaced. `engine/src/gfx/font.cpp`, `font.hpp`, custom fallback logic and glyph metrics remain exactly as in the fork.
+- The upstream's separate `font_outline.hpp`/new outline algorithm was deliberately not imported; it would require adaptation to the fork's existing Text Outline implementation and is deferred to Stage 13b.
 
 ### Batch 12a — Ghidra scripts and Windows cross-toolchain path
 
@@ -495,3 +505,12 @@ Verification:
 - `tools/hd_textures.py` updated, but no HD outputs or user texture/model assets were regenerated.
 - The script `packaging/make_icons.py` remains deliberately excluded because it now has Android icon-generation behavior; the fork's existing launcher icon remains intact.
 - CI for the latest branch head must be checked before merging; no build/test pass is claimed.
+
+
+## Latest handoff update — OpenType/font parsing
+
+- Active branch: `sync/upstream-v0.8.2-stage1-safe`
+- Latest code commit: `2c9a1ed9f00363baddb3f74f6526be45ce8ceb2b`
+- The third-party cmap fix and Android font test are imported; the fork's font rendering and custom fallback remain untouched.
+- The new outline implementation is not yet integrated.
+- CI for the latest branch head remains pending; no build/test pass is claimed.
