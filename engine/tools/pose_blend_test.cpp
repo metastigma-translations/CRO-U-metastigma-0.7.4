@@ -118,7 +118,7 @@ int main() {
     cr::computeBlendedLocalPoses(sk, &loop, 4.5f, &loop, 0.0f, 0.5f, p, 1.0f, 4.0f, -1.0f, -1.0f);
     bad += !near(p[0].t[0], 0.75f); // source track evaluates 4.5 as loop frame 1.5
 
-    // j010.bin built-in action 9, segment/node 52, authored frames 4 and 5.
+    // j010.bin action 9, node 52: frames 4 and 5 switch to an equivalent Euler branch.
     // The file changes Euler branch: endpoint orientations differ by only ~7.1 degrees,
     // but component-wise interpolation takes a near-180-degree detour without branch selection.
     cr::Action j010Action;
