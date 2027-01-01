@@ -75,17 +75,41 @@ int exerciseGlbBridge(cr::Model& model) {
     cr::Mesh triangle;
     triangle.positions = {0, 0, 0, 1, 0, 0, 0, 1, 0};
     triangle.uvs = {0, 0, 1, 0, 0, 1};
+    triangle.colors = {255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255};
+    triangle.hasColors = true;
     triangle.indices = {0, 1, 2};
     triangle.posOf = {0, 1, 2};
     triangle.bindPositions = triangle.positions;
-    triangle.attachNode = 0; // a rigid mesh attached to the recovered skeleton
-
+    triangle.attachNode = 0;
+    triangle.skinned = true;
+    triangle.boneNodes = {0, 1};
+    triangle.influenceCount = {2, 2, 2};
+    triangle.influenceBone = {0, 1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0};
+    triangle.influenceWeight = {0.75f, 0.25f, 0.5f, 0.5f, 0.25f, 0.75f, 0, 0, 0, 0, 0, 0};
     model.meshes.push_back(std::move(triangle));
+
+    cr::Track translation;
+    translation.type = 1;
+    translation.comps = 3;
+    for (int frame : {0, 10}) {
+        cr::Key key;
+        key.time = float(frame);
+        key.mode = 1;
+        key.n = 1;
+        key.v[0] = float(frame) * 0.2f;
+        translation.keys.push_back(key);
+    }
+    cr::Action motion;
+    motion.name = "model-loader-two-bone-motion";
+    motion.duration = 10;
+    motion.segments.resize(2);
+    motion.segments[0].push_back(translation);
+    model.actions.push_back(motion);
 
     std::error_code ec;
     const auto temp = std::filesystem::temp_directory_path(ec);
     if (ec) {
-        std::fprintf(stderr, "model-loader: no temporary directory: %s\\n", ec.message().c_str());
+        std::fprintf(stderr, "model-loader: no temporary directory: %s\n", ec.message().c_str());
         return 1;
     }
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -94,29 +118,57 @@ int exerciseGlbBridge(cr::Model& model) {
     int problems = 0;
     std::string error;
     cr::GltfExportStats exported;
-    if (!cr::exportGlb(model, {}, path, &error, &exported)) {
-        std::fprintf(stderr, "model-loader: GLB export failed: %s\\n", error.c_str());
+    if (!cr::exportGlb(model, model.actions, path, &error, &exported)) {
+        std::fprintf(stderr, "model-loader: GLB export failed: %s\n", error.c_str());
         return 1;
     }
-    problems += exported.meshes != 1 || exported.triangles != 1 || exported.bytes < 32;
+    problems += exported.meshes != 1 || exported.triangles != 1 || exported.animations != 1 ||
+                exported.channels < 1 || exported.bytes < 32;
 
     cr::Model replacement = model;
     cr::GltfImportStats imported;
     error.clear();
     if (!cr::applyGltfReplacement(replacement, path, &error, &imported)) {
-        std::fprintf(stderr, "model-loader: GLB round-trip import failed: %s\\n", error.c_str());
+        std::fprintf(stderr, "model-loader: GLB round-trip import failed: %s\n", error.c_str());
         std::filesystem::remove(path, ec);
         return problems + 1;
     }
-    problems += imported.meshes != 1 || imported.vertices != 3 || imported.triangles != 1;
+    problems += imported.meshes != 1 || imported.vertices != 3 || imported.triangles != 1 ||
+                imported.unmatchedJoints != 0;
     problems += replacement.meshes.size() != 1;
     if (replacement.meshes.size() == 1) {
         const cr::Mesh& mesh = replacement.meshes.front();
         problems += mesh.indices != std::vector<uint32_t>({0, 1, 2});
         problems += mesh.positions.size() != 9 || mesh.bindPositions.size() != 9;
-        problems += mesh.attachNode != 0 || mesh.skinned;
+        problems += mesh.uvs != model.meshes.front().uvs;
+        problems += mesh.colors != model.meshes.front().colors || !mesh.hasColors;
+        problems += mesh.attachNode != 0 || !mesh.skinned;
+        problems += mesh.boneNodes != std::vector<int>({0, 1});
+        problems += mesh.influenceCount != model.meshes.front().influenceCount;
+        problems += mesh.influenceBone != model.meshes.front().influenceBone;
+        problems += mesh.influenceWeight.size() != model.meshes.front().influenceWeight.size();
+        if (mesh.influenceWeight.size() == model.meshes.front().influenceWeight.size())
+            for (size_t i = 0; i < mesh.influenceWeight.size(); ++i)
+                problems += std::fabs(mesh.influenceWeight[i] - model.meshes.front().influenceWeight[i]) > 1e-5f;
     }
-    // The exported node hierarchy must still be the two-node tree, not a cycle.
+
+    // Compare the production skinning path before and after the GLB round trip throughout the motion.
+    for (float time : {0.0f, 2.5f, 5.0f, 7.5f, 10.0f}) {
+        std::vector<cr::Mat4> sourceWorld, replacementWorld;
+        std::vector<float> sourcePoints, replacementPoints;
+        cr::computeWorld(model.skeleton, &model.actions.front(), time, sourceWorld);
+        cr::computeWorld(replacement.skeleton, &replacement.actions.front(), time, replacementWorld);
+        cr::skinMesh(model, model.meshes.front(), sourceWorld, sourcePoints);
+        if (!replacement.meshes.empty())
+            cr::skinMesh(replacement, replacement.meshes.front(), replacementWorld, replacementPoints);
+        problems += sourcePoints.size() != replacementPoints.size();
+        if (sourcePoints.size() == replacementPoints.size())
+            for (size_t i = 0; i < sourcePoints.size(); ++i)
+                problems += !std::isfinite(replacementPoints[i]) ||
+                            std::fabs(sourcePoints[i] - replacementPoints[i]) > 1e-4f;
+    }
+
+    // The exported node hierarchy must still be the two-node repaired tree, not a cycle.
     problems += replacement.skeleton.nodes.size() != 2;
     if (replacement.skeleton.nodes.size() == 2) {
         problems += replacement.skeleton.nodes[0].parent != 1;
@@ -181,6 +233,6 @@ int main() {
         ++problems;
     }
 
-    std::printf("model loader: package offsets, short header and transform-tree cycles; %d problems\n", problems);
+    std::printf("model loader/GLB bridge: package bounds, repaired hierarchy, two-bone animation round trip; %d problems\n", problems);
     return problems ? 1 : 0;
 }
