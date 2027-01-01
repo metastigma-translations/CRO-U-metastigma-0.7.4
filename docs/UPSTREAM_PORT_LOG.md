@@ -207,7 +207,8 @@ Commit: `82df5db6c9f4a129b0910bdf9b22bcffd90abefb`.
 | 7 | Original MCT/PVRTC texture decoding safety | Ported; CI pending; HD texture header preserved |
 | 8a | Vita/iOS save import core + Python converter safety protocol | Ported; CI pending |
 | 8b | Archive picking, Android file picker, import UI and catalogs | Ported; CI pending; fork-specific UI retained |
-| 9 | Platform setup, paths, shared-folder and package safety | Not started; review each dependency |
+| 9a | Portable/profile paths and path discovery API | Ported; fork HD/font paths preserved |
+| 9b | Setup/install code and per-folder/shared Vita locks | Ported; main startup integrated narrowly |
 | 10 | Graphics, fonts, animation, menu/UI fixes | Not started; protected/manual merge only |
 | 11 | External music / audio integration follow-ups | Not started; protected/manual merge only |
 | 12 | Build, packaging and final regression | Not started; after all source batches |
@@ -246,6 +247,39 @@ CI / test status:
 No build or runtime test has been claimed for this integration yet. Every subsequent result must say whether it is a local build, a GitHub Actions run, a targeted unit test, or a manual in-game check. Never label an unrun test as passed.
 
 
+### Batch 9a — portable/profile paths while retaining fork additions
+
+Commit: `4721a7b92cbfbfc121f2aa3357a474a9d33b6059`.
+
+Changed:
+- Replaced `engine/src/platform/paths.cpp` with upstream's implementation. Blob comparison before replacement showed the fork file was unchanged from the common ancestor. Upstream retains every pre-existing exported path function (`gameFolders`, `releaseFolders`, `findDataDir`, `defaultDataDirHint`, `texturesFolder`, `modelsFolder`, `saveDir`) and adds profile/portable, leftover-folder, fan-translation and launcher-data helpers.
+- Kept the fork-modified `engine/src/platform/paths.hpp`; added only the required declarations for `UserDirChoice`, `setUserDirChoice`, `leftoverFolder`, `findFanTranslation` and `launcherDataDir`. The fork's `font_battle_damage/` documentation and all existing `texturesFolder` / `modelsFolder` declarations remain.
+- Added a small early block in fork-modified `engine/src/main.cpp` to select `--portable`, `--per-user`, or `--user-dir` before paths, settings and log are first read. Diagnostic runs default to the per-user folder unless a mode was explicitly chosen.
+- Added explicit standard-library includes needed by the new startup block. The fork's custom damage-font loader and all existing gameplay/UI paths remain.
+
+### Batch 9b — setup/install safety and shared-folder locks
+
+Commit: `ae5fa6c76664dff2301636ba3baa84a6ed728769`.
+
+Changed:
+- Replaced `engine/src/platform/setup.cpp` and `engine/src/platform/setup.hpp`. Both files were unchanged in the fork relative to the common ancestor before import.
+- Dependency review: `paths.cpp` / the extended `paths.hpp` API from Batch 9a now supplies `leftoverFolder`, `findFanTranslation`, and `launcherDataDir`; `atomic_file.hpp` is the already-integrated Batch 3 version; the fork's CMake already configures LibArchive and the setup source/test targets.
+- The upstream setup now uses port-tagged staging/backup names, atomic publication, per-folder setup locks, shared `vita/PCSG00457.lock` locking and carry/restore logic so one Chaos Rings port does not delete or overwrite another port's data in a common folder.
+- Added the upstream `SetupGame::iosApp` value to the fork's `crSetupGame()` factory. The factory uses member assignment, not positional aggregate initialization, so the new defaulted member does not shift any existing fields.
+- Added a small `droppedLock()` helper in fork-modified `main.cpp` and used it around dropped iOS, Android, Vita and translation installs. The rest of `main.cpp`, including `loadBattleDamageFont()`, remains.
+- No changes to `menus.cpp`, `assets_io.cpp`, font rendering, external music, HD texture/model sources, or Vulkan rendering were made in this batch.
+
+Pre-import checks:
+- `setup.cpp`, `setup.hpp`, and `paths.cpp` matched their common-ancestor fork blobs before replacement.
+- `paths.hpp` was not replaced: only declarations were appended to its existing user-modified content.
+- `main.cpp` remains a minimal patch over the fork version (profile selection, iosApp identity, lock helper, and lock-scoped calls); user code remains.
+- CMake source lists already included `setup.cpp` and `paths.cpp`; no CMake edit was needed.
+
+Verification still pending:
+- Build and compile checks for C++17, especially setup/paths headers and the extended fork main file.
+- Run the setup/importer self-tests and `ui-strings` / gettext checks.
+- Exercise interrupted setup recovery and two-port shared-Vita behavior.
+- GitHub Actions for the latest branch head must complete before calling this batch verified.
 ## Latest handoff — 2027-01-01
 
 - Active branch: `sync/upstream-v0.8.2-stage1-safe`
@@ -255,3 +289,10 @@ No build or runtime test has been claimed for this integration yet. Every subseq
 - Latest branch diff at this handoff: 45 paths total (including this journal), all staged source/test/catalog files; no `menus.cpp`, `music.cpp`, `music.hpp`, `external_music.*`, `hd_texture.cpp`, `texture.hpp`, `model.cpp`, `pose.cpp`, `pose.hpp`, `font.*`, `menu_painter.*`, `vk_device.*`, or user research documents.
 - Latest CI run `53061110079` is queued; no complete build, test, or runtime verification is claimed.
 - Next planned work: Stage 9 — examine `setup.cpp`, `setup.hpp`, `paths.cpp`, `paths.hpp`, and related tooling one file/dependency at a time. Never wholesale replace a fork-modified header or CMake file.
+
+
+## Latest handoff update — setup/path safety
+
+- Active branch head after Stage 9b: `ae5fa6c76664dff2301636ba3baa84a6ed728769`.
+- Stage 9a and 9b are committed separately from the prior parser/gameplay/import batches.
+- No claim of successful build or tests: GitHub Actions for previous heads were queued; check the workflow run for this exact head before merging.
