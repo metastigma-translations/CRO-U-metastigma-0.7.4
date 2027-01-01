@@ -713,3 +713,10 @@ Verification: source/test changes are committed, but `font-outline` has not yet 
 - Existing catalog entries and translations are byte-preserved from the clean baseline; the Russian catalog adds the two Russian translations. All nine catalogs now contain 341 message entries and no `/src/platform/setup.cpp` paths.
 - Code commit: `76ae1c164847701f2561f24c407a2b26cb0e7038`. Corrected push run: `53075162744`; it was queued at the time of this log entry. The generator test is not yet claimed as passing.
 - Fork `main` remains `bcaa15f01b3c34113c6c35ee028d1f7d74d9e7c0`.
+
+## Stage 16d — translate setup messages in every locale (2027-01-01)
+
+- The two new setup messages were initially committed with English fallback entries in seven of the eight supported locales. This was incomplete localization.
+- Added real `msgstr` translations for both messages in `de.po`, `es.po`, `fr.po`, `ja.po`, `ko.po`, `zh-Hans.po` and `zh-Hant.po`. The two Russian translations were already present. Both strings are now translated in all eight supported locales; English remains the source text in `template.pot`.
+- Translation commit: `9ddc8420e13aaf98faadbeceb33378051154b06c`. Checked each of the eight catalogs directly: 341 message entries each, and non-empty translations for both new messages.
+- CI run `53077245717` was created for this commit; its status was pending when this note was written. Run `53075162744` for the preceding code/catalog commit is still separate and does not include these seven locale translations.
